@@ -1,0 +1,1156 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>bovApp · Web UI kit</title>
+<style id="__inline_css__">
+/* ============================================================
+ * bovApp design tokens
+ * Brand: azul petróleo (deep teal) · iOS-style glassmorphism
+ * ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root {
+  /* ---------- Color: brand · azul petróleo ---------- */
+  --teal-50:  #E6F0F2;
+  --teal-100: #C5DDE2;
+  --teal-200: #8FB7C0;
+  --teal-300: #4E8590;
+  --teal-400: #14525E;   /* primary brand · petroleum blue */
+  --teal-500: #0E3D46;
+  --teal-600: #0A2A31;
+  --teal-700: #06181C;
+
+  /* Backwards-compat aliases (legacy --amber-* references) */
+  --amber-50:  var(--teal-50);
+  --amber-100: var(--teal-100);
+  --amber-200: var(--teal-200);
+  --amber-300: var(--teal-300);
+  --amber-400: var(--teal-400);
+  --amber-500: var(--teal-500);
+  --amber-600: var(--teal-600);
+  --amber-700: var(--teal-700);
+
+  /* ---------- Color: neutrals (warm-cool, cooled slightly for petroleum) ---------- */
+  --ink:        #0F1A1D;  /* near-black, cool */
+  --ink-2:      #1E2A2E;
+  --ink-3:      #3D4A4F;
+  --fg-1:       #0F1A1D;  /* primary text */
+  --fg-2:       #4B5961;  /* secondary text */
+  --fg-3:       #7B8A93;  /* tertiary text, captions */
+  --fg-4:       #AEBAC1;  /* disabled, placeholder */
+  --line:       #E2E8EA;  /* hairline border */
+  --line-2:     #CFD7DA;  /* stronger border */
+  --surface:    #FFFFFF;  /* card surface */
+  --surface-2:  #EEF3F5;  /* alt surface, list hover */
+  --bg:         #F4F7F8;  /* app background, cool off-white */
+  --bg-deep:    #E8EEF0;  /* deeper bg for headers */
+
+  /* ---------- Color: semantic ---------- */
+  --worked:        #2F8F66;
+  --worked-bg:     #E0F0E8;
+  --worked-strong: #1F6A47;
+
+  --not-worked:    #C94A4A;
+  --not-worked-bg: #F6E1E1;
+  --not-worked-strong: #A03333;
+
+  --no-record:     #AEBAC1;
+  --no-record-bg:  #EAEFF1;
+
+  --info:          var(--teal-400);
+  --info-bg:       var(--teal-50);
+
+  --warn:          #CC8A1F;
+  --warn-bg:       #F6ECD4;
+
+  /* ---------- Glass (iOS-style) ---------- */
+  /* Use as: background: var(--glass-bg); backdrop-filter: var(--glass-blur); */
+  --glass-bg:       rgba(255, 255, 255, 0.72);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-bg-thin:  rgba(255, 255, 255, 0.55);
+  --glass-bg-dark:  rgba(15, 26, 29, 0.55);
+  --glass-bg-tinted: rgba(20, 82, 94, 0.10);
+  --glass-blur:     blur(24px) saturate(180%);
+  --glass-blur-lg:  blur(40px) saturate(200%);
+  --glass-border:   1px solid rgba(255, 255, 255, 0.55);
+  --glass-border-dark: 1px solid rgba(255, 255, 255, 0.08);
+
+  /* ---------- Type: families ---------- */
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
+
+  /* ---------- Type: scale (mobile-first) ---------- */
+  --fs-12: 12px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-18: 18px;
+  --fs-22: 22px;
+  --fs-28: 28px;
+  --fs-38: 38px;
+  --fs-56: 56px;
+
+  /* ---------- Type: weights ---------- */
+  --fw-regular: 400;
+  --fw-medium:  500;
+  --fw-semibold: 600;
+  --fw-bold:    700;
+  --fw-extrabold: 800;
+
+  /* ---------- Type: line-heights ---------- */
+  --lh-tight:  1.1;
+  --lh-snug:   1.25;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.55;
+
+  /* ---------- Spacing (4px base) ---------- */
+  --sp-1:  4px;
+  --sp-2:  8px;
+  --sp-3:  12px;
+  --sp-4:  16px;
+  --sp-5:  24px;
+  --sp-6:  32px;
+  --sp-7:  48px;
+  --sp-8:  64px;
+  --sp-9:  96px;
+
+  /* ---------- Radii ---------- */
+  --r-sm:   4px;
+  --r-md:  12px;
+  --r-lg:  20px;
+  --r-pill: 999px;
+
+  /* ---------- Shadows (cool-tinted) ---------- */
+  --shadow-1: 0 1px 2px rgb(15 26 29 / 0.06), 0 1px 1px rgb(15 26 29 / 0.04);
+  --shadow-2: 0 8px 24px rgb(15 26 29 / 0.10), 0 2px 6px rgb(15 26 29 / 0.06);
+  --shadow-3: 0 20px 50px rgb(15 26 29 / 0.18), 0 6px 16px rgb(15 26 29 / 0.08);
+  --shadow-mic: 0 12px 32px rgb(20 82 94 / 0.40), 0 4px 10px rgb(20 82 94 / 0.25);
+
+  /* ---------- Motion ---------- */
+  --ease-out:  cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in:   cubic-bezier(0.4, 0, 1, 1);
+  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 480ms;
+
+  /* ---------- Layout ---------- */
+  --container-mobile: 100%;
+  --container-web:    1200px;
+  --tap-target:       48px;
+  --mic-size:         96px;
+  --tab-bar-height:   72px;
+  --status-bar-height: 24px;
+}
+
+/* ============================================================
+ * Semantic typography classes
+ * ============================================================ */
+
+.t-display {
+  font-family: var(--font-display);
+  font-size: var(--fs-56);
+  font-weight: var(--fw-extrabold);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.025em;
+  color: var(--fg-1);
+}
+
+.t-h1 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-38);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.02em;
+  color: var(--fg-1);
+}
+
+.t-h2 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-28);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.015em;
+  color: var(--fg-1);
+}
+
+.t-h3 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-22);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.01em;
+  color: var(--fg-1);
+}
+
+.t-body-lg {
+  font-family: var(--font-sans);
+  font-size: var(--fs-18);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-normal);
+  color: var(--fg-1);
+}
+
+.t-body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-16);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-normal);
+  color: var(--fg-1);
+}
+
+.t-small {
+  font-family: var(--font-sans);
+  font-size: var(--fs-14);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-normal);
+  color: var(--fg-2);
+}
+
+.t-caption {
+  font-family: var(--font-sans);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-normal);
+  letter-spacing: 0.02em;
+  color: var(--fg-3);
+  text-transform: uppercase;
+}
+
+.t-amount {
+  font-family: var(--font-mono);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--fg-1);
+}
+
+.t-amount-hero {
+  font-family: var(--font-mono);
+  font-size: var(--fs-56);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.03em;
+  color: var(--fg-1);
+}
+
+.t-amount-lg {
+  font-family: var(--font-mono);
+  font-size: var(--fs-38);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.02em;
+  color: var(--fg-1);
+}
+
+.t-bus-alias {
+  font-family: var(--font-mono);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+}
+
+/* ============================================================
+ * Utility: glass surface
+ * ============================================================ */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+}
+.glass-dark {
+  background: var(--glass-bg-dark);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border-dark);
+}
+
+/* ============================================================
+ * Base
+ * ============================================================ */
+
+* { box-sizing: border-box; }
+
+html, body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-16);
+  color: var(--fg-1);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100vh; font-family: var(--font-sans); background: var(--bg); color: var(--fg-1); }
+  #root { height: 100vh; display: flex; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- INLINE: components.jsx -->
+<script type="text/babel" data-source="components.jsx">
+// components.jsx — bovApp web primitives.
+
+function WebIcon({ name, size = 18, color = "currentColor", stroke = 2 }) {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (ref.current && window.lucide) {
+      ref.current.innerHTML = "";
+      const el = document.createElement("i");
+      el.setAttribute("data-lucide", name);
+      ref.current.appendChild(el);
+      window.lucide.createIcons({ attrs: { width: size, height: size, "stroke-width": stroke, stroke: color } });
+    }
+  }, [name, size, color, stroke]);
+  return <span ref={ref} style={{ display: "inline-flex", width: size, height: size, color }} />;
+}
+
+function Sidebar({ active, onChange }) {
+  const items = [
+    { id: "dashboard", label: "Resumen", icon: "bar-chart-3" },
+    { id: "calendar", label: "Calendario", icon: "calendar-days" },
+    { id: "chat", label: "Asistente", icon: "sparkles" },
+    { id: "documents", label: "Documentos", icon: "file-text" },
+    { id: "buses", label: "Buses", icon: "bus" },
+  ];
+  return (
+    <aside style={{
+      width: 240, background: "var(--bg-deep)", borderRight: "1px solid var(--line)",
+      display: "flex", flexDirection: "column", padding: "20px 12px", flex: "none",
+    }}>
+      <div style={{ padding: "0 8px 24px", display: "flex", alignItems: "center", gap: 10 }}>
+        <img src="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20width%3D%2264%22%20height%3D%2264%22%3E%0A%20%20%3Crect%20x%3D%228%22%20y%3D%2214%22%20width%3D%2248%22%20height%3D%2242%22%20rx%3D%2210%22%20fill%3D%22%2314525E%22%3E%3C%2Frect%3E%0A%20%20%3Crect%20x%3D%2214%22%20y%3D%2222%22%20width%3D%2236%22%20height%3D%2214%22%20rx%3D%223%22%20fill%3D%22%23F4F7F8%22%3E%3C%2Frect%3E%0A%20%20%3Cline%20x1%3D%2226%22%20y1%3D%2222%22%20x2%3D%2226%22%20y2%3D%2236%22%20stroke%3D%22%2314525E%22%20stroke-width%3D%222%22%3E%3C%2Fline%3E%0A%20%20%3Cline%20x1%3D%2238%22%20y1%3D%2222%22%20x2%3D%2238%22%20y2%3D%2236%22%20stroke%3D%22%2314525E%22%20stroke-width%3D%222%22%3E%3C%2Fline%3E%0A%20%20%3Ccircle%20cx%3D%2220%22%20cy%3D%2256%22%20r%3D%226%22%20fill%3D%22%230F1A1D%22%3E%3C%2Fcircle%3E%0A%20%20%3Ccircle%20cx%3D%2220%22%20cy%3D%2256%22%20r%3D%222.5%22%20fill%3D%22%23F4F7F8%22%3E%3C%2Fcircle%3E%0A%20%20%3Ccircle%20cx%3D%2244%22%20cy%3D%2256%22%20r%3D%226%22%20fill%3D%22%230F1A1D%22%3E%3C%2Fcircle%3E%0A%20%20%3Ccircle%20cx%3D%2244%22%20cy%3D%2256%22%20r%3D%222.5%22%20fill%3D%22%23F4F7F8%22%3E%3C%2Fcircle%3E%0A%20%20%3Ccircle%20cx%3D%2252%22%20cy%3D%2230%22%20r%3D%221.6%22%20fill%3D%22%230F1A1D%22%3E%3C%2Fcircle%3E%0A%3C%2Fsvg%3E" width="32" height="32" alt="" />
+        <span style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.02em", color: "var(--ink)" }}>
+          bov<span style={{ color: "var(--amber-400)" }}>App</span>
+        </span>
+      </div>
+      <nav style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {items.map(it => {
+          const on = active === it.id;
+          return (
+            <button key={it.id} onClick={() => onChange(it.id)} style={{
+              display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
+              borderRadius: 10, border: "none", background: on ? "var(--surface)" : "transparent",
+              color: on ? "var(--ink)" : "var(--fg-2)", cursor: "pointer", textAlign: "left",
+              fontFamily: "var(--font-sans)", fontWeight: 600, fontSize: 14,
+              boxShadow: on ? "var(--shadow-1)" : "none",
+            }}>
+              <WebIcon name={it.icon} size={18} color={on ? "var(--amber-500)" : "var(--fg-3)"} stroke={on ? 2.2 : 2} />
+              {it.label}
+            </button>
+          );
+        })}
+      </nav>
+      <div style={{ marginTop: "auto", padding: "12px", background: "var(--surface)", borderRadius: 12, border: "1px solid var(--line)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 32, height: 32, borderRadius: 999, background: "var(--teal-200)", color: "var(--teal-700)", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 14 }}>E</div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>Ramiro</div>
+            <div style={{ fontSize: 11, color: "var(--fg-3)" }}>3 buses · Trujillo</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function TopBar({ title, eyebrow, action }) {
+  return (
+    <div style={{
+      display: "flex", alignItems: "flex-end", justifyContent: "space-between",
+      padding: "20px 32px", borderBottom: "1px solid var(--line)", background: "var(--bg)",
+    }}>
+      <div>
+        {eyebrow && <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>{eyebrow}</div>}
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, letterSpacing: "-0.015em" }}>{title}</h1>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function WebCard({ children, style, padding = 20 }) {
+  return (
+    <div style={{
+      background: "var(--surface)", borderRadius: 16, border: "1px solid var(--line)",
+      padding, boxShadow: "var(--shadow-1)", ...style,
+    }}>{children}</div>
+  );
+}
+
+function WebButton({ children, variant = "primary", icon, onClick, style }) {
+  const variants = {
+    primary: { background: "var(--amber-400)", color: "#fff" },
+    secondary: { background: "var(--surface)", color: "var(--fg-1)", border: "1px solid var(--line-2)" },
+    ink: { background: "var(--ink)", color: "#fff" },
+  };
+  return (
+    <button onClick={onClick} style={{
+      display: "inline-flex", alignItems: "center", gap: 8, padding: "0 16px", height: 40,
+      borderRadius: 10, border: "none", cursor: "pointer", fontWeight: 600, fontSize: 14,
+      fontFamily: "var(--font-sans)",
+      ...variants[variant], ...style,
+    }}>
+      {icon && <WebIcon name={icon} size={16} />}
+      {children}
+    </button>
+  );
+}
+
+function WebAmount({ value, size = "md", color = "var(--ink)", prefix = "S/" }) {
+  const fontSize = { sm: 14, md: 18, lg: 24, xl: 38, hero: 48 }[size];
+  const formatted = typeof value === "number" ? value.toLocaleString("en-US") : value;
+  return (
+    <span style={{
+      fontFamily: "var(--font-mono)", fontVariantNumeric: "tabular-nums",
+      fontWeight: 600, fontSize, lineHeight: 1.1, letterSpacing: "-0.02em", color,
+    }}>
+      <span style={{ color: "var(--fg-3)", fontWeight: 500, marginRight: 4 }}>{prefix}</span>{formatted}
+    </span>
+  );
+}
+
+Object.assign(window, { WebIcon, Sidebar, TopBar, WebCard, WebButton, WebAmount });
+
+</script>
+<!-- INLINE: DashboardView.jsx -->
+<script type="text/babel" data-source="DashboardView.jsx">
+// DashboardView.jsx — web dashboard
+
+function DashboardView() {
+  const buses = [
+    { alias: "k1r", income: 6160, expense: 1340, profit: 4820, days: 22 },
+    { alias: "p2r", income: 6720, expense: 1820, profit: 4900, days: 24 },
+    { alias: "m3p", income: 5400, expense: 1100, profit: 4300, days: 20 },
+  ];
+  const totalProfit = buses.reduce((a, b) => a + b.profit, 0);
+  const totalIncome = buses.reduce((a, b) => a + b.income, 0);
+  const totalExpense = buses.reduce((a, b) => a + b.expense, 0);
+
+  // Trend data (rough)
+  const monthly = [3200, 3800, 3400, 4100, 4500, 4900, 4700, 5200, 5600, 5800, 6100, totalProfit / 3];
+  const max = Math.max(...monthly);
+
+  // Expense breakdown
+  const cats = [
+    { name: "Combustible", value: 1400, color: "var(--amber-400)" },
+    { name: "Sueldo", value: 1800, color: "var(--ink)" },
+    { name: "Llantas", value: 600, color: "var(--worked)" },
+    { name: "Mantenimiento", value: 460, color: "var(--info)" },
+  ];
+  const catTotal = cats.reduce((a, b) => a + b.value, 0);
+
+  return (
+    <>
+      <TopBar
+        eyebrow="Octubre 2025"
+        title="Resumen"
+        action={
+          <div style={{ display: "flex", gap: 8 }}>
+            <WebButton variant="secondary" icon="calendar">Octubre 2025</WebButton>
+            <WebButton variant="primary" icon="download">Descargar informe</WebButton>
+          </div>
+        }
+      />
+
+      <div style={{ padding: 32, display: "flex", flexDirection: "column", gap: 24, flex: 1, overflow: "auto" }}>
+
+        {/* Top KPI row */}
+        <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 16 }}>
+          <WebCard padding={24}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Ganancia neta del mes</div>
+            <WebAmount value={totalProfit} size="hero" />
+            <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 12 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, fontWeight: 600, color: "var(--worked-strong)", background: "var(--worked-bg)", padding: "4px 10px", borderRadius: 999 }}>
+                <WebIcon name="trending-up" size={14} color="var(--worked-strong)" stroke={2.4} />
+                +12% vs septiembre
+              </span>
+              <span style={{ fontSize: 13, color: "var(--fg-3)" }}>Proyectado a fin de mes: <strong style={{ color: "var(--ink)" }}>S/ 14,200</strong></span>
+            </div>
+          </WebCard>
+          <WebCard padding={24}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Ingresos</div>
+            <WebAmount value={totalIncome} size="xl" />
+            <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 4 }}>66 días trabajados</div>
+          </WebCard>
+          <WebCard padding={24}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Gastos</div>
+            <WebAmount value={totalExpense} size="xl" color="var(--not-worked-strong)" />
+            <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 4 }}>4 categorías</div>
+          </WebCard>
+        </div>
+
+        {/* Chart + breakdown */}
+        <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16 }}>
+          <WebCard padding={24}>
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 20 }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Ganancia mensual · últimos 12 meses</h3>
+              <span style={{ fontSize: 12, color: "var(--fg-3)" }}>S/</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height: 200, padding: "0 4px" }}>
+              {monthly.map((v, i) => {
+                const h = (v / max) * 170;
+                const last = i === monthly.length - 1;
+                return (
+                  <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", gap: 6, height: "100%" }}>
+                    <div style={{
+                      width: "100%", height: h, borderRadius: 6,
+                      background: last ? "var(--teal-400)" : "var(--teal-100)",
+                    }} />
+                    <span style={{ fontSize: 10, color: "var(--fg-3)", fontFamily: "var(--font-mono)" }}>
+                      {["N", "D", "E", "F", "M", "A", "M", "J", "J", "A", "S", "O"][i]}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </WebCard>
+
+          <WebCard padding={24}>
+            <h3 style={{ margin: "0 0 16px", fontSize: 16, fontWeight: 700 }}>Gastos por categoría</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {cats.map(c => (
+                <div key={c.name}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5, fontSize: 13 }}>
+                    <span style={{ fontWeight: 600 }}>{c.name}</span>
+                    <span style={{ fontFamily: "var(--font-mono)", color: "var(--fg-2)" }}>S/ {c.value.toLocaleString()}</span>
+                  </div>
+                  <div style={{ height: 6, background: "var(--surface-2)", borderRadius: 999, overflow: "hidden" }}>
+                    <div style={{ width: `${(c.value / catTotal) * 100}%`, height: "100%", background: c.color, borderRadius: 999 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </WebCard>
+        </div>
+
+        {/* Per-bus table */}
+        <WebCard padding={0}>
+          <div style={{ padding: "18px 24px", borderBottom: "1px solid var(--line)" }}>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Detalle por bus</h3>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+            <thead>
+              <tr style={{ background: "var(--bg-deep)" }}>
+                {["Bus", "Días", "Ingresos", "Gastos", "Pérdida", "Ganancia", "Margen"].map((h, i) => (
+                  <th key={i} style={{ textAlign: i === 0 ? "left" : "right", padding: "12px 24px", fontSize: 11, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {buses.map((b, i) => {
+                const margin = ((b.profit / b.income) * 100).toFixed(0);
+                return (
+                  <tr key={b.alias} style={{ borderTop: i > 0 ? "1px solid var(--line)" : "none" }}>
+                    <td style={{ padding: "16px 24px", fontFamily: "var(--font-mono)", fontWeight: 700 }}>{b.alias}</td>
+                    <td style={{ padding: "16px 24px", textAlign: "right", color: "var(--fg-2)" }}>{b.days}</td>
+                    <td style={{ padding: "16px 24px", textAlign: "right", fontFamily: "var(--font-mono)" }}>{b.income.toLocaleString()}</td>
+                    <td style={{ padding: "16px 24px", textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--not-worked-strong)" }}>{b.expense.toLocaleString()}</td>
+                    <td style={{ padding: "16px 24px", textAlign: "right", fontFamily: "var(--font-mono)", color: "var(--fg-3)" }}>{(b.income / b.days * (31 - b.days) * 0.4).toFixed(0)}</td>
+                    <td style={{ padding: "16px 24px", textAlign: "right", fontFamily: "var(--font-mono)", fontWeight: 700 }}>{b.profit.toLocaleString()}</td>
+                    <td style={{ padding: "16px 24px", textAlign: "right" }}>
+                      <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 999, background: "var(--worked-bg)", color: "var(--worked-strong)", fontSize: 12, fontWeight: 600 }}>{margin}%</span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </WebCard>
+      </div>
+    </>
+  );
+}
+
+Object.assign(window, { DashboardView });
+
+</script>
+<!-- INLINE: CalendarView.jsx -->
+<script type="text/babel" data-source="CalendarView.jsx">
+// CalendarView.jsx — Full-size web calendar with day detail sidebar, tarifa modal.
+
+const WEB_TARIFA = 225;
+const WEB_PAD = 2; // Oct 2025 → Wed
+
+function makeWebDayData() {
+  const statuses = {
+    k1r: [0,1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,3,3,3,3],
+    p2r: [0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,3,3,3,3],
+    m3p: [0,0,1,0,0,0,1,0,0,1,0,0,0,0,1,0,0,0,1,0,1,0,0,0,1,0,0,3,3,3,3],
+  };
+  const notes = {
+    k1r: {
+      2: [{ desc: "Día libre del operador", monto: 0 }],
+      5: [{ desc: "Combustible", monto: 180 }],
+      9: [{ desc: "Llantas delanteras", monto: 400 }, { desc: "Revisión técnica OK", monto: 0 }],
+      3: [{ desc: "Pago operador", monto: 600 }],
+    },
+    p2r: {
+      5: [{ desc: "Ruta extra a Zona Norte", monto: 90 }],
+      8: [{ desc: "Pago operador", monto: 1200 }],
+      4: [{ desc: "Combustible", monto: 220 }],
+    },
+    m3p: {
+      3: [{ desc: "Falla mecánica", monto: 0 }],
+      7: [{ desc: "Combustible", monto: 200 }],
+      2: [{ desc: "Pago operador", monto: 900 }],
+    },
+  };
+  return { statuses, notes };
+}
+
+function CalendarView() {
+  const [bus, setBus] = React.useState("k1r");
+  const [selDay, setSelDay] = React.useState(null);
+  const [showTarifa, setShowTarifa] = React.useState(false);
+  const [tarifa, setTarifa] = React.useState(WEB_TARIFA);
+
+  const { statuses: initSt, notes: initN } = React.useMemo(makeWebDayData, []);
+  const [allSt, setAllSt] = React.useState(initSt);
+  const [allNotes, setAllNotes] = React.useState(initN);
+
+  const days = allSt[bus];
+  const dayLabels = ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"];
+
+  const worked = days.filter(d => d === 0).length;
+  const notWorked = days.filter(d => d === 1).length;
+  const totalExp = Object.values(allNotes[bus] || {}).flat().reduce((a, n) => a + (n.monto || 0), 0);
+  const income = worked * tarifa;
+  const profit = income - totalExp;
+
+  const setDaySt = (d, st) => setAllSt(p => ({ ...p, [bus]: p[bus].map((s, i) => i === d - 1 ? st : s) }));
+  const getDN = (d) => (allNotes[bus] || {})[d] || [];
+  const setDN = (d, n) => setAllNotes(p => ({ ...p, [bus]: { ...p[bus], [d]: n } }));
+
+  return (
+    <>
+      <TopBar eyebrow="Octubre 2025" title="Calendario" action={
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <WebButton variant="secondary" icon="chevron-left" />
+          <span style={{ fontWeight: 700, fontSize: 18, minWidth: 160, textAlign: "center" }}>Octubre 2025</span>
+          <WebButton variant="secondary" icon="chevron-right" />
+          <div style={{ width: 1, height: 28, background: "var(--line)", margin: "0 8px" }} />
+          <WebButton variant="secondary" icon="receipt" onClick={() => setShowTarifa(true)}>
+            Tarifa: S/ {tarifa}
+          </WebButton>
+          <WebButton variant="primary" icon="file-spreadsheet">Descargar Excel</WebButton>
+        </div>
+      } />
+
+      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+        {/* Main calendar area */}
+        <div style={{ flex: 1, padding: 28, overflow: "auto", display: "flex", flexDirection: "column", gap: 20 }}>
+
+          {/* Bus selector tabs */}
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            {["k1r", "p2r", "m3p"].map(a => (
+              <button key={a} onClick={() => { setBus(a); setSelDay(null); }} style={{
+                display: "flex", alignItems: "center", gap: 8,
+                padding: "10px 20px", borderRadius: 12, border: "none", cursor: "pointer",
+                background: a === bus ? "var(--ink)" : "var(--surface)",
+                color: a === bus ? "#fff" : "var(--fg-1)",
+                fontFamily: "var(--font-mono)", fontWeight: 700, fontSize: 16,
+                boxShadow: a === bus ? "var(--shadow-2)" : "var(--shadow-1)",
+              }}>
+                <WebIcon name="bus" size={18} color={a === bus ? "var(--teal-200)" : "var(--teal-400)"} />
+                {a}
+              </button>
+            ))}
+            <div style={{ marginLeft: "auto", display: "flex", gap: 16, fontSize: 13, fontWeight: 600, color: "var(--fg-2)" }}>
+              <span><span style={{ fontWeight: 800, color: "var(--ink)", fontSize: 18, fontFamily: "var(--font-mono)" }}>{worked}</span> trabajados</span>
+              <span><span style={{ fontWeight: 800, color: "var(--not-worked-strong)", fontSize: 18, fontFamily: "var(--font-mono)" }}>{notWorked}</span> libres</span>
+            </div>
+          </div>
+
+          {/* Big calendar grid */}
+          <WebCard padding={0} style={{ flex: 1 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", borderBottom: "1px solid var(--line)" }}>
+              {dayLabels.map((d, i) => (
+                <div key={i} style={{ padding: "14px 0", textAlign: "center", fontSize: 13, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{d}</div>
+              ))}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
+              {Array.from({ length: WEB_PAD }).map((_, i) => <div key={"p"+i} style={{ borderRight: "1px solid var(--line)", borderBottom: "1px solid var(--line)", minHeight: 90 }} />)}
+              {days.map((st, i) => {
+                const d = i + 1;
+                const isToday = d === 9;
+                const isSel = selDay === d;
+                const dn = getDN(d);
+                const hasNotes = dn.length > 0;
+                const hasMonto = dn.some(n => n.monto > 0);
+                const palette = {
+                  0: { bg: "var(--worked-bg)", fg: "var(--worked-strong)", label: "Trabajó" },
+                  1: { bg: "var(--not-worked-bg)", fg: "var(--not-worked-strong)", label: "No trabajó" },
+                  2: { bg: "var(--surface)", fg: "var(--fg-3)", label: "" },
+                  3: { bg: "var(--bg-deep)", fg: "var(--fg-4)", label: "" },
+                };
+                const p = palette[st];
+                return (
+                  <button key={i} onClick={() => st < 3 && setSelDay(d)} style={{
+                    minHeight: 90, padding: 10, borderRight: "1px solid var(--line)", borderBottom: "1px solid var(--line)",
+                    background: isSel ? "var(--teal-50)" : "var(--surface)",
+                    cursor: st < 3 ? "pointer" : "default", border: "none",
+                    borderRight: "1px solid var(--line)", borderBottom: "1px solid var(--line)",
+                    outline: isSel ? "2px solid var(--teal-400)" : isToday ? "2px solid var(--teal-300)" : "none",
+                    outlineOffset: -2,
+                    display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6,
+                    fontFamily: "var(--font-sans)", textAlign: "left",
+                  }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" }}>
+                      <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, fontSize: 18, color: isSel ? "var(--teal-500)" : "var(--ink)" }}>{d}</span>
+                      {st < 2 && <span style={{ width: 10, height: 10, borderRadius: 999, background: p.fg }} />}
+                    </div>
+                    {st < 2 && <span style={{ fontSize: 11, fontWeight: 600, color: p.fg }}>{p.label}</span>}
+                    {hasNotes && (
+                      <div style={{ fontSize: 11, color: "var(--fg-2)", display: "flex", flexDirection: "column", gap: 2, width: "100%" }}>
+                        {dn.slice(0, 2).map((n, j) => (
+                          <span key={j} style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.desc}</span>
+                            {n.monto > 0 && <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600, flex: "none", color: "var(--not-worked-strong)" }}>-{n.monto}</span>}
+                          </span>
+                        ))}
+                        {dn.length > 2 && <span style={{ fontSize: 10, color: "var(--fg-3)" }}>+{dn.length - 2} más</span>}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+              {/* Pad end to fill row */}
+              {Array.from({ length: (7 - (WEB_PAD + 31) % 7) % 7 }).map((_, i) => <div key={"e"+i} style={{ borderRight: "1px solid var(--line)", borderBottom: "1px solid var(--line)", minHeight: 90, background: "var(--bg-deep)" }} />)}
+            </div>
+            <div style={{ padding: "12px 20px", display: "flex", gap: 20, fontSize: 12, color: "var(--fg-3)" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 999, background: "var(--worked)" }} />Trabajó</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 999, background: "var(--not-worked)" }} />No trabajó</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 999, background: "var(--no-record)" }} />Sin registro</span>
+              <span style={{ marginLeft: "auto", fontSize: 13 }}>
+                Ganancia: <strong style={{ fontFamily: "var(--font-mono)", color: "var(--ink)" }}>S/ {profit.toLocaleString()}</strong>
+                <span style={{ margin: "0 8px", color: "var(--line-2)" }}>|</span>
+                Ingresos: <strong style={{ fontFamily: "var(--font-mono)" }}>S/ {income.toLocaleString()}</strong>
+                <span style={{ margin: "0 8px", color: "var(--line-2)" }}>|</span>
+                Gastos: <strong style={{ fontFamily: "var(--font-mono)", color: "var(--not-worked-strong)" }}>S/ {totalExp.toLocaleString()}</strong>
+              </span>
+            </div>
+          </WebCard>
+        </div>
+
+        {/* Day detail sidebar */}
+        {selDay && (
+          <div style={{
+            width: 380, borderLeft: "1px solid var(--line)", background: "var(--surface)",
+            display: "flex", flexDirection: "column", overflow: "auto", flex: "none",
+          }}>
+            <WebDayDetail
+              day={selDay} bus={bus} status={days[selDay - 1]}
+              notes={getDN(selDay)} tarifa={tarifa}
+              onSetStatus={(st) => setDaySt(selDay, st)}
+              onSetNotes={(n) => setDN(selDay, n)}
+              onClose={() => setSelDay(null)}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Tarifa modal */}
+      {showTarifa && <WebTarifaModal tarifa={tarifa} onClose={() => setShowTarifa(false)} onSave={(v) => { setTarifa(v); setShowTarifa(false); }} />}
+    </>
+  );
+}
+
+// ─────────── Web Day Detail Sidebar ───────────
+function WebDayDetail({ day, bus, status, notes, tarifa, onSetStatus, onSetNotes, onClose }) {
+  const [localNotes, setLocalNotes] = React.useState(notes.length ? notes : [{ desc: "", monto: 0 }]);
+  const [editing, setEditing] = React.useState(false);
+
+  React.useEffect(() => { setLocalNotes(notes.length ? notes : [{ desc: "", monto: 0 }]); setEditing(false); }, [day, bus]);
+
+  const statusLabel = status === 0 ? "Trabajó" : status === 1 ? "No trabajó" : "Sin registro";
+  const statusColor = status === 0 ? "var(--worked)" : status === 1 ? "var(--not-worked)" : "var(--fg-3)";
+  const statusBg = status === 0 ? "var(--worked-bg)" : status === 1 ? "var(--not-worked-bg)" : "var(--no-record-bg)";
+
+  const addNote = () => setLocalNotes(p => [...p, { desc: "", monto: 0 }]);
+  const upd = (i, f, v) => setLocalNotes(p => p.map((n, j) => j === i ? { ...n, [f]: f === "monto" ? Number(v) || 0 : v } : n));
+  const rem = (i) => setLocalNotes(p => p.filter((_, j) => j !== i));
+  const save = () => onSetNotes(localNotes.filter(n => n.desc.trim()));
+
+  const inputStyle = {
+    width: "100%", padding: "10px 14px", borderRadius: 10,
+    border: "1px solid var(--line-2)", background: "var(--bg)",
+    fontSize: 14, fontFamily: "var(--font-sans)", color: "var(--fg-1)",
+  };
+
+  return (
+    <>
+      {/* Header */}
+      <div style={{ padding: "20px 20px 16px", borderBottom: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontWeight: 800, fontSize: 32, color: "var(--ink)" }}>{day}</span>
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>Oct {day}, 2025</div>
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: 13, fontWeight: 600, color: "var(--teal-400)" }}>{bus}</span>
+          </div>
+        </div>
+        <button onClick={onClose} style={{ width: 36, height: 36, borderRadius: 10, border: "1px solid var(--line)", background: "var(--bg)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <WebIcon name="x" size={18} color="var(--fg-2)" />
+        </button>
+      </div>
+
+      {/* Status */}
+      <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--line)" }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Estado</div>
+        {!editing && status < 2 ? (
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{
+              flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+              padding: "12px 0", borderRadius: 12, background: statusBg, color: statusColor,
+              fontWeight: 700, fontSize: 15, border: `2px solid ${statusColor}`,
+            }}>
+              <WebIcon name={status === 0 ? "check-circle-2" : "x-circle"} size={18} color={statusColor} stroke={2.4} />
+              {statusLabel}
+            </div>
+            <button onClick={() => setEditing(true)} style={{
+              width: 44, height: 44, borderRadius: 10, border: "1px solid var(--line)",
+              background: "var(--bg)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+            }}>
+              <WebIcon name="pencil" size={16} color="var(--fg-2)" />
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {[0, 1].map(st => {
+              const active = status === st;
+              const c = st === 0 ? { bg: "var(--worked-bg)", fg: "var(--worked-strong)", bdr: "var(--worked)", icon: "check-circle-2", label: "Trabajó" } : { bg: "var(--not-worked-bg)", fg: "var(--not-worked-strong)", bdr: "var(--not-worked)", icon: "x-circle", label: "No trabajó" };
+              return (
+                <button key={st} onClick={() => { onSetStatus(st); setEditing(false); }} style={{
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                  padding: "14px 0", borderRadius: 12, cursor: "pointer", fontWeight: 700, fontSize: 15,
+                  fontFamily: "var(--font-sans)",
+                  background: active ? c.bg : "var(--bg)", color: active ? c.fg : "var(--fg-2)",
+                  border: active ? `2px solid ${c.bdr}` : "1px solid var(--line)",
+                }}>
+                  <WebIcon name={c.icon} size={18} color={active ? c.fg : "var(--fg-3)"} />
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Tarifa */}
+      <div style={{ padding: "12px 20px", borderBottom: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Tarifa</div>
+          <WebAmount value={tarifa} size="md" />
+        </div>
+        {status === 0 && <span style={{ fontSize: 13, color: "var(--worked-strong)", fontWeight: 600 }}>= S/ {tarifa}</span>}
+      </div>
+
+      {/* Notes / expenses */}
+      <div style={{ padding: "16px 20px", flex: 1 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 12 }}>Notas y gastos</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {localNotes.map((n, i) => (
+            <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                <input value={n.desc} placeholder="Descripción / nota" onChange={e => upd(i, "desc", e.target.value)} style={inputStyle} />
+                <div style={{ position: "relative" }}>
+                  <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", fontFamily: "var(--font-mono)", fontWeight: 500, color: "var(--fg-3)", fontSize: 13, pointerEvents: "none" }}>S/</span>
+                  <input type="number" value={n.monto || ""} placeholder="0" onChange={e => upd(i, "monto", e.target.value)} style={{ ...inputStyle, paddingLeft: 40, fontFamily: "var(--font-mono)", fontWeight: 500 }} />
+                </div>
+              </div>
+              {localNotes.length > 1 && (
+                <button onClick={() => rem(i)} style={{ width: 36, height: 36, borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", marginTop: 6 }}>
+                  <WebIcon name="trash-2" size={14} color="var(--not-worked)" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        <button onClick={addNote} style={{
+          display: "flex", alignItems: "center", gap: 6, marginTop: 12,
+          padding: "10px 14px", borderRadius: 10, border: "1px dashed var(--line-2)",
+          background: "transparent", cursor: "pointer", width: "100%", justifyContent: "center",
+          fontSize: 13, fontWeight: 600, color: "var(--fg-2)", fontFamily: "var(--font-sans)",
+        }}>
+          <WebIcon name="plus" size={16} color="var(--fg-2)" /> Agregar nota
+        </button>
+        <div style={{ fontSize: 11, color: "var(--fg-3)", marginTop: 8 }}>Notas sin monto o con S/ 0 son solo notas.</div>
+        <WebButton variant="primary" icon="check" onClick={save} style={{ width: "100%", marginTop: 16, height: 44, justifyContent: "center" }}>Guardar</WebButton>
+      </div>
+    </>
+  );
+}
+
+// ─────────── Web Tarifa Modal ───────────
+function WebTarifaModal({ tarifa, onClose, onSave }) {
+  const [val, setVal] = React.useState(tarifa);
+  const [scope, setScope] = React.useState(null);
+
+  const scopes = [
+    { id: "month", label: "Cambiar para este mes", desc: "Todos los días de octubre" },
+    { id: "day", label: "Cambiar para este día", desc: "Solo el día seleccionado" },
+    { id: "from-today", label: "Cambiar a partir de hoy", desc: "Días anteriores sin cambio" },
+  ];
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(15,26,29,0.45)" }} />
+      <div style={{ position: "relative", width: 440, background: "var(--surface)", borderRadius: 20, padding: 28, boxShadow: "var(--shadow-3)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+          <h3 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>Cambiar tarifa</h3>
+          <button onClick={onClose} style={{ width: 36, height: 36, borderRadius: 10, border: "1px solid var(--line)", background: "var(--bg)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <WebIcon name="x" size={18} color="var(--fg-2)" />
+          </button>
+        </div>
+        <p style={{ margin: "0 0 20px", fontSize: 14, color: "var(--fg-2)" }}>Actual: <strong style={{ fontFamily: "var(--font-mono)" }}>S/ {tarifa}</strong></p>
+        <label style={{ fontSize: 12, fontWeight: 600, color: "var(--fg-2)", display: "block", marginBottom: 6 }}>Nueva tarifa</label>
+        <div style={{ position: "relative", marginBottom: 20 }}>
+          <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", fontFamily: "var(--font-mono)", fontWeight: 500, color: "var(--fg-3)", pointerEvents: "none" }}>S/</span>
+          <input type="number" value={val} onChange={e => setVal(Number(e.target.value) || 0)} style={{
+            width: "100%", padding: "14px 14px 14px 42px", borderRadius: 12,
+            border: "2px solid var(--teal-400)", background: "var(--bg)",
+            fontSize: 28, fontFamily: "var(--font-mono)", fontWeight: 600, color: "var(--ink)",
+          }} />
+        </div>
+        <div style={{ fontSize: 12, fontWeight: 700, color: "var(--fg-3)", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 10 }}>¿Cómo aplicar?</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 24 }}>
+          {scopes.map(s => (
+            <button key={s.id} onClick={() => setScope(s.id)} style={{
+              display: "flex", alignItems: "center", gap: 14, padding: "14px 16px",
+              borderRadius: 14, cursor: "pointer", textAlign: "left",
+              border: scope === s.id ? "2px solid var(--teal-400)" : "1px solid var(--line)",
+              background: scope === s.id ? "var(--teal-50)" : "var(--bg)",
+            }}>
+              <span style={{ width: 20, height: 20, borderRadius: 999, border: scope === s.id ? "6px solid var(--teal-400)" : "2px solid var(--line-2)", flex: "none" }} />
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 14, color: "var(--ink)", fontFamily: "var(--font-sans)" }}>{s.label}</div>
+                <div style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 2 }}>{s.desc}</div>
+              </div>
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 10 }}>
+          <WebButton variant="secondary" onClick={onClose} style={{ flex: 1, justifyContent: "center" }}>Cancelar</WebButton>
+          <WebButton variant="primary" icon="check" onClick={() => scope && onSave(val)} style={{ flex: 1, justifyContent: "center", opacity: scope ? 1 : 0.4 }}>Guardar</WebButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+Object.assign(window, { CalendarView, WebDayDetail, WebTarifaModal });
+
+</script>
+<!-- INLINE: ChatView.jsx -->
+<script type="text/babel" data-source="ChatView.jsx">
+// ChatView.jsx — full-height AI chat with tool-call cards.
+
+function ChatView() {
+  const messages = [
+    { role: "user", text: "¿Cuánto gané hasta hoy?" },
+    {
+      role: "ai",
+      text: "Llevas **S/ 14,020** de ganancia neta en lo que va de octubre. A este ritmo terminás el mes con S/ 14,200.",
+      tools: [
+        { name: "consultar_bd", desc: "buses=all, periodo=2025-10-01 a 2025-10-09" },
+      ],
+    },
+    { role: "user", text: "Hazme un presupuesto para mantener caja chica 3 meses sin inyectar capital" },
+    {
+      role: "ai",
+      text: "Listo. Basado en los últimos 6 meses (gastos promedio S/ 4,200/mes) y tu margen actual, te recomiendo mantener **S/ 8,400** de caja chica. Generé el documento.",
+      tools: [
+        { name: "consultar_bd", desc: "gastos histórico, ventana=6 meses" },
+        { name: "generar_presupuesto", desc: "tipo=caja_chica, meses=3" },
+      ],
+      doc: { title: "Presupuesto caja chica · 3 meses", size: "PDF · 2 pág" },
+    },
+  ];
+  const suggestions = [
+    "¿Cuánto estamos gastando en combustible?",
+    "Proyectar ganancia próximos 2 meses",
+    "Comparar octubre vs septiembre",
+    "Presupuesto noviembre",
+  ];
+
+  return (
+    <>
+      <TopBar
+        eyebrow="Conversación · hoy"
+        title="Asistente"
+        action={<WebButton variant="secondary" icon="message-circle-plus">Nueva conversación</WebButton>}
+      />
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <div style={{ flex: 1, overflow: "auto", padding: "24px 32px 12px", display: "flex", flexDirection: "column", gap: 16, maxWidth: 900, width: "100%", margin: "0 auto", boxSizing: "border-box" }}>
+          {messages.map((m, i) => (
+            m.role === "user" ? (
+              <div key={i} style={{ alignSelf: "flex-end", maxWidth: "70%", background: "var(--ink)", color: "#fff", padding: "12px 18px", borderRadius: 18, borderBottomRightRadius: 6, fontSize: 15 }}>
+                {m.text}
+              </div>
+            ) : (
+              <div key={i} style={{ display: "flex", gap: 12, alignItems: "flex-start", maxWidth: "85%" }}>
+                <div style={{ width: 32, height: 32, borderRadius: 999, background: "var(--amber-400)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                  <WebIcon name="sparkles" size={16} color="#fff" />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {/* tool calls */}
+                  {m.tools && m.tools.map((t, j) => (
+                    <div key={j} style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", marginBottom: 8, fontSize: 12, fontFamily: "var(--font-mono)" }}>
+                      <WebIcon name="terminal" size={14} color="var(--fg-3)" />
+                      <span style={{ fontWeight: 700, color: "var(--ink)" }}>{t.name}</span>
+                      <span style={{ color: "var(--fg-3)" }}>· {t.desc}</span>
+                      <WebIcon name="check" size={14} color="var(--worked-strong)" stroke={2.4} style={{ marginLeft: "auto" }} />
+                    </div>
+                  ))}
+                  {/* reply */}
+                  <div style={{ background: "var(--surface)", border: "1px solid var(--line)", padding: "14px 18px", borderRadius: 18, borderBottomLeftRadius: 6, fontSize: 15, lineHeight: 1.5, boxShadow: "var(--shadow-1)" }}
+                       dangerouslySetInnerHTML={{ __html: m.text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') }} />
+                  {m.doc && (
+                    <div style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 12, padding: "10px 14px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "var(--shadow-1)" }}>
+                      <div style={{ width: 36, height: 36, borderRadius: 8, background: "var(--amber-50)", color: "var(--amber-600)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <WebIcon name="file-text" size={18} color="var(--amber-600)" />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 14 }}>{m.doc.title}</div>
+                        <div style={{ fontSize: 12, color: "var(--fg-3)" }}>{m.doc.size}</div>
+                      </div>
+                      <WebButton variant="secondary" icon="download" style={{ marginLeft: 12, height: 32, padding: "0 12px", fontSize: 13 }}>Descargar</WebButton>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          ))}
+        </div>
+
+        {/* Composer */}
+        <div style={{ borderTop: "1px solid var(--line)", padding: "16px 32px 24px", background: "var(--bg)" }}>
+          <div style={{ maxWidth: 900, margin: "0 auto" }}>
+            <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+              {suggestions.map(s => (
+                <button key={s} style={{ padding: "6px 12px", borderRadius: 999, border: "1px solid var(--line)", background: "var(--surface)", fontSize: 12, fontWeight: 600, color: "var(--fg-2)", cursor: "pointer", fontFamily: "var(--font-sans)" }}>{s}</button>
+              ))}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, background: "var(--surface)", border: "1px solid var(--line-2)", borderRadius: 14, padding: "8px 8px 8px 16px", boxShadow: "var(--shadow-1)" }}>
+              <input placeholder="Pregúntale algo…" style={{ flex: 1, border: "none", outline: "none", background: "transparent", fontSize: 15, color: "var(--fg-1)", fontFamily: "var(--font-sans)", height: 40 }} />
+              <button style={{ width: 40, height: 40, borderRadius: 10, border: "none", background: "transparent", color: "var(--fg-2)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <WebIcon name="mic" size={20} color="var(--fg-2)" />
+              </button>
+              <button style={{ width: 40, height: 40, borderRadius: 10, border: "none", background: "var(--amber-400)", color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <WebIcon name="arrow-up" size={20} color="#fff" stroke={2.4} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+Object.assign(window, { ChatView });
+
+</script>
+<!-- INLINE: DocumentsView.jsx -->
+<script type="text/babel" data-source="DocumentsView.jsx">
+// DocumentsView.jsx — generated documents list
+
+function DocumentsView() {
+  const docs = [
+    { title: "Presupuesto caja chica · 3 meses", type: "Presupuesto", date: "Hoy 14:20", size: "PDF · 2 pág", icon: "file-text" },
+    { title: "Calendario octubre · 3 buses", type: "Excel", date: "Hoy 09:15", size: "XLSX · 3 hojas", icon: "file-spreadsheet", color: "worked" },
+    { title: "Proyección noviembre", type: "Proyección", date: "Ayer 18:00", size: "PDF · 4 pág", icon: "file-text" },
+    { title: "Calendario septiembre · k1r", type: "Excel", date: "Oct 02", size: "XLSX · 1 hoja", icon: "file-spreadsheet", color: "worked" },
+    { title: "Informe trimestral Q3", type: "Informe", date: "Oct 01", size: "PDF · 8 pág", icon: "file-text" },
+    { title: "Presupuesto octubre", type: "Presupuesto", date: "Sep 28", size: "PDF · 2 pág", icon: "file-text" },
+  ];
+
+  return (
+    <>
+      <TopBar
+        eyebrow="Generados por IA y manualmente"
+        title="Documentos"
+        action={
+          <div style={{ display: "flex", gap: 8 }}>
+            <WebButton variant="secondary" icon="search" />
+            <WebButton variant="primary" icon="sparkles">Generar nuevo</WebButton>
+          </div>
+        }
+      />
+      <div style={{ padding: 32, flex: 1, overflow: "auto" }}>
+        <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
+          {["Todos", "Presupuesto", "Excel", "Proyección", "Informe"].map((f, i) => (
+            <button key={f} style={{ padding: "8px 14px", borderRadius: 999, border: i === 0 ? "none" : "1px solid var(--line)", background: i === 0 ? "var(--ink)" : "var(--surface)", color: i === 0 ? "#fff" : "var(--fg-2)", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-sans)" }}>{f}</button>
+          ))}
+        </div>
+        <WebCard padding={0}>
+          {docs.map((d, i) => (
+            <div key={i} style={{
+              display: "grid", gridTemplateColumns: "auto 1fr auto auto auto", alignItems: "center", gap: 16,
+              padding: "16px 20px", borderTop: i > 0 ? "1px solid var(--line)" : "none",
+            }}>
+              <div style={{ width: 44, height: 44, borderRadius: 10, background: d.color === "worked" ? "var(--worked-bg)" : "var(--amber-50)", color: d.color === "worked" ? "var(--worked-strong)" : "var(--amber-600)", display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                <WebIcon name={d.icon} size={22} color={d.color === "worked" ? "var(--worked-strong)" : "var(--amber-600)"} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{d.title}</div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--fg-3)" }}>
+                  <span style={{ background: "var(--surface-2)", padding: "2px 8px", borderRadius: 999, fontWeight: 600 }}>{d.type}</span>
+                  <span>·</span>
+                  <span>{d.size}</span>
+                </div>
+              </div>
+              <div style={{ fontSize: 13, color: "var(--fg-3)", fontFamily: "var(--font-mono)" }}>{d.date}</div>
+              <WebButton variant="secondary" icon="download" style={{ height: 36, padding: "0 14px" }}>Descargar</WebButton>
+              <button style={{ width: 36, height: 36, border: "1px solid var(--line)", borderRadius: 10, background: "var(--surface)", color: "var(--fg-2)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <WebIcon name="more-horizontal" size={18} color="var(--fg-2)" />
+              </button>
+            </div>
+          ))}
+        </WebCard>
+      </div>
+    </>
+  );
+}
+
+Object.assign(window, { DocumentsView });
+
+</script>
+
+<script type="text/babel">
+function App() {
+  const [view, setView] = React.useState("dashboard");
+  return (
+    <>
+      <Sidebar active={view} onChange={setView} />
+      <main data-screen-label={view} style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        {view === "dashboard" && <DashboardView />}
+        {view === "calendar" && <CalendarView />}
+        {view === "chat" && <ChatView />}
+        {view === "documents" && <DocumentsView />}
+        {view === "buses" && (
+          <div style={{ padding: 64, color: "var(--fg-3)", fontSize: 16 }}>
+            <h1 style={{ color: "var(--ink)" }}>Buses</h1>
+            <p>CRUD de buses · placeholder.</p>
+          </div>
+        )}
+      </main>
+    </>
+  );
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+
+</body>
+</html>

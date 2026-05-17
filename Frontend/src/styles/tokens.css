@@ -1,0 +1,66 @@
+/* ============================================================
+ * bovApp design tokens — copia del Frontend/template/colors_and_type.css
+ * Si el template cambia, sincronizar aquí.
+ * ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root {
+  /* ---------- Color: brand · azul petróleo ---------- */
+  --teal-50:  #E6F0F2;
+  --teal-100: #C5DDE2;
+  --teal-200: #8FB7C0;
+  --teal-300: #4E8590;
+  --teal-400: #14525E;
+  --teal-500: #0E3D46;
+  --teal-600: #0A2A31;
+  --teal-700: #06181C;
+
+  /* ---------- Color: neutrals ---------- */
+  --ink:        #0F1A1D;
+  --ink-2:      #1E2A2E;
+  --ink-3:      #3D4A4F;
+  --fg-1:       #0F1A1D;
+  --fg-2:       #4B5961;
+  --fg-3:       #7B8A93;
+  --fg-4:       #AEBAC1;
+  --line:       #E2E8EA;
+  --line-2:     #CFD7DA;
+  --surface:    #FFFFFF;
+  --surface-2:  #EEF3F5;
+  --bg:         #F4F7F8;
+  --bg-deep:    #E8EEF0;
+
+  /* ---------- Color: semantic ---------- */
+  --worked:        #2F8F66;
+  --worked-bg:     #E0F0E8;
+  --worked-strong: #1F6A47;
+
+  --not-worked:    #C94A4A;
+  --not-worked-bg: #F6E1E1;
+  --not-worked-strong: #A03333;
+
+  --no-record:     #AEBAC1;
+  --no-record-bg:  #EAEFF1;
+
+  --info:    var(--teal-400);
+  --info-bg: var(--teal-50);
+
+  --warn:    #CC8A1F;
+  --warn-bg: #F6ECD4;
+
+  /* ---------- Glass (iOS-style) ---------- */
+  --glass-bg:        rgba(255, 255, 255, 0.72);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-bg-thin:   rgba(255, 255, 255, 0.55);
+  --glass-bg-dark:   rgba(15, 26, 29, 0.55);
+  --glass-bg-tinted: rgba(20, 82, 94, 0.10);
+  --glass-blur:      blur(24px) saturate(180%);
+  --glass-blur-lg:   blur(40px) saturate(200%);
+
+  /* ---------- Shadows ---------- */
+  --shadow-1: 0 1px 2px rgb(15 26 29 / 0.06), 0 1px 1px rgb(15 26 29 / 0.04);
+  --shadow-2: 0 8px 24px rgb(15 26 29 / 0.10), 0 2px 6px rgb(15 26 29 / 0.06);
+  --shadow-3: 0 20px 50px rgb(15 26 29 / 0.18), 0 6px 16px rgb(15 26 29 / 0.08);
+  --shadow-mic: 0 12px 32px rgb(20 82 94 / 0.40), 0 4px 10px rgb(20 82 94 / 0.25);
+}

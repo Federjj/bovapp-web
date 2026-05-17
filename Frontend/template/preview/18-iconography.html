@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Iconography</title>
+<style>
+/* ============================================================
+ * bovApp design tokens
+ * Brand: azul petróleo (deep teal) · iOS-style glassmorphism
+ * ============================================================ */
+
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root {
+  /* ---------- Color: brand · azul petróleo ---------- */
+  --teal-50:  #E6F0F2;
+  --teal-100: #C5DDE2;
+  --teal-200: #8FB7C0;
+  --teal-300: #4E8590;
+  --teal-400: #14525E;   /* primary brand · petroleum blue */
+  --teal-500: #0E3D46;
+  --teal-600: #0A2A31;
+  --teal-700: #06181C;
+
+  /* Backwards-compat aliases (legacy --amber-* references) */
+  --amber-50:  var(--teal-50);
+  --amber-100: var(--teal-100);
+  --amber-200: var(--teal-200);
+  --amber-300: var(--teal-300);
+  --amber-400: var(--teal-400);
+  --amber-500: var(--teal-500);
+  --amber-600: var(--teal-600);
+  --amber-700: var(--teal-700);
+
+  /* ---------- Color: neutrals (warm-cool, cooled slightly for petroleum) ---------- */
+  --ink:        #0F1A1D;  /* near-black, cool */
+  --ink-2:      #1E2A2E;
+  --ink-3:      #3D4A4F;
+  --fg-1:       #0F1A1D;  /* primary text */
+  --fg-2:       #4B5961;  /* secondary text */
+  --fg-3:       #7B8A93;  /* tertiary text, captions */
+  --fg-4:       #AEBAC1;  /* disabled, placeholder */
+  --line:       #E2E8EA;  /* hairline border */
+  --line-2:     #CFD7DA;  /* stronger border */
+  --surface:    #FFFFFF;  /* card surface */
+  --surface-2:  #EEF3F5;  /* alt surface, list hover */
+  --bg:         #F4F7F8;  /* app background, cool off-white */
+  --bg-deep:    #E8EEF0;  /* deeper bg for headers */
+
+  /* ---------- Color: semantic ---------- */
+  --worked:        #2F8F66;
+  --worked-bg:     #E0F0E8;
+  --worked-strong: #1F6A47;
+
+  --not-worked:    #C94A4A;
+  --not-worked-bg: #F6E1E1;
+  --not-worked-strong: #A03333;
+
+  --no-record:     #AEBAC1;
+  --no-record-bg:  #EAEFF1;
+
+  --info:          var(--teal-400);
+  --info-bg:       var(--teal-50);
+
+  --warn:          #CC8A1F;
+  --warn-bg:       #F6ECD4;
+
+  /* ---------- Glass (iOS-style) ---------- */
+  /* Use as: background: var(--glass-bg); backdrop-filter: var(--glass-blur); */
+  --glass-bg:       rgba(255, 255, 255, 0.72);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-bg-thin:  rgba(255, 255, 255, 0.55);
+  --glass-bg-dark:  rgba(15, 26, 29, 0.55);
+  --glass-bg-tinted: rgba(20, 82, 94, 0.10);
+  --glass-blur:     blur(24px) saturate(180%);
+  --glass-blur-lg:  blur(40px) saturate(200%);
+  --glass-border:   1px solid rgba(255, 255, 255, 0.55);
+  --glass-border-dark: 1px solid rgba(255, 255, 255, 0.08);
+
+  /* ---------- Type: families ---------- */
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
+
+  /* ---------- Type: scale (mobile-first) ---------- */
+  --fs-12: 12px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-18: 18px;
+  --fs-22: 22px;
+  --fs-28: 28px;
+  --fs-38: 38px;
+  --fs-56: 56px;
+
+  /* ---------- Type: weights ---------- */
+  --fw-regular: 400;
+  --fw-medium:  500;
+  --fw-semibold: 600;
+  --fw-bold:    700;
+  --fw-extrabold: 800;
+
+  /* ---------- Type: line-heights ---------- */
+  --lh-tight:  1.1;
+  --lh-snug:   1.25;
+  --lh-normal: 1.4;
+  --lh-relaxed: 1.55;
+
+  /* ---------- Spacing (4px base) ---------- */
+  --sp-1:  4px;
+  --sp-2:  8px;
+  --sp-3:  12px;
+  --sp-4:  16px;
+  --sp-5:  24px;
+  --sp-6:  32px;
+  --sp-7:  48px;
+  --sp-8:  64px;
+  --sp-9:  96px;
+
+  /* ---------- Radii ---------- */
+  --r-sm:   4px;
+  --r-md:  12px;
+  --r-lg:  20px;
+  --r-pill: 999px;
+
+  /* ---------- Shadows (cool-tinted) ---------- */
+  --shadow-1: 0 1px 2px rgb(15 26 29 / 0.06), 0 1px 1px rgb(15 26 29 / 0.04);
+  --shadow-2: 0 8px 24px rgb(15 26 29 / 0.10), 0 2px 6px rgb(15 26 29 / 0.06);
+  --shadow-3: 0 20px 50px rgb(15 26 29 / 0.18), 0 6px 16px rgb(15 26 29 / 0.08);
+  --shadow-mic: 0 12px 32px rgb(20 82 94 / 0.40), 0 4px 10px rgb(20 82 94 / 0.25);
+
+  /* ---------- Motion ---------- */
+  --ease-out:  cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in:   cubic-bezier(0.4, 0, 1, 1);
+  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 480ms;
+
+  /* ---------- Layout ---------- */
+  --container-mobile: 100%;
+  --container-web:    1200px;
+  --tap-target:       48px;
+  --mic-size:         96px;
+  --tab-bar-height:   72px;
+  --status-bar-height: 24px;
+}
+
+/* ============================================================
+ * Semantic typography classes
+ * ============================================================ */
+
+.t-display {
+  font-family: var(--font-display);
+  font-size: var(--fs-56);
+  font-weight: var(--fw-extrabold);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.025em;
+  color: var(--fg-1);
+}
+
+.t-h1 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-38);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-tight);
+  letter-spacing: -0.02em;
+  color: var(--fg-1);
+}
+
+.t-h2 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-28);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.015em;
+  color: var(--fg-1);
+}
+
+.t-h3 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-22);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
+  letter-spacing: -0.01em;
+  color: var(--fg-1);
+}
+
+.t-body-lg {
+  font-family: var(--font-sans);
+  font-size: var(--fs-18);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-normal);
+  color: var(--fg-1);
+}
+
+.t-body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-16);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-normal);
+  color: var(--fg-1);
+}
+
+.t-small {
+  font-family: var(--font-sans);
+  font-size: var(--fs-14);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-normal);
+  color: var(--fg-2);
+}
+
+.t-caption {
+  font-family: var(--font-sans);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-normal);
+  letter-spacing: 0.02em;
+  color: var(--fg-3);
+  text-transform: uppercase;
+}
+
+.t-amount {
+  font-family: var(--font-mono);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--fg-1);
+}
+
+.t-amount-hero {
+  font-family: var(--font-mono);
+  font-size: var(--fs-56);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.03em;
+  color: var(--fg-1);
+}
+
+.t-amount-lg {
+  font-family: var(--font-mono);
+  font-size: var(--fs-38);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.02em;
+  color: var(--fg-1);
+}
+
+.t-bus-alias {
+  font-family: var(--font-mono);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+}
+
+/* ============================================================
+ * Utility: glass surface
+ * ============================================================ */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+}
+.glass-dark {
+  background: var(--glass-bg-dark);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border-dark);
+}
+
+/* ============================================================
+ * Base
+ * ============================================================ */
+
+* { box-sizing: border-box; }
+
+html, body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-16);
+  color: var(--fg-1);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+</style>
+<style>
+  body { margin: 0; padding: 20px; background: var(--bg); }
+  .heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+  .heading h2 { margin: 0; font-size: 14px; font-weight: 700; }
+  .heading p { margin: 0; font-size: 11px; color: var(--fg-3); font-family: var(--font-mono); }
+  .grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 10px; }
+  .icon { aspect-ratio: 1 / 1.15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  .icon svg { width: 22px; height: 22px; stroke-width: 2; color: var(--ink); }
+  .icon span { font-size: 9px; color: var(--fg-3); font-family: var(--font-mono); }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+</head>
+<body>
+  <div class="heading"><h2>Lucide · 2px stroke, 22px</h2><p>cdn.jsdelivr.net/npm/lucide</p></div>
+  <div class="grid">
+    <div class="icon"><i data-lucide="mic"></i><span>mic</span></div>
+    <div class="icon"><i data-lucide="bus"></i><span>bus</span></div>
+    <div class="icon"><i data-lucide="calendar-days"></i><span>calendar</span></div>
+    <div class="icon"><i data-lucide="receipt"></i><span>receipt</span></div>
+    <div class="icon"><i data-lucide="wallet"></i><span>wallet</span></div>
+    <div class="icon"><i data-lucide="trending-up"></i><span>trend-up</span></div>
+    <div class="icon"><i data-lucide="file-spreadsheet"></i><span>excel</span></div>
+    <div class="icon"><i data-lucide="download"></i><span>download</span></div>
+    <div class="icon"><i data-lucide="pencil"></i><span>edit</span></div>
+    <div class="icon"><i data-lucide="sparkles"></i><span>ai</span></div>
+    <div class="icon"><i data-lucide="plus"></i><span>add</span></div>
+    <div class="icon"><i data-lucide="check"></i><span>check</span></div>
+    <div class="icon"><i data-lucide="x"></i><span>close</span></div>
+    <div class="icon"><i data-lucide="chevron-left"></i><span>back</span></div>
+    <div class="icon"><i data-lucide="chevron-right"></i><span>next</span></div>
+    <div class="icon"><i data-lucide="more-vertical"></i><span>more</span></div>
+    <div class="icon"><i data-lucide="home"></i><span>home</span></div>
+    <div class="icon"><i data-lucide="bar-chart-3"></i><span>chart</span></div>
+    <div class="icon"><i data-lucide="file-text"></i><span>doc</span></div>
+    <div class="icon"><i data-lucide="message-circle"></i><span>chat</span></div>
+  </div>
+  <script>lucide.createIcons();</script>
+</body>
+</html>

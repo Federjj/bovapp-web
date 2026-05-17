@@ -1,0 +1,362 @@
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileSpreadsheet,
+  Receipt,
+  Bus as BusIcon,
+} from "lucide-react";
+import { api } from "@/lib/api";
+import type { Bus, CalendarDay, CalendarMonth } from "@/lib/types";
+import { formatSoles, monthLabel, padStart } from "@/lib/format";
+import TopBar from "@/components/TopBar";
+import { Button, Card, IconButton } from "@/components/ui";
+import DayDetail from "@/components/calendar/DayDetail";
+import { DailyNotesList, MonthNotesPanel } from "@/components/calendar/Notes";
+import TarifaModal from "@/components/calendar/TarifaModal";
+
+const DAY_LABELS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const TODAY = new Date();
+
+export default function CalendarPage() {
+  const [year, setYear] = useState(TODAY.getFullYear());
+  const [month, setMonth] = useState(TODAY.getMonth() + 1);
+  const [busId, setBusId] = useState<number | null>(null);
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [tarifaModalOpen, setTarifaModalOpen] = useState(false);
+
+  const busesQuery = useQuery({ queryKey: ["buses"], queryFn: api.listBuses });
+
+  const activeBusId =
+    busId ?? (busesQuery.data && busesQuery.data.length > 0 ? busesQuery.data[0].id : null);
+
+  const calendarQuery = useQuery({
+    queryKey: ["calendar", activeBusId, year, month],
+    queryFn: () => api.getCalendar(activeBusId!, year, month),
+    enabled: activeBusId !== null,
+  });
+
+  const goPrev = () => {
+    setSelectedDay(null);
+    if (month === 1) {
+      setYear((y) => y - 1);
+      setMonth(12);
+    } else {
+      setMonth((m) => m - 1);
+    }
+  };
+  const goNext = () => {
+    setSelectedDay(null);
+    if (month === 12) {
+      setYear((y) => y + 1);
+      setMonth(1);
+    } else {
+      setMonth((m) => m + 1);
+    }
+  };
+
+  return (
+    <>
+      <TopBar
+        eyebrow={monthLabel(year, month)}
+        title="Calendario"
+        action={
+          <div className="flex items-center gap-2">
+            <IconButton icon={<ChevronLeft size={18} />} onClick={goPrev} ariaLabel="Mes anterior" />
+            <span className="font-bold text-lg min-w-[160px] text-center">
+              {monthLabel(year, month)}
+            </span>
+            <IconButton icon={<ChevronRight size={18} />} onClick={goNext} ariaLabel="Mes siguiente" />
+            <div className="w-px h-7 bg-line mx-2" />
+            <Button
+              variant="secondary"
+              icon={<Receipt size={16} />}
+              onClick={() => setTarifaModalOpen(true)}
+              disabled={activeBusId === null}
+            >
+              Tarifa
+            </Button>
+            <Button variant="primary" icon={<FileSpreadsheet size={16} />}>
+              Descargar informe
+            </Button>
+          </div>
+        }
+      />
+
+      <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
+          <BusTabs
+            buses={busesQuery.data ?? []}
+            activeBusId={activeBusId}
+            onChange={(id) => {
+              setBusId(id);
+              setSelectedDay(null);
+            }}
+            totals={calendarQuery.data?.totals}
+          />
+
+          {busesQuery.isLoading && <Card>Cargando buses…</Card>}
+          {busesQuery.isError && <Card>Error cargando buses.</Card>}
+          {busesQuery.data?.length === 0 && (
+            <Card>No hay buses. Crea uno desde el endpoint POST /api/buses.</Card>
+          )}
+
+          {calendarQuery.isLoading && <Card>Cargando calendario…</Card>}
+          {calendarQuery.isError && <Card>Error cargando calendario.</Card>}
+          {calendarQuery.data && (
+            <>
+              <CalendarGrid
+                data={calendarQuery.data}
+                selectedDay={selectedDay}
+                onSelectDay={setSelectedDay}
+              />
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <MonthNotesPanel data={calendarQuery.data} />
+                <DailyNotesList data={calendarQuery.data} />
+              </div>
+            </>
+          )}
+        </div>
+
+        {selectedDay && calendarQuery.data && (
+          <DayDetail
+            data={calendarQuery.data}
+            day={selectedDay}
+            onClose={() => setSelectedDay(null)}
+          />
+        )}
+      </div>
+
+      {tarifaModalOpen && activeBusId !== null && calendarQuery.data && (
+        <TarifaModal
+          busId={activeBusId}
+          busAlias={calendarQuery.data.bus_alias}
+          currentTarifa={calendarQuery.data.days.find((d) => d.tarifa_valor)?.tarifa_valor ?? null}
+          year={year}
+          month={month}
+          onClose={() => setTarifaModalOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function BusTabs({
+  buses,
+  activeBusId,
+  onChange,
+  totals,
+}: {
+  buses: Bus[];
+  activeBusId: number | null;
+  onChange: (id: number) => void;
+  totals: CalendarMonth["totals"] | undefined;
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      {buses.map((b) => {
+        const active = b.id === activeBusId;
+        return (
+          <button
+            key={b.id}
+            onClick={() => onChange(b.id)}
+            className={`flex items-center gap-2 px-5 py-2.5 rounded-md border-none cursor-pointer font-mono font-bold text-base transition-all ${
+              active
+                ? "bg-ink text-white shadow-2"
+                : "bg-surface text-fg-1 shadow-1 hover:bg-surface-2"
+            }`}
+          >
+            <BusIcon
+              size={18}
+              className={active ? "text-brand-200" : "text-brand"}
+            />
+            {b.alias}
+          </button>
+        );
+      })}
+      {totals && (
+        <div className="ml-auto flex gap-4 text-[13px] font-semibold text-fg-2">
+          <span>
+            <span className="font-extrabold text-ink text-lg font-mono">
+              {totals.dias_trabajados}
+            </span>{" "}
+            trabajados
+          </span>
+          <span>
+            <span className="font-extrabold text-not-worked-strong text-lg font-mono">
+              {totals.dias_no_trabajados}
+            </span>{" "}
+            no trabajados
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CalendarGrid({
+  data,
+  selectedDay,
+  onSelectDay,
+}: {
+  data: CalendarMonth;
+  selectedDay: number | null;
+  onSelectDay: (day: number | null) => void;
+}) {
+  const pad = padStart(data.year, data.month);
+  const totalCells = pad + data.days.length;
+  const endPad = (7 - (totalCells % 7)) % 7;
+
+  const expensesByDay = useMemo(() => {
+    const map = new Map<string, typeof data.expenses>();
+    for (const e of data.expenses) {
+      const arr = map.get(e.fecha) ?? [];
+      arr.push(e);
+      map.set(e.fecha, arr);
+    }
+    return map;
+  }, [data.expenses]);
+
+  return (
+    <Card padding="p-0" className="flex-1 flex flex-col">
+      <div className="grid grid-cols-7 border-b border-line">
+        {DAY_LABELS.map((label) => (
+          <div
+            key={label}
+            className="py-3.5 text-center text-[13px] font-bold text-fg-3 uppercase tracking-[0.04em]"
+          >
+            {label}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7 flex-1">
+        {Array.from({ length: pad }).map((_, i) => (
+          <div
+            key={`p-${i}`}
+            className="min-h-[90px] border-r border-b border-line bg-bg-deep"
+          />
+        ))}
+
+        {data.days.map((day) => {
+          const dayNum = Number(day.fecha.slice(-2));
+          const isSelected = selectedDay === dayNum;
+          const dayExpenses = expensesByDay.get(day.fecha) ?? [];
+          return (
+            <DayCell
+              key={day.fecha}
+              day={day}
+              dayNum={dayNum}
+              isSelected={isSelected}
+              expensesCount={dayExpenses.length}
+              onClick={() => onSelectDay(isSelected ? null : dayNum)}
+            />
+          );
+        })}
+
+        {Array.from({ length: endPad }).map((_, i) => (
+          <div
+            key={`e-${i}`}
+            className="min-h-[90px] border-r border-b border-line bg-bg-deep"
+          />
+        ))}
+      </div>
+
+      <TotalsBar totals={data.totals} />
+    </Card>
+  );
+}
+
+function DayCell({
+  day,
+  dayNum,
+  isSelected,
+  expensesCount,
+  onClick,
+}: {
+  day: CalendarDay;
+  dayNum: number;
+  isSelected: boolean;
+  expensesCount: number;
+  onClick: () => void;
+}) {
+  const status = day.trabajado;
+  const palette =
+    status === true
+      ? { bg: "bg-worked-bg", fg: "text-worked-strong", dot: "bg-worked", label: "Trabajó" }
+      : status === false
+        ? {
+            bg: "bg-not-worked-bg",
+            fg: "text-not-worked-strong",
+            dot: "bg-not-worked",
+            label: "No trabajó",
+          }
+        : { bg: "", fg: "text-fg-3", dot: "", label: "" };
+
+  return (
+    <button
+      onClick={onClick}
+      className={`min-h-[90px] p-2.5 border-r border-b border-line bg-surface text-left flex flex-col items-start gap-1.5 cursor-pointer transition-colors ${
+        isSelected ? "bg-brand-50 outline outline-2 outline-brand -outline-offset-2" : "hover:bg-surface-2"
+      }`}
+    >
+      <div className="flex items-center justify-between w-full">
+        <span
+          className={`font-mono font-bold text-lg ${
+            isSelected ? "text-brand-500" : "text-ink"
+          }`}
+        >
+          {dayNum}
+        </span>
+        {status !== null && <span className={`w-2.5 h-2.5 rounded-full ${palette.dot}`} />}
+      </div>
+      {status !== null && (
+        <span className={`text-[11px] font-semibold ${palette.fg}`}>{palette.label}</span>
+      )}
+      {expensesCount > 0 && (
+        <span className="text-[11px] text-fg-3 font-medium mt-auto">
+          {expensesCount} {expensesCount === 1 ? "gasto" : "gastos"}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function TotalsBar({ totals }: { totals: CalendarMonth["totals"] }) {
+  return (
+    <div className="px-5 py-3 flex flex-wrap gap-5 text-xs text-fg-3 border-t border-line items-center">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5 rounded-full bg-worked" />
+        Trabajó
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5 rounded-full bg-not-worked" />
+        No trabajó
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5 rounded-full bg-no-record" />
+        Sin registro
+      </span>
+
+      <span className="ml-auto flex items-center gap-3 text-[13px]">
+        <span>
+          Ganancia:{" "}
+          <strong className="font-mono text-ink">{formatSoles(totals.ganancia_neta)}</strong>
+        </span>
+        <span className="text-line-2">|</span>
+        <span>
+          Ingresos: <strong className="font-mono">{formatSoles(totals.ingresos)}</strong>
+        </span>
+        <span className="text-line-2">|</span>
+        <span>
+          Gastos:{" "}
+          <strong className="font-mono text-not-worked-strong">
+            {formatSoles(totals.total_gastos)}
+          </strong>
+        </span>
+      </span>
+    </div>
+  );
+}
+
