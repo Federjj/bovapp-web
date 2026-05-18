@@ -6,9 +6,15 @@ import type {
   DailyRecord,
   DailyRecordCreate,
   DailyRecordUpdate,
-  DashboardMonth,
+  DashboardCajaChica,
+  DashboardProjection,
+  DashboardSummary,
+  DashboardTrend,
+  DashboardYearOverYear,
   Expense,
   ExpenseCreate,
+  ExtraIncome,
+  ExtraIncomeCreate,
   MonthlyNoteUpsert,
   TarifaChangeRequest,
   TarifaChangeResponse,
@@ -49,6 +55,11 @@ export const api = {
     http<Expense>("/expenses", { method: "POST", body: JSON.stringify(payload) }),
   deleteExpense: (id: number) => http<void>(`/expenses/${id}`, { method: "DELETE" }),
 
+  createExtraIncome: (payload: ExtraIncomeCreate) =>
+    http<ExtraIncome>("/extra-incomes", { method: "POST", body: JSON.stringify(payload) }),
+  deleteExtraIncome: (id: number) =>
+    http<void>(`/extra-incomes/${id}`, { method: "DELETE" }),
+
   upsertMonthlyNote: (payload: MonthlyNoteUpsert) =>
     http<{ id: number; contenido: string }>("/monthly-notes", {
       method: "PUT",
@@ -61,6 +72,52 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getDashboard: (year: number, month: number) =>
-    http<DashboardMonth>(`/dashboard?year=${year}&month=${month}`),
+  getDashboard: (desde: string, hasta: string, busIds?: number[] | null) => {
+    const params = new URLSearchParams({ desde, hasta });
+    if (busIds && busIds.length > 0) params.set("bus_ids", busIds.join(","));
+    return http<DashboardSummary>(`/dashboard?${params.toString()}`);
+  },
+  getDashboardTrend: (months = 12, busIds?: number[] | null) => {
+    const params = new URLSearchParams({ months: String(months) });
+    if (busIds && busIds.length > 0) params.set("bus_ids", busIds.join(","));
+    return http<DashboardTrend>(`/dashboard/trend?${params.toString()}`);
+  },
+  getDashboardProjection: (
+    monthsAhead = 3,
+    lookback = 6,
+    busIds?: number[] | null
+  ) => {
+    const params = new URLSearchParams({
+      months_ahead: String(monthsAhead),
+      lookback: String(lookback),
+    });
+    if (busIds && busIds.length > 0) params.set("bus_ids", busIds.join(","));
+    return http<DashboardProjection>(`/dashboard/projection?${params.toString()}`);
+  },
+  getCajaChica: (
+    monthsToCover = 3,
+    lookback = 6,
+    busIds?: number[] | null
+  ) => {
+    const params = new URLSearchParams({
+      months_to_cover: String(monthsToCover),
+      lookback: String(lookback),
+    });
+    if (busIds && busIds.length > 0) params.set("bus_ids", busIds.join(","));
+    return http<DashboardCajaChica>(`/dashboard/caja-chica?${params.toString()}`);
+  },
+  getYearOverYear: (year?: number | null, busIds?: number[] | null) => {
+    const params = new URLSearchParams();
+    if (year) params.set("year", String(year));
+    if (busIds && busIds.length > 0) params.set("bus_ids", busIds.join(","));
+    const qs = params.toString();
+    return http<DashboardYearOverYear>(
+      `/dashboard/year-over-year${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  yearlyReportUrl: (busId: number, year: number) =>
+    `${API_BASE}/reports/download?bus_id=${busId}&year=${year}`,
+  yearlyReportZipUrl: (busIds: number[], year: number) =>
+    `${API_BASE}/reports/download-zip?bus_ids=${busIds.join(",")}&year=${year}`,
 };

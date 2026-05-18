@@ -1,12 +1,21 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, Plus, Trash2, X, XCircle } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Plus,
+  Trash2,
+  TrendingUp,
+  X,
+  XCircle,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import type {
   CalendarMonth,
   DailyRecordUpdate,
   Expense,
   ExpenseCategory,
+  ExtraIncome,
 } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
 import { Amount, Button, IconButton } from "@/components/ui";
@@ -35,6 +44,7 @@ export default function DayDetail({
   const fecha = `${data.year}-${String(data.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   const dayData = data.days.find((d) => d.fecha === fecha);
   const dayExpenses = data.expenses.filter((e) => e.fecha === fecha);
+  const dayExtras = data.extra_incomes.filter((ei) => ei.fecha === fecha);
 
   const calendarKey = ["calendar", data.bus_id, data.year, data.month];
   const invalidate = () => queryClient.invalidateQueries({ queryKey: calendarKey });
@@ -64,6 +74,20 @@ export default function DayDetail({
 
   const deleteExpense = useMutation({
     mutationFn: api.deleteExpense,
+    onSuccess: invalidate,
+  });
+
+  const createExtra = useMutation<
+    ExtraIncome,
+    Error,
+    Parameters<typeof api.createExtraIncome>[0]
+  >({
+    mutationFn: api.createExtraIncome,
+    onSuccess: invalidate,
+  });
+
+  const deleteExtra = useMutation({
+    mutationFn: api.deleteExtraIncome,
     onSuccess: invalidate,
   });
 
@@ -208,6 +232,57 @@ export default function DayDetail({
             createExpense.mutate(
               { ...payload, bus_id: data.bus_id, fecha, created_by: "manual" },
               { onSuccess: () => createExpense.reset() }
+            )
+          }
+        />
+      </div>
+
+      {/* Ingresos extra del día */}
+      <div className="px-5 py-4 border-t border-line">
+        <div className="flex items-center justify-between mb-3">
+          <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] flex items-center gap-1.5">
+            <TrendingUp size={11} className="text-worked-strong" />
+            Ingresos extra del día ({dayExtras.length})
+          </div>
+        </div>
+
+        {dayExtras.length === 0 ? (
+          <div className="text-sm text-fg-3 mb-3">Sin ingresos extra registrados.</div>
+        ) : (
+          <ul className="flex flex-col gap-2 mb-3">
+            {dayExtras.map((ei) => (
+              <li
+                key={ei.id}
+                className="flex items-center justify-between p-3 bg-worked-bg/40 rounded-md border border-worked-bg gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-fg-1 truncate">
+                    {ei.descripcion}
+                  </div>
+                </div>
+                <span className="font-mono font-semibold text-sm text-worked-strong whitespace-nowrap">
+                  +{formatSoles(ei.monto, { prefix: false })}
+                </span>
+                <button
+                  onClick={() => deleteExtra.mutate(ei.id)}
+                  disabled={deleteExtra.isPending}
+                  className="w-8 h-8 grid place-items-center rounded border border-line bg-surface hover:bg-not-worked-bg text-fg-3 hover:text-not-worked-strong transition-colors disabled:opacity-40"
+                  aria-label="Borrar ingreso extra"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <AddExtraIncomeForm
+          submitting={createExtra.isPending}
+          error={createExtra.isError}
+          onSubmit={(payload) =>
+            createExtra.mutate(
+              { ...payload, bus_id: data.bus_id, fecha, created_by: "manual" },
+              { onSuccess: () => createExtra.reset() }
             )
           }
         />
@@ -365,6 +440,73 @@ function AddExpenseForm({
       </Button>
       {error && (
         <div className="text-xs text-not-worked-strong">No se pudo guardar el gasto.</div>
+      )}
+    </form>
+  );
+}
+
+function AddExtraIncomeForm({
+  submitting,
+  error,
+  onSubmit,
+}: {
+  submitting: boolean;
+  error: boolean;
+  onSubmit: (payload: { descripcion: string; monto: string }) => void;
+}) {
+  const [descripcion, setDescripcion] = useState("");
+  const [monto, setMonto] = useState("");
+
+  const valid = descripcion.trim().length > 0 && Number(monto) > 0;
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    onSubmit({ descripcion: descripcion.trim(), monto });
+    setDescripcion("");
+    setMonto("");
+  };
+
+  const inputCls =
+    "w-full px-3.5 py-2.5 rounded-md border border-line-2 bg-bg text-sm text-fg-1 focus:outline-none focus:border-brand";
+
+  return (
+    <form onSubmit={submit} className="border-t border-line pt-3 flex flex-col gap-2">
+      <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-1">
+        Añadir ingreso extra
+      </div>
+      <input
+        className={inputCls}
+        placeholder="Ej: Ruta extra a Zona Norte"
+        value={descripcion}
+        onChange={(e) => setDescripcion(e.target.value)}
+      />
+      <div className="relative">
+        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-sm pointer-events-none">
+          S/
+        </span>
+        <input
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0"
+          className={`${inputCls} pl-9 font-mono`}
+          placeholder="0"
+          value={monto}
+          onChange={(e) => setMonto(e.target.value)}
+        />
+      </div>
+      <Button
+        type="submit"
+        variant="primary"
+        icon={<Plus size={16} />}
+        disabled={!valid || submitting}
+        className="w-full justify-center h-11"
+      >
+        {submitting ? "Guardando…" : "Añadir ingreso"}
+      </Button>
+      {error && (
+        <div className="text-xs text-not-worked-strong">No se pudo guardar el ingreso.</div>
       )}
     </form>
   );

@@ -37,6 +37,23 @@ export interface Expense {
   created_by: string;
 }
 
+export interface ExtraIncome {
+  id: number;
+  bus_id: number;
+  fecha: string;
+  descripcion: string;
+  monto: string;
+  created_by: string;
+}
+
+export interface ExtraIncomeCreate {
+  bus_id: number;
+  fecha: string;
+  descripcion: string;
+  monto: string;
+  created_by?: string;
+}
+
 export interface CalendarDay {
   fecha: string;
   trabajado: boolean | null;
@@ -56,10 +73,12 @@ export interface CalendarTotals {
   dias_trabajados: number;
   dias_no_trabajados: number;
   dias_sin_registro: number;
-  ingresos: string;
+  ganancia_bruta_tarifa: string;
+  extra_incomes_total: string;
+  ganancia_bruta_total: string;
   perdida_potencial: string;
   total_gastos: string;
-  ganancia_neta: string;
+  ganancia_liquida: string;
 }
 
 export interface CalendarMonth {
@@ -70,6 +89,7 @@ export interface CalendarMonth {
   days: CalendarDay[];
   expenses: Expense[];
   expenses_by_category: CalendarExpenseGroup[];
+  extra_incomes: ExtraIncome[];
   totals: CalendarTotals;
   monthly_note: string | null;
 }
@@ -110,26 +130,106 @@ export interface DashboardBus {
   dias_trabajados: number;
   dias_no_trabajados: number;
   dias_sin_registro: number;
-  ingresos: string;
+  ganancia_bruta: string;
   total_gastos: string;
-  ganancia_neta: string;
+  ganancia_liquida: string;
+}
+
+export interface DashboardCategoryBreakdown {
+  categoria: ExpenseCategory;
+  total: string;
+  count: number;
+}
+
+export interface DashboardRanking {
+  most_worked_bus_id: number | null;
+  least_worked_bus_id: number | null;
+  most_profitable_bus_id: number | null;
+  least_profitable_bus_id: number | null;
 }
 
 export interface DashboardTotals {
-  ingresos: string;
+  ganancia_bruta: string;
   gastos_por_bus: string;
   gastos_generales: string;
   total_gastos: string;
-  ganancia_neta: string;
+  ganancia_liquida: string;
   dias_trabajados: number;
   dias_no_trabajados: number;
+  dias_sin_registro: number;
 }
 
-export interface DashboardMonth {
-  year: number;
-  month: number;
+export interface DashboardSummary {
+  desde: string;
+  hasta: string;
   buses: DashboardBus[];
   totals: DashboardTotals;
+  expenses_by_category: DashboardCategoryBreakdown[];
+  ranking: DashboardRanking;
+}
+
+export interface TrendPoint {
+  year: number;
+  month: number;
+  ganancia_bruta: string;
+  total_gastos: string;
+  ganancia_liquida: string;
+  dias_trabajados: number;
+}
+
+export interface DashboardTrend {
+  points: TrendPoint[];
+}
+
+export interface ProjectionPoint {
+  year: number;
+  month: number;
+  ganancia_bruta_estimada: string;
+  total_gastos_estimado: string;
+  ganancia_liquida_estimada: string;
+}
+
+export interface DashboardProjection {
+  lookback_months: number;
+  months_ahead: number;
+  avg_ganancia_bruta: string;
+  avg_total_gastos: string;
+  avg_ganancia_liquida: string;
+  points: ProjectionPoint[];
+}
+
+export interface CajaChicaBusBreakdown {
+  bus_id: number;
+  alias: string;
+  avg_monthly_expenses: string;
+}
+
+export interface DashboardCajaChica {
+  lookback_months: number;
+  months_to_cover: number;
+  avg_monthly_expenses: string;
+  avg_monthly_expenses_por_bus: string;
+  avg_monthly_expenses_generales: string;
+  recommended_reserve: string;
+  breakdown: CajaChicaBusBreakdown[];
+}
+
+export interface YoYMonthPoint {
+  month: number;
+  current_ganancia_bruta: string;
+  current_total_gastos: string;
+  current_ganancia_liquida: string;
+  current_dias_trabajados: number;
+  previous_ganancia_bruta: string;
+  previous_total_gastos: string;
+  previous_ganancia_liquida: string;
+  previous_dias_trabajados: number;
+}
+
+export interface DashboardYearOverYear {
+  current_year: number;
+  previous_year: number;
+  points: YoYMonthPoint[];
 }
 
 export interface DailyRecord {

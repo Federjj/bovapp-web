@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict
 
 from bovapp.models.expense import ExpenseCategory
 from bovapp.schemas.expense import ExpenseRead
+from bovapp.schemas.extra_income import ExtraIncomeRead
 
 
 class CalendarDay(BaseModel):
@@ -28,10 +29,12 @@ class CalendarTotals(BaseModel):
     dias_trabajados: int
     dias_no_trabajados: int
     dias_sin_registro: int
-    ingresos: Decimal
+    ganancia_bruta_tarifa: Decimal  # ingresos por tarifa × días trabajados
+    extra_incomes_total: Decimal  # ingresos extra del mes
+    ganancia_bruta_total: Decimal  # tarifa + extras
     perdida_potencial: Decimal
     total_gastos: Decimal
-    ganancia_neta: Decimal
+    ganancia_liquida: Decimal  # ganancia_bruta_total - total_gastos
 
 
 class CalendarMonth(BaseModel):
@@ -42,5 +45,6 @@ class CalendarMonth(BaseModel):
     days: list[CalendarDay]
     expenses: list[ExpenseRead]
     expenses_by_category: list[CalendarExpenseGroup]
+    extra_incomes: list[ExtraIncomeRead]
     totals: CalendarTotals
     monthly_note: str | None

@@ -1,6 +1,9 @@
+from datetime import date
 from decimal import Decimal
 
 from pydantic import BaseModel
+
+from bovapp.models.expense import ExpenseCategory
 
 
 class DashboardBus(BaseModel):
@@ -10,23 +13,106 @@ class DashboardBus(BaseModel):
     dias_trabajados: int
     dias_no_trabajados: int
     dias_sin_registro: int
-    ingresos: Decimal
+    ganancia_bruta: Decimal  # ingresos
     total_gastos: Decimal
-    ganancia_neta: Decimal
+    ganancia_liquida: Decimal
+
+
+class DashboardCategoryBreakdown(BaseModel):
+    categoria: ExpenseCategory
+    total: Decimal
+    count: int
+
+
+class DashboardRanking(BaseModel):
+    most_worked_bus_id: int | None
+    least_worked_bus_id: int | None
+    most_profitable_bus_id: int | None
+    least_profitable_bus_id: int | None
 
 
 class DashboardTotals(BaseModel):
-    ingresos: Decimal
-    gastos_por_bus: Decimal  # gastos asignados a algún bus
-    gastos_generales: Decimal  # gastos sin bus_id
+    ganancia_bruta: Decimal
+    gastos_por_bus: Decimal
+    gastos_generales: Decimal
     total_gastos: Decimal
-    ganancia_neta: Decimal
+    ganancia_liquida: Decimal
     dias_trabajados: int
     dias_no_trabajados: int
+    dias_sin_registro: int
 
 
-class DashboardMonth(BaseModel):
-    year: int
-    month: int
+class DashboardSummary(BaseModel):
+    desde: date
+    hasta: date
     buses: list[DashboardBus]
     totals: DashboardTotals
+    expenses_by_category: list[DashboardCategoryBreakdown]
+    ranking: DashboardRanking
+
+
+class TrendPoint(BaseModel):
+    year: int
+    month: int
+    ganancia_bruta: Decimal
+    total_gastos: Decimal
+    ganancia_liquida: Decimal
+    dias_trabajados: int
+
+
+class DashboardTrend(BaseModel):
+    points: list[TrendPoint]
+
+
+# === Iter 2: proyecciones, caja chica, year-over-year ===
+
+
+class ProjectionPoint(BaseModel):
+    year: int
+    month: int
+    ganancia_bruta_estimada: Decimal
+    total_gastos_estimado: Decimal
+    ganancia_liquida_estimada: Decimal
+
+
+class DashboardProjection(BaseModel):
+    lookback_months: int
+    months_ahead: int
+    avg_ganancia_bruta: Decimal
+    avg_total_gastos: Decimal
+    avg_ganancia_liquida: Decimal
+    points: list[ProjectionPoint]
+
+
+class CajaChicaBusBreakdown(BaseModel):
+    bus_id: int
+    alias: str
+    avg_monthly_expenses: Decimal
+
+
+class DashboardCajaChica(BaseModel):
+    lookback_months: int
+    months_to_cover: int
+    avg_monthly_expenses: Decimal  # total
+    avg_monthly_expenses_por_bus: Decimal
+    avg_monthly_expenses_generales: Decimal
+    recommended_reserve: Decimal
+    breakdown: list[CajaChicaBusBreakdown]
+
+
+class YoYMonthPoint(BaseModel):
+    month: int
+    current_ganancia_bruta: Decimal
+    current_total_gastos: Decimal
+    current_ganancia_liquida: Decimal
+    current_dias_trabajados: int
+    previous_ganancia_bruta: Decimal
+    previous_total_gastos: Decimal
+    previous_ganancia_liquida: Decimal
+    previous_dias_trabajados: int
+
+
+class DashboardYearOverYear(BaseModel):
+    current_year: int
+    previous_year: int
+    points: list[YoYMonthPoint]

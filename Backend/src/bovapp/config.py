@@ -19,6 +19,13 @@ class Settings(BaseSettings):
     app_debug: bool = True
     app_cors_origins: str = "http://localhost:5173"
 
+    # === Fase 4: IA ===
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    deepseek_api_key: str = ""
+    deepseek_model: str = "deepseek-chat"
+    elevenlabs_api_key: str = ""  # Fase 4.2/4.3
+
     @property
     def database_url(self) -> str:
         return (

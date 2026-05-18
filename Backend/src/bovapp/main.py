@@ -1,7 +1,17 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from bovapp.api import buses, calendar, dashboard, expenses, monthly_notes, records, tarifas
+from bovapp.api import (
+    buses,
+    calendar,
+    dashboard,
+    expenses,
+    extra_incomes,
+    monthly_notes,
+    records,
+    reports,
+    tarifas,
+)
 from bovapp.config import get_settings
 
 settings = get_settings()
@@ -30,6 +40,8 @@ app.include_router(buses.router, prefix="/api/buses", tags=["buses"])
 app.include_router(tarifas.router, prefix="/api/tarifas", tags=["tarifas"])
 app.include_router(records.router, prefix="/api/records", tags=["records"])
 app.include_router(expenses.router, prefix="/api/expenses", tags=["expenses"])
+app.include_router(extra_incomes.router, prefix="/api/extra-incomes", tags=["extra-incomes"])
 app.include_router(calendar.router, prefix="/api/calendar", tags=["calendar"])
 app.include_router(monthly_notes.router, prefix="/api/monthly-notes", tags=["monthly-notes"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["dashboard"])
+app.include_router(reports.router, prefix="/api/reports", tags=["reports"])

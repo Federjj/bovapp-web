@@ -13,6 +13,7 @@ import { formatSoles, monthLabel, padStart } from "@/lib/format";
 import TopBar from "@/components/TopBar";
 import { Button, Card, IconButton } from "@/components/ui";
 import DayDetail from "@/components/calendar/DayDetail";
+import DownloadReportModal from "@/components/calendar/DownloadReportModal";
 import { DailyNotesList, MonthNotesPanel } from "@/components/calendar/Notes";
 import TarifaModal from "@/components/calendar/TarifaModal";
 
@@ -25,6 +26,7 @@ export default function CalendarPage() {
   const [busId, setBusId] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [tarifaModalOpen, setTarifaModalOpen] = useState(false);
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
 
   const busesQuery = useQuery({ queryKey: ["buses"], queryFn: api.listBuses });
 
@@ -77,7 +79,11 @@ export default function CalendarPage() {
             >
               Tarifa
             </Button>
-            <Button variant="primary" icon={<FileSpreadsheet size={16} />}>
+            <Button
+              variant="primary"
+              icon={<FileSpreadsheet size={16} />}
+              onClick={() => setDownloadModalOpen(true)}
+            >
               Descargar informe
             </Button>
           </div>
@@ -136,6 +142,14 @@ export default function CalendarPage() {
           year={year}
           month={month}
           onClose={() => setTarifaModalOpen(false)}
+        />
+      )}
+
+      {downloadModalOpen && (
+        <DownloadReportModal
+          defaultBusId={activeBusId}
+          year={year}
+          onClose={() => setDownloadModalOpen(false)}
         />
       )}
     </>
@@ -218,6 +232,16 @@ function CalendarGrid({
     return map;
   }, [data.expenses]);
 
+  const extrasByDay = useMemo(() => {
+    const map = new Map<string, typeof data.extra_incomes>();
+    for (const ei of data.extra_incomes) {
+      const arr = map.get(ei.fecha) ?? [];
+      arr.push(ei);
+      map.set(ei.fecha, arr);
+    }
+    return map;
+  }, [data.extra_incomes]);
+
   return (
     <Card padding="p-0" className="flex-1 flex flex-col">
       <div className="grid grid-cols-7 border-b border-line">
@@ -243,6 +267,7 @@ function CalendarGrid({
           const dayNum = Number(day.fecha.slice(-2));
           const isSelected = selectedDay === dayNum;
           const dayExpenses = expensesByDay.get(day.fecha) ?? [];
+          const dayExtras = extrasByDay.get(day.fecha) ?? [];
           return (
             <DayCell
               key={day.fecha}
@@ -250,6 +275,7 @@ function CalendarGrid({
               dayNum={dayNum}
               isSelected={isSelected}
               expensesCount={dayExpenses.length}
+              extrasCount={dayExtras.length}
               onClick={() => onSelectDay(isSelected ? null : dayNum)}
             />
           );
@@ -273,12 +299,14 @@ function DayCell({
   dayNum,
   isSelected,
   expensesCount,
+  extrasCount,
   onClick,
 }: {
   day: CalendarDay;
   dayNum: number;
   isSelected: boolean;
   expensesCount: number;
+  extrasCount: number;
   onClick: () => void;
 }) {
   const status = day.trabajado;
@@ -314,10 +342,19 @@ function DayCell({
       {status !== null && (
         <span className={`text-[11px] font-semibold ${palette.fg}`}>{palette.label}</span>
       )}
-      {expensesCount > 0 && (
-        <span className="text-[11px] text-fg-3 font-medium mt-auto">
-          {expensesCount} {expensesCount === 1 ? "gasto" : "gastos"}
-        </span>
+      {(expensesCount > 0 || extrasCount > 0) && (
+        <div className="text-[11px] font-medium mt-auto flex flex-col gap-0.5">
+          {expensesCount > 0 && (
+            <span className="text-not-worked-strong">
+              −{expensesCount} {expensesCount === 1 ? "gasto" : "gastos"}
+            </span>
+          )}
+          {extrasCount > 0 && (
+            <span className="text-worked-strong">
+              +{extrasCount} {extrasCount === 1 ? "ingreso" : "ingresos"}
+            </span>
+          )}
+        </div>
       )}
     </button>
   );
@@ -339,14 +376,20 @@ function TotalsBar({ totals }: { totals: CalendarMonth["totals"] }) {
         Sin registro
       </span>
 
-      <span className="ml-auto flex items-center gap-3 text-[13px]">
+      <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
         <span>
           Ganancia:{" "}
-          <strong className="font-mono text-ink">{formatSoles(totals.ganancia_neta)}</strong>
+          <strong className="font-mono text-ink">{formatSoles(totals.ganancia_liquida)}</strong>
         </span>
         <span className="text-line-2">|</span>
         <span>
-          Ingresos: <strong className="font-mono">{formatSoles(totals.ingresos)}</strong>
+          Bruta: <strong className="font-mono">{formatSoles(totals.ganancia_bruta_total)}</strong>
+          {Number(totals.extra_incomes_total) > 0 && (
+            <span className="text-fg-3 text-[11px] ml-1">
+              (tarifa {formatSoles(totals.ganancia_bruta_tarifa)} + extras{" "}
+              {formatSoles(totals.extra_incomes_total)})
+            </span>
+          )}
         </span>
         <span className="text-line-2">|</span>
         <span>

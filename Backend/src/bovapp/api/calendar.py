@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from bovapp.db import get_db
-from bovapp.models import Bus, DailyRecord, Expense, MonthlyNote, Tarifa
+from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, MonthlyNote, Tarifa
 from bovapp.schemas.calendar import (
     CalendarDay,
     CalendarExpenseGroup,
@@ -16,6 +16,7 @@ from bovapp.schemas.calendar import (
     CalendarTotals,
 )
 from bovapp.schemas.expense import ExpenseRead
+from bovapp.schemas.extra_income import ExtraIncomeRead
 
 router = APIRouter()
 
@@ -68,6 +69,15 @@ async def get_calendar(
         .order_by(Expense.fecha, Expense.id)
     )
     expenses = list(expenses_q.scalars().all())
+
+    extras_q = await db.execute(
+        select(ExtraIncome)
+        .where(ExtraIncome.bus_id == bus_id)
+        .where(ExtraIncome.fecha >= inicio)
+        .where(ExtraIncome.fecha <= fin)
+        .order_by(ExtraIncome.fecha, ExtraIncome.id)
+    )
+    extra_incomes = list(extras_q.scalars().all())
 
     monthly_note_q = await db.execute(
         select(MonthlyNote)
@@ -131,14 +141,19 @@ async def get_calendar(
         for v in sorted(by_cat.values(), key=lambda x: x["total"], reverse=True)
     ]
 
+    extra_incomes_total = sum((ei.monto for ei in extra_incomes), Decimal("0"))
+    ganancia_bruta_total = ingresos + extra_incomes_total
+
     totals = CalendarTotals(
         dias_trabajados=dias_trabajados,
         dias_no_trabajados=dias_no_trabajados,
         dias_sin_registro=dias_sin_registro,
-        ingresos=ingresos,
+        ganancia_bruta_tarifa=ingresos,
+        extra_incomes_total=extra_incomes_total,
+        ganancia_bruta_total=ganancia_bruta_total,
         perdida_potencial=perdida_potencial,
         total_gastos=total_gastos,
-        ganancia_neta=ingresos - total_gastos,
+        ganancia_liquida=ganancia_bruta_total - total_gastos,
     )
 
     return CalendarMonth(
@@ -149,6 +164,7 @@ async def get_calendar(
         days=days,
         expenses=[ExpenseRead.model_validate(e) for e in expenses],
         expenses_by_category=expenses_by_category,
+        extra_incomes=[ExtraIncomeRead.model_validate(ei) for ei in extra_incomes],
         totals=totals,
         monthly_note=monthly_note.contenido if monthly_note else None,
     )
