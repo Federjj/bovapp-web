@@ -232,6 +232,61 @@ export interface DashboardYearOverYear {
   points: YoYMonthPoint[];
 }
 
+// === Chat ===
+
+export type MessageRole = "user" | "assistant" | "tool" | "system";
+
+export interface ToolCallSummary {
+  name: string;
+  args: Record<string, unknown>;
+  result: Record<string, unknown>;
+}
+
+export interface ChatMessage {
+  id: number;
+  conversation_id: number;
+  role: MessageRole;
+  content: string | null;
+  tool_calls: ToolCallSummary[] | null;
+  tool_call_id: string | null;
+  name: string | null;
+  model: string | null;
+  tokens_prompt: number | null;
+  tokens_completion: number | null;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: number;
+  title: string | null;
+  last_message_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: ChatMessage[];
+}
+
+// Mensajes del WebSocket — cliente y servidor
+export type ClientWsMessage = {
+  type: "user_message";
+  conversation_id: number | null;
+  content: string;
+};
+
+export type ServerWsMessage =
+  | { type: "ack"; conversation_id: number }
+  | { type: "assistant_ack"; content: string }
+  | {
+      type: "tool_call";
+      name: string;
+      args: Record<string, unknown>;
+      result: Record<string, unknown>;
+    }
+  | { type: "assistant_message"; message_id: number; content: string }
+  | { type: "error"; message: string };
+
 export interface DailyRecord {
   id: number;
   bus_id: number;

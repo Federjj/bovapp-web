@@ -24,7 +24,13 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-chat"
-    elevenlabs_api_key: str = ""  # Fase 4.2/4.3
+    elevenlabs_api_key: str = ""
+    # Voz por defecto: "Bella" (femenina, multilingüe). Cambialo por cualquier voice_id
+    # de tu cuenta ElevenLabs (https://elevenlabs.io/app/voice-library).
+    elevenlabs_voice_id: str = "EXAVITQu4vr4xnSDxMaL"
+    # Modelo: turbo_v2_5 (latencia ~150ms, buena calidad, multilingüe).
+    # Alternativas: eleven_flash_v2_5 (más rápido), eleven_multilingual_v2 (más calidad).
+    elevenlabs_model: str = "eleven_turbo_v2_5"
 
     @property
     def database_url(self) -> str:

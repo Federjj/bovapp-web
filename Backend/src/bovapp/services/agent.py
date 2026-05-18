@@ -1,0 +1,146 @@
+"""Agente ejecutor: loop DeepSeek + tool calling.
+
+Recibe la `instruction` (del intent classifier) y el contexto histórico de la
+conversación. Llama a DeepSeek en un loop:
+  - LLM genera mensaje → puede ser texto final, o pedir tool_calls
+  - Si hay tool_calls, los ejecutamos y agregamos los resultados al historial
+  - Re-llamamos al LLM con el historial actualizado
+  - Hasta que el LLM devuelve solo texto (sin tool_calls)
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Awaitable, Callable
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bovapp.models import Message, MessageRole
+from bovapp.services.llm_clients import LLMError, deepseek_client
+from bovapp.services.prompts import agent_prompt
+from bovapp.services.tool_executor import execute_tool
+from bovapp.services.tool_schemas import TOOLS
+
+MAX_ITERATIONS = 6  # safety: máximo de rondas tool-call → ejecutar → re-llamar
+MAX_HISTORY_MESSAGES = 30  # cuántos mensajes pasados meter como contexto
+
+
+@dataclass(slots=True)
+class ToolCallRecord:
+    name: str
+    args: dict[str, Any]
+    result: dict[str, Any]
+
+
+@dataclass(slots=True)
+class AgentResult:
+    final_text: str
+    tool_calls: list[ToolCallRecord] = field(default_factory=list)
+    raw_assistant_messages: list[dict[str, Any]] = field(default_factory=list)
+    tokens_prompt: int = 0
+    tokens_completion: int = 0
+
+
+# Callback que el WS handler puede pasar para notificar cada tool call al cliente
+OnToolCall = Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[None]] | None
+
+
+async def run_agent(
+    instruction: str,
+    history: list[Message],
+    db: AsyncSession,
+    today: date,
+    on_tool_call: OnToolCall = None,
+) -> AgentResult:
+    """Corre el loop del agente. Devuelve resultado con texto final + log de tools."""
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": agent_prompt(today)},
+        *_history_to_openai_msgs(history),
+        {"role": "user", "content": instruction},
+    ]
+
+    out = AgentResult(final_text="")
+
+    for iteration in range(MAX_ITERATIONS):
+        try:
+            response = await deepseek_client().chat(
+                messages=messages,
+                tools=TOOLS,
+                temperature=0.2,
+            )
+        except LLMError as exc:
+            out.final_text = f"Tuve un problema técnico llamando al motor: {exc}"
+            return out
+
+        usage = response.get("usage") or {}
+        out.tokens_prompt += int(usage.get("prompt_tokens") or 0)
+        out.tokens_completion += int(usage.get("completion_tokens") or 0)
+
+        assistant_msg = response["choices"][0]["message"]
+        out.raw_assistant_messages.append(assistant_msg)
+
+        tool_calls = assistant_msg.get("tool_calls") or []
+        content = assistant_msg.get("content")
+
+        # Agregar el mensaje del assistant al historial para el próximo turno
+        messages.append({
+            "role": "assistant",
+            "content": content,
+            "tool_calls": tool_calls if tool_calls else None,
+        })
+
+        if not tool_calls:
+            # No hay tools que ejecutar → este es el mensaje final
+            out.final_text = (content or "").strip() or "Listo."
+            return out
+
+        # Ejecutar todos los tool_calls de esta ronda
+        for tc in tool_calls:
+            fn = tc.get("function", {})
+            name = fn.get("name", "")
+            raw_args = fn.get("arguments", "{}")
+            try:
+                args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+            except json.JSONDecodeError:
+                args = {}
+
+            result = await execute_tool(name, args, db)
+            out.tool_calls.append(ToolCallRecord(name=name, args=args, result=result))
+
+            if on_tool_call is not None:
+                try:
+                    await on_tool_call(name, args, result)
+                except Exception:
+                    pass  # nunca rompemos el agente por un callback
+
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc.get("id", ""),
+                "content": json.dumps(result, ensure_ascii=False, default=str),
+            })
+
+    out.final_text = (
+        "Llegué al límite de iteraciones sin cerrar el pedido. "
+        "Probá reformulando o dividiendo la consulta."
+    )
+    return out
+
+
+def _history_to_openai_msgs(history: list[Message]) -> list[dict[str, Any]]:
+    """Convierte historial persistido a formato OpenAI chat para el agente.
+
+    IMPORTANTE: solo incluimos mensajes `user` y `assistant` con texto. Los
+    `tool_calls` que guardamos en BD están en nuestro formato custom (visual
+    para el frontend), no en el formato oficial de OpenAI tool calling — por
+    eso NO se los pasamos al LLM. El asistente ya internalizó esa información
+    en el `content` de su respuesta final.
+    """
+    msgs: list[dict[str, Any]] = []
+    for m in history[-MAX_HISTORY_MESSAGES:]:
+        if m.role not in (MessageRole.USER, MessageRole.ASSISTANT):
+            continue
+        if not m.content:
+            continue
+        msgs.append({"role": m.role.value, "content": m.content})
+    return msgs

@@ -3,6 +3,8 @@ import type {
   BusCreate,
   BusUpdate,
   CalendarMonth,
+  Conversation,
+  ConversationDetail,
   DailyRecord,
   DailyRecordCreate,
   DailyRecordUpdate,
@@ -120,4 +122,15 @@ export const api = {
     `${API_BASE}/reports/download?bus_id=${busId}&year=${year}`,
   yearlyReportZipUrl: (busIds: number[], year: number) =>
     `${API_BASE}/reports/download-zip?bus_ids=${busIds.join(",")}&year=${year}`,
+
+  // ─── Chat / Conversations ───
+  listConversations: () => http<Conversation[]>("/conversations"),
+  getConversation: (id: number) => http<ConversationDetail>(`/conversations/${id}`),
+  deleteConversation: (id: number) =>
+    http<void>(`/conversations/${id}`, { method: "DELETE" }),
+  createConversation: (title?: string | null) =>
+    http<Conversation>("/conversations", {
+      method: "POST",
+      body: JSON.stringify({ title: title ?? null }),
+    }),
 };
