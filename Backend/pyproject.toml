@@ -29,8 +29,11 @@ dependencies = [
     "pyjwt>=2.10.0",
     "email-validator>=2.2.0",
     # Generación de documentos de negocio (contratos, cotizaciones, cartas).
-    # python-docx arma el DOCX editable; markdown parsea el contenido que el LLM
-    # produce para convertirlo a estructuras de párrafos/headings/listas/tablas.
+    # python-docx: arma el DOCX editable nativo.
+    # markdown: parsea Markdown→HTML para el flujo PDF con letterhead PDF
+    #   (Playwright HTML→PDF + overlay del letterhead con pypdf, ya disponible).
+    # Para letterhead DOCX o sin letterhead, usamos LibreOffice (ya instalado
+    # en el Dockerfile) para hacer DOCX→PDF directo.
     "python-docx>=1.1.0",
     "markdown>=3.7.0",
 ]

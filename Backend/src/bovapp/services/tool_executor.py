@@ -768,13 +768,22 @@ async def _exec_generate_business_document(
     if not downloads:
         return {"error": "No se generó ningún archivo"}
 
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "doc_type": doc_type,
         "base_name": base_name,
         "downloads": downloads,
         "used_letterhead": bool(bp and bp.letterhead_path),
     }
+    # Si el PDF falló pero el DOCX salió OK, informamos al LLM para que
+    # avise al usuario que solo está el DOCX disponible.
+    if result.pdf_error and "pdf" in formats:
+        out["pdf_warning"] = (
+            f"El PDF no se pudo generar (LibreOffice falló: {result.pdf_error[:200]}). "
+            "Solo el DOCX está disponible. Avisale al usuario que descargue el DOCX y "
+            "lo exporte a PDF desde Word si necesita el formato PDF."
+        )
+    return out
 
 
 async def _exec_generate_slide_preview(

@@ -16,8 +16,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libdbus-1-3 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
     libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 \
     fonts-liberation fonts-noto-color-emoji \
-    # LibreOffice headless para conversión PDF→PPTX (modo editable)
-    libreoffice-impress libreoffice-core \
+    # LibreOffice headless:
+    #   - impress: conversión PDF→PPTX (modo editable)
+    #   - writer: conversión DOCX→PDF (business documents Fase 6).
+    #     SIN writer, soffice falla con "source file could not be loaded" al
+    #     intentar abrir cualquier .docx — Impress solo entiende PPTX.
+    #   - core: comparte runtime entre módulos
+    libreoffice-impress libreoffice-writer libreoffice-core \
     # Java runtime: algunos filtros de LibreOffice lo requieren (charts, fórmulas embebidas).
     # Sin Java tira warning "failed to launch javaldx" pero el filter explícito pptx:Impress
     # MS PowerPoint 2007 XML funciona igual. Por estabilidad lo incluimos.
