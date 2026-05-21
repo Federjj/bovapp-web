@@ -23,14 +23,37 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     deepseek_api_key: str = ""
-    deepseek_model: str = "deepseek-chat"
+    deepseek_model: str = "deepseek-reasoner"
     elevenlabs_api_key: str = ""
     # Voz por defecto: "Bella" (femenina, multilingüe). Cambialo por cualquier voice_id
     # de tu cuenta ElevenLabs (https://elevenlabs.io/app/voice-library).
-    elevenlabs_voice_id: str = "EXAVITQu4vr4xnSDxMaL"
+    elevenlabs_voice_id: str = "AwmgI32PB22lsT7wnBFH"
     # Modelo: turbo_v2_5 (latencia ~150ms, buena calidad, multilingüe).
     # Alternativas: eleven_flash_v2_5 (más rápido), eleven_multilingual_v2 (más calidad).
     elevenlabs_model: str = "eleven_turbo_v2_5"
+
+    # === Fase 7: Auth (JWT + CSRF + cookies httpOnly) ===
+    # Secret para firmar JWTs. En producción generá uno random largo y guardalo
+    # en el .env (NO commitearlo). En dev local podemos dejarlo así.
+    auth_jwt_secret: str = "cambia-este-secreto"
+    auth_jwt_algorithm: str = "HS256"
+    # Access token: 8 horas (decisión del usuario). Refresh: 7 días normal,
+    # 30 días si marca "mantener sesión iniciada" en login.
+    auth_access_token_minutes: int = 8 * 60  # 480
+    auth_refresh_token_days_short: int = 7
+    auth_refresh_token_days_long: int = 30
+    # Cookies. `secure=True` solo si servís por HTTPS (en dev local con http://
+    # tiene que ser False, sino el browser no las guarda).
+    auth_cookie_secure: bool = False
+    # `samesite=Lax` permite POST cross-origin desde top-level navigations
+    # (es lo que necesitamos para el frontend Vite en otro puerto).
+    auth_cookie_samesite: str = "lax"
+    auth_cookie_domain: str = ""  # vacío = host actual
+    # Bootstrap del primer admin (decidido: env var + autocreación en startup).
+    # Si están definidas y NO hay ningún superadmin en BD al arrancar, se crea uno.
+    bootstrap_admin_email: str = ""
+    bootstrap_admin_password: str = ""
+    bootstrap_admin_display_name: str = "Admin"
 
     @property
     def database_url(self) -> str:

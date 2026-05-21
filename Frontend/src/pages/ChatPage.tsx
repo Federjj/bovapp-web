@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Sparkles, Wifi, WifiOff } from "lucide-react";
+import { AlertCircle, Sparkles, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { api } from "@/lib/api";
 import { useChat } from "@/lib/useChat";
+import { useTts } from "@/lib/useTts";
+import { useStt } from "@/lib/useStt";
 import ConversationList from "@/components/chat/ConversationList";
 import ChatInput from "@/components/chat/ChatInput";
 import MessageBubble from "@/components/chat/MessageBubble";
@@ -11,8 +13,39 @@ import PendingTurn from "@/components/chat/PendingTurn";
 export default function ChatPage() {
   const chat = useChat();
   const queryClient = useQueryClient();
-  const [muted, setMuted] = useState(false);
+  // Voz de Sia (TTS): OFF por default para no gastar créditos de ElevenLabs.
+  // Persistido en localStorage para respetar la preferencia del usuario entre
+  // sesiones. Cuando está silenciada, el cliente manda `tts_enabled: false`
+  // al WS y el backend NO sintetiza (no consume créditos).
+  const [muted, setMuted] = useState<boolean>(() => {
+    if (typeof localStorage === "undefined") return true;
+    const stored = localStorage.getItem("bov_chat_muted");
+    // Default true si no hay valor guardado (primera vez del usuario).
+    return stored === null ? true : stored === "1";
+  });
+  useEffect(() => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("bov_chat_muted", muted ? "1" : "0");
+    }
+  }, [muted]);
+  const [inputText, setInputText] = useState("");
+  // Signal incremental para forzar focus al input del chat. Lo bumpean handlers
+  // como "Modificar" de la SlidePreviewCard, que también pre-llenan el texto.
+  const [focusSignal, setFocusSignal] = useState(0);
+
+  const handleRequestSlideEdit = (prompt: string) => {
+    setInputText((prev) => (prev ? `${prev} ${prompt}` : prompt));
+    setFocusSignal((n) => n + 1);
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const { speakBlob, stop: stopTts, isPlaying } = useTts(muted);
+  const stt = useStt();
+
+  // Tracking de qué porción del finalText acumulado del STT ya volcamos al input.
+  // Esto permite que mientras el usuario habla y van llegando finales (commits del VAD),
+  // se vayan agregando al input en tiempo real sin duplicar lo ya consumido.
+  const consumedFinalRef = useRef("");
 
   // Cargar historial cuando se selecciona una conversación existente
   const detailQuery = useQuery({
@@ -38,8 +71,25 @@ export default function ChatPage() {
     }
   }, [chat.isAwaitingResponse, chat.messages.length, queryClient]);
 
+  // Auto-speak: cuando llega un Blob de audio TTS por el WS, lo reproduce
+  useEffect(() => {
+    if (!chat.pendingAudio) return;
+    speakBlob(chat.pendingAudio);
+  }, [chat.pendingAudio, speakBlob]);
+
+  // Volcar al input cada nuevo "final" del STT (commit del VAD) sin duplicar
+  useEffect(() => {
+    const cur = stt.finalText;
+    const consumed = consumedFinalRef.current;
+    if (!cur || cur === consumed) return;
+    // Calcular delta: lo nuevo respecto a lo ya consumido
+    const delta = cur.startsWith(consumed) ? cur.slice(consumed.length).trim() : cur;
+    consumedFinalRef.current = cur;
+    if (!delta) return;
+    setInputText((prev) => (prev ? `${prev} ${delta}` : delta));
+  }, [stt.finalText]);
+
   const handleSelectConversation = async (id: number) => {
-    // Cargar mensajes y setearlos en el hook
     try {
       const detail = await api.getConversation(id);
       chat.setConversation(id, detail.messages);
@@ -48,7 +98,47 @@ export default function ChatPage() {
     }
   };
 
-  const handleNewConversation = () => chat.setConversation(null, []);
+  const handleNewConversation = () => {
+    stopTts();
+    stt.stop();
+    consumedFinalRef.current = "";
+    stt.reset();
+    setInputText("");
+    chat.setConversation(null, []);
+  };
+
+  // Wrapper de sendMessage que corta audio y graba al enviar
+  const handleSendMessage = (
+    content: string,
+    attachments?: { file_id: string; name: string }[]
+  ) => {
+    stopTts();
+    if (stt.status !== "idle") stt.stop();
+    consumedFinalRef.current = "";
+    stt.reset();
+    chat.sendMessage(
+      content,
+      attachments?.map((a) => ({
+        file_id: a.file_id,
+        kind: "pdf",
+        display_name: a.name,
+      })),
+      { ttsEnabled: !muted },
+    );
+    setInputText("");
+  };
+
+  const handleStartRecording = () => {
+    // Si hay audio sonando, lo cortamos así no se mete en el mic
+    stopTts();
+    consumedFinalRef.current = "";
+    stt.reset();
+    void stt.start();
+  };
+
+  const handleStopRecording = () => {
+    stt.stop();
+  };
 
   return (
     <div className="flex-1 flex overflow-hidden">
@@ -77,7 +167,33 @@ export default function ChatPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px]">
+          <div className="flex items-center gap-3 text-[11px]">
+            {/* Mute / unmute TTS — afecta también si el backend gasta créditos
+                de ElevenLabs (cuando está muteado mandamos tts_enabled=false). */}
+            <button
+              onClick={() => setMuted((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-pill px-2 py-0.5 transition-colors ${
+                muted
+                  ? "text-fg-3 hover:text-fg-2"
+                  : isPlaying
+                    ? "text-brand bg-brand-50"
+                    : "text-worked-strong"
+              }`}
+              title={
+                muted
+                  ? "Activar voz de Sia (consume créditos ElevenLabs por mensaje)"
+                  : "Silenciar voz de Sia"
+              }
+              aria-pressed={!muted}
+            >
+              {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+              <span className="hidden sm:inline">
+                {muted ? "voz off" : isPlaying ? "hablando…" : "voz on"}
+              </span>
+            </button>
+
+            <div className="w-px h-4 bg-line self-center" />
+
             {chat.status === "connected" ? (
               <span className="inline-flex items-center gap-1 text-worked-strong">
                 <Wifi size={12} />
@@ -99,12 +215,16 @@ export default function ChatPage() {
           style={{ scrollBehavior: "smooth" }}
         >
           {chat.messages.length === 0 && !chat.isAwaitingResponse && (
-            <EmptyState onPrompt={(p) => chat.sendMessage(p)} />
+            <EmptyState onPrompt={(p) => handleSendMessage(p, [])} />
           )}
 
           <div className="max-w-[900px] mx-auto flex flex-col gap-4">
             {chat.messages.map((m) => (
-              <MessageBubble key={m.id} message={m} />
+              <MessageBubble
+                key={m.id}
+                message={m}
+                onRequestSlideEdit={handleRequestSlideEdit}
+              />
             ))}
             {chat.isAwaitingResponse && (
               <PendingTurn ack={chat.pendingAck} toolCalls={chat.pendingToolCalls} />
@@ -112,13 +232,16 @@ export default function ChatPage() {
           </div>
         </div>
 
-        {/* Error banner */}
-        {chat.lastError && (
+        {/* Error banner — chat o STT */}
+        {(chat.lastError || stt.lastError) && (
           <div className="px-5 py-2 bg-not-worked-bg border-t border-not-worked/30 flex items-center gap-2 text-sm text-not-worked-strong">
             <AlertCircle size={14} />
-            <span className="flex-1">{chat.lastError}</span>
+            <span className="flex-1">{chat.lastError || stt.lastError}</span>
             <button
-              onClick={chat.clearError}
+              onClick={() => {
+                chat.clearError();
+                stt.reset();
+              }}
               className="text-xs font-semibold hover:underline"
             >
               cerrar
@@ -128,10 +251,15 @@ export default function ChatPage() {
 
         {/* Input */}
         <ChatInput
-          onSend={chat.sendMessage}
+          value={inputText}
+          onChange={setInputText}
+          onSend={handleSendMessage}
           disabled={chat.isAwaitingResponse || chat.status !== "connected"}
-          muted={muted}
-          onToggleMute={() => setMuted((v) => !v)}
+          recordingStatus={stt.status}
+          partialText={stt.partialText}
+          onStartRecording={handleStartRecording}
+          onStopRecording={handleStopRecording}
+          focusSignal={focusSignal}
         />
       </div>
     </div>

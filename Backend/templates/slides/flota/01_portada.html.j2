@@ -1,0 +1,131 @@
+{#
+  Slide de portada para reportes de FLOTA (3 buses).
+
+  Variables esperadas:
+    titulo          (str)    — Título principal en 2 líneas. Permite <br> (renderiza con | safe).
+                                Ej: "Análisis Comparativo<br>Flota de Buses"
+    subtitulo       (str)    — Subtítulo del período. Ej: "Período: Agosto - Octubre 2025"
+    total_ingresos  (number) — Total de ingresos en soles (NÚMERO CRUDO, ej: 87600). El filter `money` lo formatea.
+    total_gastos    (number) — Total de gastos en soles (NÚMERO CRUDO).
+    ganancia_neta   (number) — Ganancia neta total (NÚMERO CRUDO).
+    bg_image        (str)    — Opcional. Path al asset de fondo. Default: "../assets/bg_flota.jpg"
+
+  Filter `money`:
+    El backend registra un filter Jinja2 `money` que toma un número y devuelve string
+    con separador de miles (ej. 87600 → "87,600"). Si el valor es None o vacío,
+    devuelve "0".
+#}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ titulo | striptags }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Source Sans Pro', sans-serif;
+            color: #ffffff;
+        }
+        .slide {
+            width: 1280px;
+            height: 720px;
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(rgba(25, 55, 109, 0.85), rgba(25, 55, 109, 0.85)),
+                        url('{{ bg_image | default("../assets/bg_flota.jpg") }}');
+            background-size: cover;
+            background-position: center;
+        }
+        .content {
+            display: flex;
+            height: 100%;
+        }
+        .left-content {
+            width: 60%;
+            padding-left: 70px;
+            padding-right: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .right-content {
+            width: 40%;
+            padding-left: 20px;
+            padding-right: 70px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .title {
+            font-size: 60px;
+            font-weight: 700;
+            margin-bottom: 20px;
+            color: #ffffff;
+            line-height: 1.2;
+        }
+        .subtitle {
+            font-size: 24px;
+            font-weight: 400;
+            margin-bottom: 30px;
+            color: #e0e0e0;
+        }
+        .key-metrics {
+            background-color: rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 25px;
+        }
+        .metric {
+            margin-bottom: 20px;
+        }
+        .metric:last-child {
+            margin-bottom: 0;
+        }
+        .metric-label {
+            font-size: 16px;
+            color: #e0e0e0;
+            margin-bottom: 5px;
+        }
+        .metric-value {
+            font-size: 28px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+        .highlight {
+            color: #64B5F6;
+        }
+    </style>
+</head>
+<body>
+    <div class="slide">
+        <div class="content">
+            <div class="left-content">
+                <h1 class="title">{{ titulo | safe }}</h1>
+                <p class="subtitle">{{ subtitulo }}</p>
+            </div>
+            <div class="right-content">
+                <div class="key-metrics">
+                    <div class="metric">
+                        <div class="metric-label">Total de Ingresos</div>
+                        <div class="metric-value">S/ <span class="highlight">{{ total_ingresos | money }}</span></div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Total de Gastos</div>
+                        <div class="metric-value">S/ <span class="highlight">{{ total_gastos | money }}</span></div>
+                    </div>
+                    <div class="metric">
+                        <div class="metric-label">Ganancia Neta Total</div>
+                        <div class="metric-value">S/ <span class="highlight">{{ ganancia_neta | money }}</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

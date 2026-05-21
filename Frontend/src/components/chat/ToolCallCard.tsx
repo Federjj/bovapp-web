@@ -4,7 +4,9 @@ import {
   CalendarCheck,
   CalendarDays,
   CheckCircle2,
+  FileText,
   PenLine,
+  Presentation,
   Receipt,
   Search,
   Sparkles,
@@ -38,6 +40,12 @@ const META: Record<string, ToolMeta> = {
   change_tarifa: { icon: Receipt, label: "Cambió tarifa", tone: "write" },
   delete_expense: { icon: Trash2, label: "Borró gasto", tone: "delete" },
   delete_extra_income: { icon: Trash2, label: "Borró ingreso extra", tone: "delete" },
+  generate_slide_preview: { icon: Presentation, label: "Armó preview", tone: "read" },
+  generate_document: { icon: FileText, label: "Generó documento", tone: "write" },
+  generate_business_document: { icon: FileText, label: "Armó documento", tone: "write" },
+  confirm_data_for_document: { icon: FileText, label: "Confirmando datos", tone: "read" },
+  get_business_profile: { icon: BusIcon, label: "Leyó tu empresa", tone: "read" },
+  analyze_uploaded_pdf: { icon: FileText, label: "Leyó tu PDF", tone: "read" },
 };
 
 const FALLBACK: ToolMeta = { icon: Sparkles, label: "Acción", tone: "neutral" };
@@ -121,6 +129,10 @@ function describeResult(tc: ToolCallSummary): string {
       return `S/ ${num(r.ganancia_liquida)} líquido`;
     case "query_projection":
       return `S/ ${num(r.promedio_mensual_ganancia)} promedio`;
+    case "generate_slide_preview":
+      return `${num(r.slides_count)} slides`;
+    case "generate_document":
+      return r.format ? `${String(r.format).toUpperCase()} listo` : "documento listo";
     default:
       return "";
   }

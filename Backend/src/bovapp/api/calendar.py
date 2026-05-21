@@ -1,6 +1,7 @@
 import calendar as cal
 from datetime import date
 from decimal import Decimal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from bovapp.db import get_db
-from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, MonthlyNote, Tarifa
+from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, MonthlyNote, Tarifa, User
 from bovapp.schemas.calendar import (
     CalendarDay,
     CalendarExpenseGroup,
@@ -17,6 +18,7 @@ from bovapp.schemas.calendar import (
 )
 from bovapp.schemas.expense import ExpenseRead
 from bovapp.schemas.extra_income import ExtraIncomeRead
+from bovapp.services.auth import get_current_user
 
 router = APIRouter()
 
@@ -30,13 +32,14 @@ def _tarifa_vigente(tarifas: list[Tarifa], dia: date) -> Tarifa | None:
 
 @router.get("", response_model=CalendarMonth)
 async def get_calendar(
+    current_user: Annotated[User, Depends(get_current_user)],
     bus_id: int = Query(..., gt=0),
     year: int = Query(..., ge=2000, le=2100),
     month: int = Query(..., ge=1, le=12),
     db: AsyncSession = Depends(get_db),
 ) -> CalendarMonth:
     bus = await db.get(Bus, bus_id)
-    if bus is None:
+    if bus is None or bus.user_id != current_user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Bus no encontrado")
 
     last_day = cal.monthrange(year, month)[1]
@@ -46,6 +49,7 @@ async def get_calendar(
     records_q = await db.execute(
         select(DailyRecord)
         .options(selectinload(DailyRecord.tarifa_aplicada))
+        .where(DailyRecord.user_id == current_user.id)
         .where(DailyRecord.bus_id == bus_id)
         .where(DailyRecord.fecha >= inicio)
         .where(DailyRecord.fecha <= fin)
@@ -54,6 +58,7 @@ async def get_calendar(
 
     tarifas_q = await db.execute(
         select(Tarifa)
+        .where(Tarifa.user_id == current_user.id)
         .where(Tarifa.bus_id == bus_id)
         .where(Tarifa.fecha_inicio <= fin)
         .where(or_(Tarifa.fecha_fin.is_(None), Tarifa.fecha_fin >= inicio))
@@ -63,6 +68,7 @@ async def get_calendar(
 
     expenses_q = await db.execute(
         select(Expense)
+        .where(Expense.user_id == current_user.id)
         .where(Expense.bus_id == bus_id)
         .where(Expense.fecha >= inicio)
         .where(Expense.fecha <= fin)
@@ -72,6 +78,7 @@ async def get_calendar(
 
     extras_q = await db.execute(
         select(ExtraIncome)
+        .where(ExtraIncome.user_id == current_user.id)
         .where(ExtraIncome.bus_id == bus_id)
         .where(ExtraIncome.fecha >= inicio)
         .where(ExtraIncome.fecha <= fin)
@@ -81,6 +88,7 @@ async def get_calendar(
 
     monthly_note_q = await db.execute(
         select(MonthlyNote)
+        .where(MonthlyNote.user_id == current_user.id)
         .where(MonthlyNote.bus_id == bus_id)
         .where(MonthlyNote.year == year)
         .where(MonthlyNote.month == month)

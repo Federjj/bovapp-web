@@ -1,12 +1,17 @@
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   BarChart3,
+  Building2,
   CalendarDays,
   Sparkles,
   FileText,
   Bus,
+  LogOut,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
+import { useAuth } from "@/lib/useAuth";
 
 type NavItem = { to: string; label: string; Icon: LucideIcon };
 
@@ -16,9 +21,16 @@ const items: NavItem[] = [
   { to: "/chat", label: "Asistente", Icon: Sparkles },
   { to: "/documents", label: "Documentos", Icon: FileText },
   { to: "/buses", label: "Buses", Icon: Bus },
+  { to: "/business", label: "Mi empresa", Icon: Building2 },
 ];
 
 export default function Sidebar() {
+  const { user, logout } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const initial =
+    (user?.display_name?.trim()?.[0] || user?.email?.trim()?.[0] || "?").toUpperCase();
+
   return (
     <aside className="w-60 flex-none bg-bg-deep border-r border-line flex flex-col px-3 py-5">
       <div className="flex items-center gap-2.5 px-2 pb-6">
@@ -57,14 +69,53 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      <div className="mt-auto p-3 bg-surface rounded-md border border-line flex items-center gap-2.5">
-        <div className="w-8 h-8 rounded-full bg-brand-200 text-brand-700 grid place-items-center font-bold text-sm">
-          E
-        </div>
-        <div className="min-w-0">
-          <div className="text-[13px] font-bold">Ramiro</div>
-          <div className="text-[11px] text-fg-3">3 buses · Trujillo</div>
-        </div>
+      <div className="mt-auto relative">
+        {/* Popover menú user (Logout) */}
+        {menuOpen && (
+          <>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(false)}
+              className="fixed inset-0 z-10 cursor-default"
+              aria-label="Cerrar menú"
+            />
+            <div className="absolute z-20 bottom-full left-0 right-0 mb-2 bg-surface rounded-md border border-line shadow-2 py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void logout();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-sm text-fg-1 hover:bg-bg-deep transition-colors"
+              >
+                <LogOut size={14} className="text-fg-3" />
+                Cerrar sesión
+              </button>
+            </div>
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          className="w-full p-3 bg-surface rounded-md border border-line flex items-center gap-2.5 hover:bg-surface/80 transition-colors text-left"
+          aria-label="Menú de usuario"
+        >
+          <div className="w-8 h-8 rounded-full bg-brand-200 text-brand-700 grid place-items-center font-bold text-sm flex-none">
+            {initial}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-bold text-ink truncate">
+              {user?.display_name ?? "—"}
+            </div>
+            <div className="text-[11px] text-fg-3 truncate flex items-center gap-1">
+              {user?.is_superadmin && (
+                <ShieldCheck size={10} className="text-brand flex-none" />
+              )}
+              {user?.email || (user?.is_superadmin ? "superadmin" : "sesión activa")}
+            </div>
+          </div>
+        </button>
       </div>
     </aside>
   );

@@ -1,13 +1,199 @@
 import { motion } from "framer-motion";
-import { Bot, User } from "lucide-react";
+import { Bot, Download, FileSpreadsheet, FileText, User } from "lucide-react";
 import type { ChatMessage } from "@/lib/types";
+import SlidePreviewCard from "./SlidePreviewCard";
 import ToolCallCard from "./ToolCallCard";
 
-export default function MessageBubble({ message }: { message: ChatMessage }) {
+// Detecta URLs absolutas o relativas a /api/documents/<id>/download.
+// El download_id es un UUID hex de 32 caracteres (sin guiones, así lo arma el backend).
+// Lo seguimos detectando en texto como FALLBACK por compatibilidad con mensajes viejos,
+// pero la fuente preferida es `message.tool_calls` (ver getToolCallDownloads abajo).
+const DOWNLOAD_URL_RE =
+  /(?:https?:\/\/[^\s/]+)?\/api\/documents\/([a-f0-9]{32})\/download/gi;
+
+// El LLM a veces alucina markdown del tipo [aquí](sandbox:) o [link](https:/) cuando le
+// decimos que no incluya URLs. Limpiamos esos residuos del texto antes de mostrarlo.
+const HALLUCINATED_LINK_RE =
+  /\[([^\]]{1,40})\]\((?:sandbox:|https?:\/?\/?|\/api\/[^\s)]*)?\)/gi;
+
+interface DetectedDownload {
+  downloadId: string;
+  format?: "pdf" | "pptx" | "docx";
+  filename?: string;
+}
+
+/** Extrae descargas a partir de los tool_calls persistidos del mensaje del assistant.
+ *  Soporta dos tools:
+ *  - `generate_document` (deprecated, legacy): un solo download_id en el result.
+ *  - `generate_business_document` (Fase 6): array `downloads[]` con uno por formato. */
+function getToolCallDownloads(message: ChatMessage): DetectedDownload[] {
+  if (!message.tool_calls) return [];
+  const out: DetectedDownload[] = [];
+  const seen = new Set<string>();
+
+  type DocDownload = {
+    download_id?: string;
+    format?: "pdf" | "pptx" | "docx";
+    filename?: string;
+  };
+
+  for (const tc of message.tool_calls) {
+    const result = (tc.result ?? {}) as {
+      ok?: boolean;
+      download_id?: string;
+      format?: "pdf" | "pptx" | "docx";
+      filename?: string;
+      downloads?: DocDownload[];
+    };
+    if (!result.ok) continue;
+
+    // generate_business_document: múltiples descargas
+    if (tc.name === "generate_business_document" && Array.isArray(result.downloads)) {
+      for (const d of result.downloads) {
+        if (!d.download_id || seen.has(d.download_id)) continue;
+        seen.add(d.download_id);
+        out.push({
+          downloadId: d.download_id,
+          format: d.format,
+          filename: d.filename,
+        });
+      }
+      continue;
+    }
+
+    // generate_document (legacy): single download
+    if (tc.name === "generate_document" && result.download_id) {
+      if (seen.has(result.download_id)) continue;
+      seen.add(result.download_id);
+      out.push({
+        downloadId: result.download_id,
+        format: result.format,
+        filename: result.filename,
+      });
+    }
+  }
+  return out;
+}
+
+interface DetectedSlidePreview {
+  previewId: string;
+  baseName?: string;
+}
+
+/** Detecta tool_calls de generate_slide_preview en el mensaje. Cada uno se renderiza
+ *  como un carrusel inline (SlidePreviewCard). */
+function getToolCallSlidePreviews(message: ChatMessage): DetectedSlidePreview[] {
+  if (!message.tool_calls) return [];
+  const out: DetectedSlidePreview[] = [];
+  const seen = new Set<string>();
+  for (const tc of message.tool_calls) {
+    if (tc.name !== "generate_slide_preview") continue;
+    const result = (tc.result ?? {}) as {
+      ok?: boolean;
+      preview_id?: string;
+      base_name?: string;
+    };
+    if (!result.ok || !result.preview_id) continue;
+    if (seen.has(result.preview_id)) continue;
+    seen.add(result.preview_id);
+    out.push({
+      previewId: result.preview_id,
+      baseName: result.base_name,
+    });
+  }
+  return out;
+}
+
+/** Fallback: descargas detectadas en el texto. Solo aplica para mensajes viejos
+ *  generados antes del refactor que NO tenían `tool_calls` poblado correctamente. */
+function detectDownloadsFromText(content: string): DetectedDownload[] {
+  const matches = Array.from(content.matchAll(DOWNLOAD_URL_RE));
+  const seen = new Set<string>();
+  const out: DetectedDownload[] = [];
+  for (const m of matches) {
+    const id = m[1];
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ downloadId: id });
+  }
+  return out;
+}
+
+/** Quita las URLs de descarga del texto + cualquier markdown link alucinado por el LLM.
+ *  Si después de limpiar queda texto vacío, devolvemos null para que solo se renderice
+ *  la download card. */
+function cleanContent(content: string): string | null {
+  const cleaned = content
+    .replace(DOWNLOAD_URL_RE, "")
+    .replace(HALLUCINATED_LINK_RE, "$1") // [aquí](sandbox:) → aquí
+    .replace(/\s+([.,;:!?])/g, "$1") // limpiar espacios antes de signos
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/** Lee los attachments del usuario que metimos como "tool_calls" especiales en el
+ *  optimistic update (ver useChat.ts > sendMessage). */
+function readUserAttachments(message: ChatMessage): Array<{
+  file_id: string;
+  display_name?: string;
+}> {
+  if (!message.tool_calls) return [];
+  return message.tool_calls
+    .filter((tc) => tc.name === "__attachment__")
+    .map((tc) => ({
+      file_id: (tc.args as { file_id?: string }).file_id ?? "",
+      display_name: (tc.args as { display_name?: string }).display_name,
+    }))
+    .filter((a) => a.file_id);
+}
+
+export default function MessageBubble({
+  message,
+  onRequestSlideEdit,
+}: {
+  message: ChatMessage;
+  /** Cuando el usuario aprieta "Modificar" en una SlidePreviewCard. El chat
+   *  page lo usa para focusear el input y pre-llenarlo. */
+  onRequestSlideEdit?: (prompt: string) => void;
+}) {
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
 
   if (!isUser && !isAssistant) return null; // saltar system/tool
+
+  // Prioridad: tool_calls (fuente estructurada) → texto (fallback para mensajes viejos).
+  // Si hay match estructural, ignoramos el texto entero por seguridad.
+  const downloadsFromTools = isAssistant ? getToolCallDownloads(message) : [];
+  const downloadsFromText =
+    isAssistant && downloadsFromTools.length === 0 && message.content
+      ? detectDownloadsFromText(message.content)
+      : [];
+  const downloads = [...downloadsFromTools, ...downloadsFromText];
+  const slidePreviews = isAssistant ? getToolCallSlidePreviews(message) : [];
+  // Siempre limpiamos URLs y links alucinados del texto cuando es del assistant,
+  // incluso si no detectamos descarga (por si el LLM alucinó `[aquí](sandbox:)`
+  // sin url real, eso queda feo en pantalla).
+  const visibleContent = isAssistant && message.content
+    ? cleanContent(message.content)
+    : message.content;
+  const userAttachments = isUser ? readUserAttachments(message) : [];
+
+  // Para el assistant filtramos los "tool_calls" reales:
+  //  - excluimos el marker de attachment (interno UI)
+  //  - excluimos generate_slide_preview porque YA lo renderizamos abajo como
+  //    SlidePreviewCard (carrusel) — mostrarlo también como tool-card sería redundante.
+  //  - excluimos generate_document por la misma razón: la DownloadCard ya lo cubre.
+  const realToolCalls =
+    isAssistant && message.tool_calls
+      ? message.tool_calls.filter(
+          (tc) =>
+            tc.name !== "__attachment__" &&
+            tc.name !== "generate_slide_preview" &&
+            tc.name !== "generate_document" &&
+            tc.name !== "generate_business_document",
+        )
+      : [];
 
   return (
     <motion.div
@@ -25,16 +211,34 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
       <div
         className={`max-w-[680px] flex flex-col gap-1.5 ${isUser ? "items-end" : "items-start"}`}
       >
-        {/* Tool calls del assistant (si hubo) — antes del texto */}
-        {isAssistant && message.tool_calls && message.tool_calls.length > 0 && (
+        {/* Adjuntos del usuario (chips arriba del bubble) */}
+        {userAttachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 justify-end">
+            {userAttachments.map((a) => (
+              <div
+                key={a.file_id}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-brand-50 border border-brand-200 text-brand text-[12px] font-semibold max-w-[260px]"
+              >
+                <FileText size={12} className="flex-none" />
+                <span className="truncate">
+                  {a.display_name ?? "documento.pdf"}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Tool calls del assistant (excluyendo el marker de attachment) */}
+        {isAssistant && realToolCalls.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {message.tool_calls.map((tc, i) => (
+            {realToolCalls.map((tc, i) => (
               <ToolCallCard key={i} toolCall={tc} />
             ))}
           </div>
         )}
 
-        {message.content && (
+        {/* Texto del mensaje (ya limpio de URLs si hay download cards después) */}
+        {visibleContent && (
           <div
             className={`px-4 py-2.5 rounded-[14px] text-sm leading-relaxed whitespace-pre-wrap break-words ${
               isUser
@@ -42,7 +246,35 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
                 : "bg-surface text-fg-1 border border-line shadow-1 rounded-bl-sm"
             }`}
           >
-            {message.content}
+            {visibleContent}
+          </div>
+        )}
+
+        {/* Slide previews (modo Slides — carrusel inline con menú 3 puntos) */}
+        {slidePreviews.length > 0 && (
+          <div className="flex flex-col gap-3">
+            {slidePreviews.map((p) => (
+              <SlidePreviewCard
+                key={p.previewId}
+                previewId={p.previewId}
+                baseName={p.baseName}
+                onRequestEdit={(prompt) => onRequestSlideEdit?.(prompt)}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Download cards (cuando el assistant generó un documento) */}
+        {downloads.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            {downloads.map((d) => (
+              <DownloadCard
+                key={d.downloadId}
+                downloadId={d.downloadId}
+                format={d.format}
+                filename={d.filename}
+              />
+            ))}
           </div>
         )}
       </div>
@@ -53,5 +285,50 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
         </div>
       )}
     </motion.div>
+  );
+}
+
+/** Card visual para descargar un documento generado por el agente. */
+function DownloadCard({
+  downloadId,
+  format,
+  filename,
+}: {
+  downloadId: string;
+  format?: "pdf" | "pptx" | "docx";
+  filename?: string;
+}) {
+  const url = `/api/documents/${downloadId}/download`;
+  const isPptx = format === "pptx";
+  const isDocx = format === "docx";
+  // PPTX y DOCX comparten icono de hoja con líneas (FileSpreadsheet queda más
+  // distintivo que FileText). PDF se queda con FileText.
+  const Icon = isPptx || isDocx ? FileSpreadsheet : FileText;
+  const formatLabel =
+    isPptx ? "PPTX editable"
+    : isDocx ? "DOCX editable"
+    : format === "pdf" ? "PDF"
+    : "Documento";
+  const title = filename || `${formatLabel} generado por Sia`;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-3 max-w-full px-3 py-2.5 rounded-[12px] bg-surface border border-line shadow-1 hover:border-brand transition-colors group"
+    >
+      <div className="w-10 h-10 flex-none grid place-items-center rounded-md bg-brand-50 text-brand">
+        <Icon size={20} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-bold text-ink truncate">{title}</div>
+        <div className="text-[11px] text-fg-3 truncate">
+          Tocá para descargar · expira en 24 h
+        </div>
+      </div>
+      <div className="text-brand group-hover:translate-x-0.5 transition-transform flex-none">
+        <Download size={18} />
+      </div>
+    </a>
   );
 }

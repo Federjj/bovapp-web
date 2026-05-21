@@ -1,0 +1,168 @@
+{#
+  Slide "Análisis de Consumo de Combustible" para FLOTA.
+
+  Variables esperadas:
+    titulo        (str)  — Ej: "Análisis de Consumo de Combustible"
+    subtitulo     (str)  — Ej: "Comparación por Bus y Mes"
+    chart_data    (obj)  — Bar chart agrupado:
+      {
+        "labels": ["Agosto", "Septiembre", "Octubre"],
+        "datasets": [
+          { "label": "P2R-732", "data": [150, 231, 92], "color": "#19376D" },
+          { "label": "K1R 417", "data": [196, 130, 134],  "color": "#576CBC" },
+          { "label": "G5S 685", "data": [210, 142, 141],    "color": "#A5D7E8" }
+        ]
+      }
+    buses         (list) — Filas de la tabla. Los meses son STRINGS para permitir
+                            detalles tipo "79 + 76 + 76 = 231 gl" (sumas de cargas):
+      [
+        { "nombre": "P2R-732", "color_class": "p2r-color",
+          "agosto": "150 gl", "septiembre": "79 + 76 + 76 = 231 gl", "octubre": "92 gl",
+          "total": "304 gl", "galones_dia": 12.7, "badge": "worst" },
+        ...
+      ]
+      `badge` puede ser "best", "worst" o None (sin badge).
+    totales       (obj)  — Fila Total:
+      { "agosto": "556 gl", "septiembre": "503 gl", "octubre": "367 gl",
+        "total": "846 gl", "galones_dia": 11.7 }
+    insights      (list) — Tarjetas de hallazgos:
+      [ {"icon": "local_gas_station", "text": "P2R-732: Mayor consumo total (304 gl)"}, ... ]
+      `icon` es nombre de Material Icon.
+#}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ titulo }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Source Sans Pro', sans-serif; color: #333; background-color: #f5f7fa; }
+        .slide { width: 1280px; min-height: 720px; position: relative; overflow: hidden; background-color: #ffffff; display: flex; flex-direction: column; }
+        .header { background-color: #19376D; padding: 30px 70px; color: white; }
+        .title { font-size: 40px; font-weight: 700; margin-bottom: 10px; }
+        .subtitle { font-size: 20px; font-weight: 400; opacity: 0.9; }
+        .content { flex-grow: 1; padding: 40px 70px; display: flex; flex-direction: column; }
+        .chart-section { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 30px; display: flex; flex-direction: column; }
+        .section-title { font-size: 22px; font-weight: 600; margin-bottom: 20px; color: #19376D; }
+        .chart-container { flex-grow: 1; position: relative; height: 300px; }
+        .table-section { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; flex-direction: column; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background-color: #19376D; color: white; text-align: left; padding: 12px; font-size: 16px; }
+        td { padding: 12px; font-size: 16px; border-bottom: 1px solid #e0e0e0; }
+        tr:last-child td { border-bottom: none; }
+        .highlight { font-weight: 700; color: #19376D; }
+        .bus-label { display: flex; align-items: center; }
+        .bus-color { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+        .p2r-color { background-color: #19376D; }
+        .k1r-color { background-color: #576CBC; }
+        .g5s-color { background-color: #A5D7E8; }
+        .key-insights { display: flex; justify-content: space-between; margin-top: 20px; }
+        .insight-card { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 15px; margin-right: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; align-items: center; }
+        .insight-card:last-child { margin-right: 0; }
+        .insight-icon { font-size: 24px; margin-right: 10px; color: #19376D; }
+        .insight-text { font-size: 16px; font-weight: 600; }
+        .efficiency-badge { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; border-radius: 4px; font-size: 14px; font-weight: 600; margin-left: 8px; }
+        .best { background-color: rgba(46, 125, 50, 0.1); color: #2e7d32; }
+        .worst { background-color: rgba(211, 47, 47, 0.1); color: #d32f2f; }
+    </style>
+</head>
+<body>
+    <div class="slide">
+        <div class="header">
+            <h1 class="title">{{ titulo }}</h1>
+            <p class="subtitle">{{ subtitulo }}</p>
+        </div>
+        <div class="content">
+            <div class="chart-section">
+                <h2 class="section-title">Consumo de Combustible (Galones)</h2>
+                <div class="chart-container">
+                    <canvas id="fuelChart"></canvas>
+                </div>
+            </div>
+            <div class="table-section">
+                <h2 class="section-title">Tabla Comparativa de Consumo y Eficiencia</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Bus</th>
+                            <th>Agosto</th>
+                            <th>Septiembre</th>
+                            <th>Octubre</th>
+                            <th>Total</th>
+                            <th>Galones/Día</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for b in buses %}
+                        <tr>
+                            <td>
+                                <div class="bus-label">
+                                    <div class="bus-color {{ b.color_class }}"></div>
+                                    {{ b.nombre }}
+                                </div>
+                            </td>
+                            <td>{{ b.agosto }}</td>
+                            <td>{{ b.septiembre }}</td>
+                            <td>{{ b.octubre }}</td>
+                            <td class="highlight">{{ b.total }}</td>
+                            <td>{{ b.galones_dia }}{% if b.badge %} <span class="efficiency-badge {{ b.badge }}">{{ "Mejor" if b.badge == "best" else "Peor" }}</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                        <tr>
+                            <td class="highlight">Total</td>
+                            <td class="highlight">{{ totales.agosto }}</td>
+                            <td class="highlight">{{ totales.septiembre }}</td>
+                            <td class="highlight">{{ totales.octubre }}</td>
+                            <td class="highlight">{{ totales.total }}</td>
+                            <td class="highlight">{{ totales.galones_dia }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="key-insights">
+                    {% for ins in insights %}
+                    <div class="insight-card">
+                        <i class="material-icons insight-icon">{{ ins.icon }}</i>
+                        <div class="insight-text">{{ ins.text }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="../assets/chart.umd.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const chartData = {{ chart_data | tojson }};
+            const ctx = document.getElementById('fuelChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: chartData.labels,
+                    datasets: chartData.datasets.map(d => ({
+                        label: d.label,
+                        data: d.data,
+                        backgroundColor: d.color,
+                        borderWidth: 0
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { font: { size: 14 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) { return `${context.dataset.label}: ${context.raw} gl`; }
+                            }
+                        }
+                    },
+                    scales: { y: { beginAtZero: true, title: { display: true, text: 'Galones' } } }
+                }
+            });
+        });
+    </script>
+</body>
+</html>

@@ -7,6 +7,8 @@ Docs: https://elevenlabs.io/docs/api-reference/text-to-speech
 """
 from __future__ import annotations
 
+import re
+
 import httpx
 
 from bovapp.config import get_settings
@@ -25,6 +27,141 @@ _DEFAULT_VOICE_SETTINGS = {
     "style": 0.0,
     "use_speaker_boost": True,
 }
+
+# ──────────────────────────────────────────────
+#  Conversor de números → palabras (ES-pe)
+# ──────────────────────────────────────────────
+
+_UNIDADES = [
+    "cero", "un", "dos", "tres", "cuatro", "cinco",
+    "seis", "siete", "ocho", "nueve",
+]
+_DECENAS = [
+    "", "diez", "veinte", "treinta", "cuarenta", "cincuenta",
+    "sesenta", "setenta", "ochenta", "noventa",
+]
+_CENTENAS = [
+    "", "cien", "doscientos", "trescientos", "cuatrocientos", "quinientos",
+    "seiscientos", "setecientos", "ochocientos", "novecientos",
+]
+_ESPECIALES_10_19 = {
+    11: "once", 12: "doce", 13: "trece", 14: "catorce", 15: "quince",
+    16: "dieciséis", 17: "diecisiete", 18: "dieciocho", 19: "diecinueve",
+}
+_ESPECIALES_20_29 = {
+    21: "veintiún", 22: "veintidós", 23: "veintitrés", 24: "veinticuatro",
+    25: "veinticinco", 26: "veintiséis", 27: "veintisiete", 28: "veintiocho",
+    29: "veintinueve",
+}
+
+
+def _int_to_words(n: int) -> str:
+    """Convierte un entero positivo a palabras en español."""
+    if n == 0:
+        return "cero"
+    if n == 100:
+        return "cien"
+
+    parts: list[str] = []
+
+    # Millones
+    millones = n // 1_000_000
+    if millones > 0:
+        if millones == 1:
+            parts.append("un millón")
+        else:
+            parts.append(f"{_int_to_words(millones)} millones")
+        n %= 1_000_000
+
+    # Miles
+    miles = n // 1_000
+    if miles > 0:
+        if miles == 1:
+            parts.append("mil")
+        else:
+            parts.append(f"{_int_to_words(miles)} mil")
+        n %= 1_000
+
+    # Centenas
+    centenas = n // 100
+    if centenas > 0:
+        if centenas == 1 and n % 100 == 0:
+            parts.append("cien")
+            n = 0
+        else:
+            parts.append(_CENTENAS[centenas])
+        n %= 100
+
+    # Decenas + unidades
+    if n > 0:
+        if n in _ESPECIALES_10_19:
+            parts.append(_ESPECIALES_10_19[n])
+        elif n in _ESPECIALES_20_29:
+            parts.append(_ESPECIALES_20_29[n])
+        else:
+            d = n // 10
+            u = n % 10
+            if d >= 2:
+                if u == 0:
+                    parts.append(_DECENAS[d])
+                else:
+                    parts.append(f"{_DECENAS[d]} y {_UNIDADES[u]}")
+            else:
+                # d == 1 (10) — ya cubierto por especiales
+                parts.append(_UNIDADES[u])
+
+    return " ".join(parts)
+
+
+# Regex que captura montos con "S/" opcional, miles y decimales
+# Ej: "S/ 2,219.75", "S/400", "12,580", "0.50", "S/ 1,000"
+_MONTO_RE = re.compile(
+    r"S/?\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+
+
+def _replace_monto(m: re.Match) -> str:
+    """Reemplaza un match de monto con su versión hablada."""
+    raw_num = m.group(1).replace(",", "")  # sacar separadores de miles
+    # Separar parte entera y decimal
+    if "." in raw_num:
+        int_part, dec_part = raw_num.split(".", 1)
+    else:
+        int_part, dec_part = raw_num, ""
+
+    entero = int(int_part) if int_part else 0
+    spoken = _int_to_words(entero) if entero > 0 else "cero"
+
+    if dec_part:
+        # Leer decimales con el prefijo "punto" + dígitos sueltos
+        dec_digits = " ".join(_UNIDADES[int(d)] for d in dec_part)
+        spoken = f"{spoken} punto {dec_digits}"
+
+    return spoken
+
+
+def numbers_to_spoken(text: str) -> str:
+    """Convierte números y montos en un texto a su forma hablada en español.
+
+    - "S/ 2,219.75" → "dos mil doscientos diecinueve punto siete cinco"
+    - "S/ 400"      → "cuatrocientos"
+    - "12,580"      → "doce mil quinientos ochenta"
+    - "50%"         → "cincuenta por ciento"
+    - "el bus k1r"  → "el bus k1r" (códigos alfanuméricos no se tocan)
+    """
+    # 1) Reemplazar montos con S/ (se convierten sin la moneda porque ElevenLabs
+    #    diría "ese barra" si dejamos "S/")
+    text = _MONTO_RE.sub(_replace_monto, text)
+
+    # 2) Porcentajes: "50%" → "cincuenta por ciento"
+    text = re.sub(
+        r"(\d+)\s*%",
+        lambda m: f"{_int_to_words(int(m.group(1)))} por ciento",
+        text,
+    )
+
+    return text
 
 
 async def synthesize(

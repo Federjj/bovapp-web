@@ -1,28 +1,116 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from bovapp.api import (
+    auth,
+    business,
     buses,
     calendar,
     chat_ws,
     conversations,
     dashboard,
+    documents,
     expenses,
     extra_incomes,
     monthly_notes,
     records,
     reports,
+    slide_previews,
+    stt_ws,
     tarifas,
     tts,
+    uploads,
 )
 from bovapp.config import get_settings
+from bovapp.db import SessionLocal
+from bovapp.models import BusinessProfile, User
+from bovapp.services.security import hash_password
+
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Bootstrap del primer admin en startup.
+
+    Si BOOTSTRAP_ADMIN_EMAIL y BOOTSTRAP_ADMIN_PASSWORD están definidas en el .env
+    y NO hay ningún superadmin en BD, creamos el primer admin con esos datos.
+    Si ya existe un superadmin, ignoramos las env vars (no las re-aplicamos).
+    """
+    if settings.bootstrap_admin_email and settings.bootstrap_admin_password:
+        async with SessionLocal() as db:
+            existing_super = (
+                await db.execute(
+                    select(User).where(User.is_superadmin.is_(True)).limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_super is not None:
+                logger.info(
+                    "Bootstrap admin: ya existe un superadmin (%s), no creo otro.",
+                    existing_super.email or existing_super.display_name,
+                )
+            else:
+                # ¿El email ya existe pero como user no-admin? Si sí, lo upgradeamos.
+                # Si no, lo creamos desde cero.
+                target = (
+                    await db.execute(
+                        select(User).where(User.email == settings.bootstrap_admin_email)
+                    )
+                ).scalar_one_or_none()
+                if target is None:
+                    # Si hay un user `is_default=true` sin email, lo reusamos para
+                    # no crear dos rows (el original de Fase 5.6 + el nuevo admin).
+                    target = (
+                        await db.execute(
+                            select(User).where(User.is_default.is_(True)).limit(1)
+                        )
+                    ).scalar_one_or_none()
+                if target is None:
+                    target = User(
+                        email=settings.bootstrap_admin_email,
+                        display_name=settings.bootstrap_admin_display_name,
+                    )
+                    db.add(target)
+                    await db.flush()
+                target.email = settings.bootstrap_admin_email
+                target.display_name = settings.bootstrap_admin_display_name
+                target.password_hash = hash_password(settings.bootstrap_admin_password)
+                target.is_superadmin = True
+                # Asegurar BusinessProfile asociado
+                bp_exists = (
+                    await db.execute(
+                        select(BusinessProfile).where(BusinessProfile.user_id == target.id)
+                    )
+                ).scalar_one_or_none()
+                if bp_exists is None:
+                    db.add(BusinessProfile(user_id=target.id))
+                await db.commit()
+                logger.warning(
+                    "Bootstrap admin creado: email=%s id=%s. "
+                    "Borrá BOOTSTRAP_ADMIN_PASSWORD del .env después del primer login.",
+                    target.email, target.id,
+                )
+    else:
+        logger.info(
+            "Bootstrap admin saltado: definí BOOTSTRAP_ADMIN_EMAIL y "
+            "BOOTSTRAP_ADMIN_PASSWORD en el .env para crear el primer superadmin."
+        )
+
+    yield
+    # Shutdown: nada por ahora
+
 
 app = FastAPI(
     title="BovApp API",
     version="0.1.0",
     debug=settings.app_debug,
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -39,6 +127,7 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(buses.router, prefix="/api/buses", tags=["buses"])
 app.include_router(tarifas.router, prefix="/api/tarifas", tags=["tarifas"])
 app.include_router(records.router, prefix="/api/records", tags=["records"])
@@ -51,3 +140,8 @@ app.include_router(reports.router, prefix="/api/reports", tags=["reports"])
 app.include_router(conversations.router, prefix="/api/conversations", tags=["conversations"])
 app.include_router(chat_ws.router, prefix="/api/chat", tags=["chat"])
 app.include_router(tts.router, prefix="/api/tts", tags=["tts"])
+app.include_router(stt_ws.router, prefix="/api/stt", tags=["stt"])
+app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
+app.include_router(slide_previews.router, prefix="/api/slide-previews", tags=["slide-previews"])
+app.include_router(uploads.router, prefix="/api/uploads", tags=["uploads"])
+app.include_router(business.router, prefix="/api/business", tags=["business"])

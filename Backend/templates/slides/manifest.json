@@ -1,0 +1,364 @@
+{
+  "$comment": "Catálogo de templates de slides disponibles. El LLM lee esto para elegir qué template usar y qué datos pasar. Convenciones: todos los montos son NÚMEROS CRUDOS (no strings con coma); el template los formatea con el filter `money`. Listas variables usan {% for %} loops.",
+  "version": 1,
+  "filters_disponibles": {
+    "money": "Formatea número con separador de miles. Ej: 87600 → '87,600'. Acepta null/None y devuelve '0'.",
+    "tojson": "Serializa cualquier objeto a JSON válido para meter en un <script>. Estándar de Jinja2.",
+    "safe": "Marca un string como HTML-safe (permite tags como <br>). Solo usar cuando el LLM controla el valor."
+  },
+  "templates": [
+    {
+      "id": "flota/01_portada",
+      "scope": "flota",
+      "title": "Portada — Análisis Comparativo Flota",
+      "description": "Slide de cubierta del reporte global de los 3 buses. Título + período a la izquierda; card con 3 métricas grandes (ingresos, gastos, ganancia neta) a la derecha sobre fondo azul navy con foto de buses.",
+      "layout": "2-col 60/40 con fondo de imagen",
+      "use_when": "Primer slide de cualquier reporte de FLOTA (los 3 buses juntos).",
+      "variables": {
+        "titulo": {
+          "type": "string (html-safe)",
+          "description": "Título principal. Permite <br> para salto de línea.",
+          "example": "Análisis Comparativo<br>Flota de Buses"
+        },
+        "subtitulo": {
+          "type": "string",
+          "description": "Período del reporte.",
+          "example": "Período: Agosto - Octubre 2025"
+        },
+        "total_ingresos": { "type": "number", "description": "Total de ingresos en soles (sin formato).", "example": 87600 },
+        "total_gastos":   { "type": "number", "description": "Total de gastos.", "example": 41000 },
+        "ganancia_neta":  { "type": "number", "description": "Ganancia neta total.", "example": 39600 },
+        "bg_image": {
+          "type": "string",
+          "description": "Opcional. Path al asset de fondo.",
+          "default": "../assets/bg_flota.jpg",
+          "required": false
+        }
+      }
+    },
+    {
+      "id": "flota/02_resumen_general",
+      "scope": "flota",
+      "title": "Resumen General — Cards + Chart Donut + Tabla por Bus",
+      "description": "Slide con header azul, 4 cards de métricas grandes (ingresos, gastos, ganancia bruta, ganancia neta con descuento socio opcional), gráfico donut de distribución de ingresos por bus, y tabla con 3 buses + total.",
+      "layout": "Header + 2-col (cards | chart) + tabla full-width",
+      "use_when": "Segundo slide de reportes de FLOTA. Resumen ejecutivo del período.",
+      "variables": {
+        "titulo": { "type": "string", "example": "Resumen General del Período" },
+        "subtitulo": { "type": "string", "example": "Agosto - Octubre 2025" },
+        "total_ingresos": { "type": "number", "example": 87600 },
+        "total_gastos": { "type": "number", "example": 41000 },
+        "ganancia_bruta": { "type": "number", "description": "Ingresos - Gastos.", "example": 46600 },
+        "ganancia_neta": { "type": "number", "description": "Después de pagar al socio.", "example": 39600 },
+        "descuento_socio": {
+          "type": "number",
+          "description": "Monto descontado del bus P2R para el socio. Si es 0/None, no se muestra el subtítulo.",
+          "example": 7000.00,
+          "required": false
+        },
+        "chart_data": {
+          "type": "object",
+          "description": "Datos del donut. labels[i] corresponde a values[i].",
+          "shape": {
+            "labels": "list[string]",
+            "values": "list[number]"
+          },
+          "example": { "labels": ["P2R-732", "K1R 417", "G5S 685"], "values": [28500, 29100, 30000] }
+        },
+        "buses": {
+          "type": "list[object]",
+          "description": "Filas de la tabla 'Resumen por Bus' (sin la fila Total — esa va en `totales`).",
+          "shape": {
+            "nombre": "string",
+            "ingresos": "number",
+            "gastos": "number",
+            "ganancia_neta": "number",
+            "rentabilidad_pct": "number (ej. 49.1 sin signo %)"
+          },
+          "example": [
+            { "nombre": "P2R-732", "ingresos": 28500, "gastos": 14500, "ganancia_neta": 14000, "rentabilidad_pct": 49.1 },
+            { "nombre": "K1R 417", "ingresos": 29100, "gastos": 13100, "ganancia_neta": 16000, "rentabilidad_pct": 55.0 },
+            { "nombre": "G5S 685", "ingresos": 30000, "gastos": 13400, "ganancia_neta": 16600, "rentabilidad_pct": 55.3 }
+          ]
+        },
+        "totales": {
+          "type": "object",
+          "description": "Fila de totales de la tabla.",
+          "shape": {
+            "ingresos": "number",
+            "gastos": "number",
+            "ganancia_neta": "number",
+            "rentabilidad_pct": "number"
+          },
+          "example": { "ingresos": 87600, "gastos": 41000, "ganancia_neta": 46600, "rentabilidad_pct": 53.2 }
+        }
+      }
+    },
+    {
+      "id": "flota/03_combustible",
+      "scope": "flota",
+      "title": "Análisis de Consumo de Combustible — Chart de barras agrupado + tabla",
+      "description": "Bar chart agrupado de galones consumidos por bus en cada mes + tabla con detalle por mes + 3 insights cards.",
+      "layout": "Header + Chart + Tabla + 3 Insights",
+      "use_when": "Slide de análisis de combustible en reporte de FLOTA.",
+      "variables": {
+        "titulo": { "type": "string", "example": "Análisis de Consumo de Combustible" },
+        "subtitulo": { "type": "string", "example": "Comparación por Bus y Mes" },
+        "chart_data": {
+          "type": "object",
+          "shape": { "labels": "list[string]", "datasets": "list[{label, data, color}]" },
+          "example": {
+            "labels": ["Agosto", "Septiembre", "Octubre"],
+            "datasets": [
+              { "label": "P2R-732", "data": [150, 231, 92], "color": "#19376D" },
+              { "label": "K1R 417", "data": [196, 130, 134], "color": "#576CBC" },
+              { "label": "G5S 685", "data": [210, 142, 141], "color": "#A5D7E8" }
+            ]
+          }
+        },
+        "buses": {
+          "type": "list[object]",
+          "description": "Las celdas de los meses son STRINGS para permitir fórmulas de carga (ej '79 + 76 + 76 = 231 gl').",
+          "shape": {
+            "nombre": "string", "color_class": "string ('p2r-color'|'k1r-color'|'g5s-color')",
+            "agosto": "string", "septiembre": "string", "octubre": "string",
+            "total": "string", "galones_dia": "number",
+            "badge": "string|null ('best'|'worst'|null)"
+          }
+        },
+        "totales": {
+          "type": "object",
+          "shape": { "agosto": "string", "septiembre": "string", "octubre": "string", "total": "string", "galones_dia": "number" }
+        },
+        "insights": {
+          "type": "list[{icon, text}]",
+          "description": "3 tarjetas. `icon` = nombre Material Icon (ej 'local_gas_station', 'speed', 'trending_down').",
+          "example": [
+            {"icon": "local_gas_station", "text": "P2R-732: Mayor consumo total (304 gl)"},
+            {"icon": "speed", "text": "K1R 417: Mejor eficiencia (10.9 gl/día)"},
+            {"icon": "trending_down", "text": "Octubre: Menor consumo general"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "flota/04_mantenimiento",
+      "scope": "flota",
+      "title": "Análisis de Mantenimiento y Reparaciones — Chart de barras agrupado + tabla",
+      "description": "Bar chart agrupado de costos de mantenimiento por bus y mes + tabla con detalle y porcentaje del total de gastos + 3 insights.",
+      "layout": "Header + Chart + Tabla + 3 Insights",
+      "use_when": "Slide de análisis de mantenimiento en reporte de FLOTA.",
+      "variables": {
+        "titulo": { "type": "string", "example": "Análisis de Mantenimiento y Reparaciones" },
+        "subtitulo": { "type": "string", "example": "Comparación por Bus y Mes" },
+        "chart_data": {
+          "type": "object",
+          "shape": { "labels": "list[string]", "datasets": "list[{label, data, color}]" },
+          "description": "data son montos NÚMERO (no string), ej 540, 1200."
+        },
+        "buses": {
+          "type": "list[object]",
+          "description": "Celdas de meses son STRINGS con descripción inline (ej 'S/ 540 (SOAT)').",
+          "shape": {
+            "nombre": "string", "color_class": "string",
+            "agosto": "string", "septiembre": "string", "octubre": "string",
+            "total": "string", "pct_total_gastos": "number",
+            "badge": "string|null"
+          }
+        },
+        "totales": {
+          "type": "object",
+          "shape": { "agosto": "string", "septiembre": "string", "octubre": "string", "total": "string", "pct_total_gastos": "number" }
+        },
+        "insights": { "type": "list[{icon, text}]" }
+      }
+    },
+    {
+      "id": "flota/05_eficiencia",
+      "scope": "flota",
+      "title": "Análisis de Eficiencia Operativa — Bar chart simple + tabla",
+      "description": "Bar chart simple de ingresos/día por bus + tabla con días trabajados, ingresos, eficiencia y tasa de ocupación.",
+      "layout": "Header + Chart + Tabla + 3 Insights",
+      "use_when": "Slide de eficiencia operativa en reporte de FLOTA.",
+      "variables": {
+        "titulo": { "type": "string" },
+        "subtitulo": { "type": "string" },
+        "chart_data": {
+          "type": "object",
+          "shape": { "labels": "list[string]", "values": "list[number]", "colors": "list[string hex]" }
+        },
+        "buses": {
+          "type": "list[object]",
+          "shape": {
+            "nombre": "string", "color_class": "string",
+            "dias_trabajados": "number", "dias_no_trabajados": "number",
+            "ingresos_totales": "number", "ingresos_dia": "number (con decimales)",
+            "tasa_ocupacion": "number (sin signo %)",
+            "badge": "string|null"
+          }
+        },
+        "totales": {
+          "type": "object",
+          "shape": { "dias_trabajados": "number", "dias_no_trabajados": "number", "ingresos_totales": "number", "ingresos_dia": "number", "tasa_ocupacion": "number" }
+        },
+        "insights": { "type": "list[{icon, text}]" }
+      }
+    },
+    {
+      "id": "flota/06_servicios_internos",
+      "scope": "flota",
+      "title": "Análisis de Servicios Internos — Bar chart simple + tabla",
+      "description": "Bar chart simple de ingresos por servicios internos por bus + tabla con número de servicios, promedio y rutas principales.",
+      "layout": "Header + Chart + Tabla + 3 Insights",
+      "use_when": "Slide de servicios internos (fletes, viajes especiales) en reporte de FLOTA.",
+      "variables": {
+        "titulo": { "type": "string" },
+        "subtitulo": { "type": "string" },
+        "chart_data": {
+          "type": "object",
+          "shape": { "labels": "list[string]", "values": "list[number]", "colors": "list[string hex]" }
+        },
+        "buses": {
+          "type": "list[object]",
+          "shape": {
+            "nombre": "string", "color_class": "string",
+            "n_servicios": "number", "ingresos_totales": "number",
+            "promedio_servicio": "number (con decimales)",
+            "badge": "string|null",
+            "rutas_principales": "string (CSV)"
+          }
+        },
+        "totales": {
+          "type": "object",
+          "shape": { "n_servicios": "number", "ingresos_totales": "number", "promedio_servicio": "number", "rutas_principales": "string" }
+        },
+        "insights": { "type": "list[{icon, text}]" }
+      }
+    },
+    {
+      "id": "flota/07_costos_fijos_variables",
+      "scope": "flota",
+      "title": "Costos Fijos vs Variables — Stacked bar + tabla",
+      "description": "Bar chart STACKED de costos fijos+variables por bus + tabla con % de cada tipo + 3 insights.",
+      "use_when": "Slide de estructura de costos en reporte de FLOTA.",
+      "variables": {
+        "titulo": "string", "subtitulo": "string",
+        "chart_data": "object {labels:list, datasets:list[{label,data,color}]} — 2 datasets (Fijos/Variables)",
+        "buses": "list[{nombre, color_class, costos_fijos:number, costos_variables:number, total:number, pct_fijos:number, pct_variables:number, badge_fijos?, badge_fijos_text?, badge_variables?, badge_variables_text?}]",
+        "totales": "object {costos_fijos, costos_variables, total, pct_fijos, pct_variables}",
+        "insights": "list[{icon, text}]"
+      }
+    },
+    {
+      "id": "flota/08_comparacion_ingresos",
+      "scope": "flota",
+      "title": "Comparación de Ingresos por Bus y Mes — Bar chart agrupado + tabla",
+      "use_when": "Slide de comparación de ingresos mensuales en reporte de FLOTA.",
+      "variables": {
+        "titulo": "string", "subtitulo": "string",
+        "chart_data": "object {labels:list, datasets:list[{label,data,color}]} — 1 dataset por bus",
+        "buses": "list[{nombre, color_class, agosto:number, septiembre:number, octubre:number, total:number}]",
+        "totales": "object {agosto, septiembre, octubre, total}",
+        "insights": "list[{icon, text}]"
+      }
+    },
+    {
+      "id": "flota/09_comparacion_gastos",
+      "scope": "flota",
+      "title": "Comparación de Gastos por Bus y Mes — Stacked bar + tabla",
+      "description": "Stacked bar de desglose de gastos por categoría (Combustible/Operador/Cochera/Otros).",
+      "use_when": "Slide de comparación de gastos mensuales en reporte de FLOTA.",
+      "variables": {
+        "titulo": "string", "subtitulo": "string",
+        "chart_data": "object {labels:list (buses), datasets:list[{label (categoría),data:list[3 buses],color}]}",
+        "buses": "list[{nombre, color_class, agosto, septiembre, octubre, total}]",
+        "totales": "object {agosto, septiembre, octubre, total}",
+        "insights": "list[{icon, text}]"
+      }
+    },
+    {
+      "id": "flota/10_rentabilidad",
+      "scope": "flota",
+      "title": "Rentabilidad por Bus — Line chart + tabla con ranking",
+      "description": "Line chart de evolución mensual % + tabla con ranking visual (badge 1/2/3 colores).",
+      "use_when": "Slide de rentabilidad comparada en reporte de FLOTA.",
+      "variables": {
+        "titulo": "string", "subtitulo": "string",
+        "chart_data": "object {labels:list, datasets:list[{label,data,border,fill}]}",
+        "buses": "list[{rank:1|2|3, nombre, color_class, ingresos:number, gastos:number, ganancia_neta:number, rentabilidad_pct:number}]",
+        "totales": "object {ingresos, gastos, ganancia_neta, rentabilidad_pct}",
+        "insights": "list[{icon, text}]"
+      }
+    },
+    {
+      "id": "flota/11_conclusiones",
+      "scope": "flota",
+      "title": "Conclusiones y Recomendaciones — Hallazgos + Recomendaciones + Summary",
+      "description": "2 columnas (hallazgos y recomendaciones) + summary card al pie con ganancia final.",
+      "use_when": "Último slide de reporte de FLOTA. Cierre con insights estratégicos.",
+      "variables": {
+        "titulo": "string", "subtitulo": "string",
+        "hallazgos": "list[{icon, titulo, descripcion_html}] — descripcion_html acepta <span class='highlight'>X</span>, <span class='bus-tag k1r-tag|g5s-tag|p2r-tag'>K1R 417</span>",
+        "recomendaciones": "list[{icon, titulo, descripcion_html}] — misma estructura",
+        "resumen_final": "object {icon, texto, valor:number} — el valor sale con prefijo S/ + money"
+      }
+    },
+    {
+      "id": "por_bus/01_portada",
+      "scope": "por_bus",
+      "title": "Portada de reporte por bus — 2-col con imagen de fondo",
+      "description": "Misma plantilla que flota/01_portada pero para un solo bus.",
+      "use_when": "Primer slide de cualquier reporte individual de bus (K1R, G5S o P2R).",
+      "variables": {
+        "bus_placa": "string — 'K1R 417', 'G5S 685', 'P2R 732'",
+        "subtitulo": "string — período",
+        "total_ingresos": "number",
+        "total_gastos": "number",
+        "ganancia_neta": "number",
+        "bg_image": "string — '../assets/bg_k1r.jpg' | '../assets/bg_g5s.jpg' | '../assets/bg_p2r.jpg'",
+        "titulo_extra": "string (optional) — reemplaza 'Informe Financiero' si lo pasás"
+      }
+    },
+    {
+      "id": "por_bus/02_resumen_general",
+      "scope": "por_bus",
+      "title": "Resumen General por bus — 3 cards + tabla mensual",
+      "use_when": "Segundo slide del reporte de un bus. Métricas globales + desglose mensual.",
+      "variables": {
+        "bus_placa": "string", "titulo": "string", "subtitulo": "string",
+        "total_ingresos": "number", "total_gastos": "number", "ganancia_neta": "number",
+        "meses": "list[{nombre, dias_trabajados:number, ingresos:number, gastos:number, ganancia_neta:number}]",
+        "totales": "object {dias_trabajados, ingresos, gastos, ganancia_neta}"
+      }
+    },
+    {
+      "id": "por_bus/03_analisis_mensual",
+      "scope": "por_bus",
+      "title": "Análisis de un mes específico — 4 cards + tabla de gastos + notas + doughnut",
+      "description": "Usar 3 veces (Agosto, Septiembre, Octubre) o las que haga falta. Cada uso = 1 slide.",
+      "use_when": "Slides 3, 4, 5 del reporte de un bus. Detalle mensual de gastos y notas.",
+      "variables": {
+        "bus_placa": "string", "titulo": "string (ej 'Análisis de Agosto 2025')", "subtitulo": "string (ej 'Bus K1R 417')",
+        "dias_trabajados": "number", "ingresos": "number", "gastos": "number", "ganancia_neta": "number",
+        "gastos_detalle": "list[{concepto, fecha:'DD/MM'|null, monto:number}]",
+        "gastos_total": "number",
+        "notas": "list[{icon, texto_html}] — texto_html acepta <span class='highlight'>X</span>",
+        "chart_data": "object {labels:list, values:list[number], colors:list[hex]} | null (sin chart si null)"
+      }
+    },
+    {
+      "id": "por_bus/04_conclusiones",
+      "scope": "por_bus",
+      "title": "Conclusiones por bus — Tabla mensual + line chart + 3 conclusion cards",
+      "description": "Para K1R/G5S: 3 cards normales. Para P2R: card central usa `sub_lines` para mostrar 'Socio 1: S/ X' / 'Socio 2: S/ X'.",
+      "use_when": "Último slide del reporte de un bus. Cierre con métricas finales + (si P2R) distribución entre socios.",
+      "variables": {
+        "bus_placa": "string", "titulo": "string", "subtitulo": "string",
+        "meses": "list[{nombre, dias_trabajados, ingresos, gastos, ganancia_neta, rentabilidad_pct}]",
+        "totales": "object {dias_trabajados, ingresos, gastos, ganancia_neta, rentabilidad_pct}",
+        "chart_data": "object {labels:list, ingresos:list[number], ganancia_neta:list[number]}",
+        "cards": "list[{icon, titulo, valor?, es_monto?:bool, color?:'positive'|'highlight', sub_lines?:list[{label, value:number}]}] — exactamente 3 cards. Si tiene sub_lines (P2R socio), no usa valor."
+      }
+    }
+  ]
+}

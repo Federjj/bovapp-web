@@ -1,20 +1,34 @@
 """WebSocket endpoint para el chat con el asistente.
 
-Protocolo de mensajes (todos JSON):
+Protocolo de mensajes:
 
-Cliente → Servidor:
-  {"type": "user_message", "conversation_id": int | null, "content": str}
+Cliente → Servidor (JSON):
+  {
+    "type": "user_message",
+    "conversation_id": int | null,
+    "content": str,
+    "attachments": [                      # opcional
+      {"file_id": str, "kind": "pdf"}     # kind por ahora solo "pdf"
+    ],
+    "tts_enabled": bool                   # opcional, default true. Cuando false,
+                                           # el server NO llama a ElevenLabs (no
+                                           # gasta créditos). El usuario tiene la
+                                           # voz silenciada en su UI.
+  }
+
+  Nota: `slides_mode` se ignora (compat) — desde la Fase 8.1 los reportes
+  siempre usan preview inline. El campo se acepta para no romper clientes
+  viejos pero no tiene efecto.
 
 Servidor → Cliente:
-  {"type": "ack", "conversation_id": int}
-    └─ inmediato al recibir el mensaje del usuario (la conv ya existe en BD)
-  {"type": "assistant_ack", "content": str}
-    └─ acknowledgment del intent classifier ("Dale, lo reviso.")
-  {"type": "tool_call", "name": str, "args": dict, "result": dict}
-    └─ se emite UNO por cada tool que DeepSeek ejecuta (visible en UI como cards)
-  {"type": "assistant_message", "message_id": int, "content": str}
-    └─ respuesta final del asistente, ya humanizada
-  {"type": "error", "message": str}
+  — JSON frames:
+    {"type": "ack", "conversation_id": int}
+    {"type": "assistant_ack", "content": str}
+    {"type": "tool_call", "name": str, "args": dict, "result": dict}
+    {"type": "assistant_message", "message_id": int, "content": str}
+    {"type": "error", "message": str}
+  — Binary frame (inmediatamente después de assistant_message):
+    audio/mpeg bytes del TTS de Sia (ElevenLabs)
 """
 from __future__ import annotations
 
@@ -23,13 +37,23 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
 from bovapp.db import SessionLocal
+from bovapp.services.auth import get_user_from_ws
 from bovapp.services.pipeline import run_chat_turn
+from bovapp.services.tts import TtsError, numbers_to_spoken, synthesize
 
 router = APIRouter()
 
 
 @router.websocket("/ws")
 async def chat_ws(ws: WebSocket) -> None:
+    # Autenticación: leemos la cookie `bov_access` del handshake. Si no hay
+    # sesión válida, cerramos con 1008 (Policy Violation) antes de aceptar.
+    async with SessionLocal() as auth_db:
+        ws_user = await get_user_from_ws(ws, auth_db)
+    if ws_user is None:
+        await ws.close(code=1008, reason="No autorizado: iniciá sesión")
+        return
+
     await ws.accept()
     try:
         while True:
@@ -46,6 +70,28 @@ async def chat_ws(ws: WebSocket) -> None:
                 continue
 
             conv_id = data.get("conversation_id")
+            slides_mode = bool(data.get("slides_mode") or False)
+            # TTS opt-in: por default el cliente puede mandar tts_enabled=true
+            # cuando el usuario tiene la voz activada. Si NO viene el campo (cliente
+            # viejo) → asumimos false para NO gastar créditos por accidente.
+            tts_enabled = bool(data.get("tts_enabled") or False)
+
+            # Parsear y validar attachments: solo aceptamos items con file_id string.
+            # Cualquier item malformado se descarta silenciosamente para no romper
+            # el chat (el LLM no verá el adjunto, pero podrá responder igual).
+            raw_attachments = data.get("attachments") or []
+            attachments: list[dict[str, str]] = []
+            if isinstance(raw_attachments, list):
+                for item in raw_attachments:
+                    if not isinstance(item, dict):
+                        continue
+                    fid = item.get("file_id")
+                    if not isinstance(fid, str) or not fid:
+                        continue
+                    attachments.append({
+                        "file_id": fid,
+                        "kind": str(item.get("kind") or "pdf"),
+                    })
 
             # Callbacks para reportar progreso al cliente en vivo
             async def on_ack(text: str) -> None:
@@ -59,15 +105,16 @@ async def chat_ws(ws: WebSocket) -> None:
                 )
 
             async with SessionLocal() as db:
-                # ACK inicial: la conversación está/queda creada
-                # (lo emitimos después del run_chat_turn para tener el conv_id real)
                 try:
                     result = await run_chat_turn(
                         db=db,
                         conversation_id=conv_id,
                         user_message=user_content,
+                        attachments=attachments,
                         on_ack=on_ack,
                         on_tool_call=on_tool_call,
+                        current_user_id=ws_user.id,
+                        slides_mode=slides_mode,
                     )
                 except ValueError as exc:
                     await ws.send_json({"type": "error", "message": str(exc)})
@@ -78,13 +125,13 @@ async def chat_ws(ws: WebSocket) -> None:
                     )
                     continue
 
-            # Si es conversación nueva, mando el conv_id por separado para que
-            # el cliente pueda guardarlo y usarlo en mensajes siguientes
+            # Si es conversación nueva, mando el conv_id por separado
             if conv_id is None:
                 await ws.send_json(
                     {"type": "ack", "conversation_id": result.conversation_id}
                 )
 
+            # 1) Enviar mensaje de texto del assistant
             await ws.send_json(
                 {
                     "type": "assistant_message",
@@ -92,6 +139,23 @@ async def chat_ws(ws: WebSocket) -> None:
                     "content": result.final_text,
                 }
             )
+
+            # 2) Enviar audio TTS como frame binario (MP3) — SOLO si el usuario
+            #    tiene la voz activada. Esto evita gastar créditos ElevenLabs
+            #    cuando el frame igual va a ser descartado en el cliente porque
+            #    está silenciado. Si falla (API key faltante, error de red, etc.)
+            #    no rompe el chat.
+            if tts_enabled and result.final_text:
+                try:
+                    # Convertir números a palabras para que ElevenLabs los lea
+                    # naturalmente: "S/ 2,219.75" → "dos mil doscientos diecinueve
+                    # punto siete cinco". El texto original (con números) se
+                    # muestra en pantalla en el assistant_message de arriba.
+                    tts_text = numbers_to_spoken(result.final_text)
+                    audio = await synthesize(tts_text)
+                    await ws.send_bytes(audio)
+                except (TtsError, Exception):
+                    pass  # el chat sigue funcionando aunque falle el TTS
 
     except WebSocketDisconnect:
         return

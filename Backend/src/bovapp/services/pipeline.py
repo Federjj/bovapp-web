@@ -9,14 +9,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any, Awaitable, Callable
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.models import Conversation, Message, MessageRole
 from bovapp.services.agent import ToolCallRecord, run_agent
+from bovapp.services.auth import DEFAULT_USER_ID
 from bovapp.services.formatter import humanize_response
 from bovapp.services.intent import classify_intent
+from bovapp.services.pdf_uploads import get_metadata as _get_upload_meta
 from bovapp.services.timezone import today_lima
 
 
@@ -40,21 +43,42 @@ async def run_chat_turn(
     db: AsyncSession,
     conversation_id: int | None,
     user_message: str,
+    attachments: list[dict[str, str]] | None = None,
     on_ack: OnAck = None,
     on_tool_call: OnToolCall = None,
     today: date | None = None,
+    current_user_id: UUID | None = None,
+    slides_mode: bool = False,
 ) -> ChatResult:
-    """Ejecuta un turno completo del chat. Persiste todo en BD."""
+    """Ejecuta un turno completo del chat. Persiste todo en BD.
+
+    `attachments` es una lista opcional de `{file_id, kind}`. Por cada archivo
+    válido se construye un prefijo `[adjunto_pdf:FID] "nombre.pdf" (N páginas)`
+    que se prepende al mensaje que ven los LLMs (intent y agent). El usuario
+    ve el mensaje original limpio en la UI — solo los LLMs ven el prefijo,
+    que les permite invocar `analyze_uploaded_pdf(file_id=FID)` cuando haga
+    falta.
+    """
     today = today or today_lima()
+    # Si el caller no pasó user_id, caemos al user default. Esto mantiene
+    # compat con código viejo durante la transición a auth completa.
+    user_id: UUID = current_user_id or DEFAULT_USER_ID
+
+    # Construir prefijo de adjuntos (solo para los LLMs, NO se persiste en BD).
+    attachment_prefix = _build_attachment_prefix(attachments or [])
+    enriched_user_message = (
+        f"{attachment_prefix}\n\n{user_message}" if attachment_prefix else user_message
+    )
 
     # 1) Cargar o crear conversación + persistir mensaje del usuario
     if conversation_id is None:
-        conv = Conversation(title=_title_from(user_message))
+        conv = Conversation(user_id=user_id, title=_title_from(user_message))
         db.add(conv)
         await db.flush()
     else:
         conv = await db.get(Conversation, conversation_id)
-        if conv is None:
+        if conv is None or conv.user_id != user_id:
+            # Si la conversación no es del user actual, tratamos como inexistente
             raise ValueError(f"Conversación {conversation_id} no existe")
 
     user_msg = Message(
@@ -81,7 +105,9 @@ async def run_chat_turn(
     )
 
     # 2) Intent + acknowledgment
-    intent = await classify_intent(user_message, history, today)
+    #    Le pasamos el mensaje ENRIQUECIDO (con prefijo de adjuntos si hay)
+    #    para que el intent classifier sepa que hay PDFs disponibles.
+    intent = await classify_intent(enriched_user_message, history, today)
     if on_ack is not None and intent.acknowledgment:
         try:
             await on_ack(intent.acknowledgment)
@@ -98,13 +124,29 @@ async def run_chat_turn(
         formatter_tokens_c = 0
         model_label = "openai-intent"
     else:
-        # Flujo completo: agente + formatter
+        # Flujo completo: agente + formatter.
+        # Defensa: si el intent classifier no incluyó la mención de los adjuntos
+        # en su instruction, los agregamos al final como nota — así el agent
+        # tiene los file_ids disponibles para llamar `analyze_uploaded_pdf`.
+        instruction = intent.instruction
+        if attachment_prefix and "[adjunto_pdf:" not in instruction:
+            instruction = (
+                f"{instruction}\n\nContexto adicional (adjuntos del usuario en este "
+                f"mensaje):\n{attachment_prefix}"
+            )
+        # Nota: `slides_mode` quedó como compat (Fase 8.1). El flujo unificado
+        # de slides es ahora el ÚNICO — el agent siempre llama generate_slide_preview
+        # para reportes, no hay otro flujo.
+        _ = slides_mode  # parámetro de compat, sin efecto
+
         agent_result = await run_agent(
-            instruction=intent.instruction,
+            instruction=instruction,
             history=history,
             db=db,
             today=today,
             on_tool_call=on_tool_call,
+            current_user_id=user_id,
+            slides_mode=slides_mode,
         )
 
         tools_summary = _summarize_tool_calls(agent_result.tool_calls)
@@ -155,6 +197,45 @@ async def run_chat_turn(
 
 
 # ─────────────────────────── helpers ───────────────────────────
+
+
+def _build_attachment_prefix(attachments: list[dict[str, str]]) -> str:
+    """Devuelve un prefijo legible por el LLM listando los archivos adjuntos.
+
+    Solo se incluyen attachments cuyo file_id resuelve a un upload válido y no
+    expirado. Si ninguno es válido, devuelve string vacío.
+
+    Formato:
+        [Adjuntos del usuario en este mensaje:
+        - [adjunto_pdf:abc123def...] "factura.pdf" (3 páginas, 234 KB)
+        - [adjunto_pdf:xyz...] "(archivo no encontrado o expirado)"]
+    """
+    if not attachments:
+        return ""
+    lines: list[str] = []
+    for att in attachments:
+        fid = att.get("file_id")
+        if not fid:
+            continue
+        kind = att.get("kind", "pdf").lower()
+        if kind != "pdf":
+            # En el futuro: imagen, excel, etc. Por ahora ignoramos otros tipos.
+            continue
+        meta = _get_upload_meta(fid)
+        if meta is None:
+            lines.append(
+                f"- [adjunto_pdf:{fid}] (archivo no encontrado o expirado; "
+                "pedile al usuario que lo vuelva a subir si lo necesita)"
+            )
+            continue
+        size_kb = max(1, meta.size_bytes // 1024)
+        lines.append(
+            f'- [adjunto_pdf:{fid}] "{meta.original_name}" '
+            f"({meta.pages} páginas, {size_kb} KB)"
+        )
+    if not lines:
+        return ""
+    return "[Adjuntos del usuario en este mensaje:\n" + "\n".join(lines) + "]"
 
 
 def _title_from(text: str, max_len: int = 50) -> str:

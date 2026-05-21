@@ -1,31 +1,29 @@
-"""Implementación real de las 12 tools que el agente DeepSeek puede llamar.
+"""Implementación de las tools que el agente puede llamar.
 
 Cada tool es una función async que recibe:
 - args: dict con los argumentos del LLM (ya parseados de JSON)
 - db: AsyncSession para hablar con Postgres
+- user_id: UUID del usuario actual (para filtrar/setear en queries)
 
 Y devuelve un dict serializable a JSON (que se pasa de vuelta al LLM).
 
 Las descripciones de las tools (qué hacen, qué args aceptan) están en
-`tool_schemas.py`. Acá solo está la lógica.
+`tool_schemas.py`. Acá solo está la lógica + filtrado por user_id.
 """
 from __future__ import annotations
 
 import calendar as cal
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Awaitable, Callable
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from bovapp.api.dashboard import (
-    _monthly_totals,  # reutilizo el helper interno
-    _parse_bus_ids,
-)
-from bovapp.api.tarifas import change_tarifa as _change_tarifa_endpoint  # reutilizo
+from bovapp.api.dashboard import _monthly_totals
 from bovapp.models import (
     Bus,
     DailyRecord,
@@ -35,7 +33,9 @@ from bovapp.models import (
     MonthlyNote,
     Tarifa,
 )
-from bovapp.schemas.tarifa import TarifaChangeRequest
+from bovapp.services.auth import DEFAULT_USER_ID
+
+INFINITY = date(2100, 12, 31)
 
 
 # ─────────────────────────── helpers ───────────────────────────
@@ -49,12 +49,74 @@ def _parse_date(s: str) -> date:
     return date.fromisoformat(s)
 
 
+async def _user_owns_bus(db: AsyncSession, user_id: UUID, bus_id: int) -> Bus | None:
+    """Devuelve el Bus si pertenece al user, None en otro caso."""
+    bus = await db.get(Bus, bus_id)
+    return bus if bus is not None and bus.user_id == user_id else None
+
+
+async def _resolve_bus(
+    args: dict[str, Any], db: AsyncSession, user_id: UUID
+) -> tuple[Bus | None, str | None]:
+    """Resuelve el bus a usar desde args. Acepta:
+      - args["bus_id"]        (int) — id directo
+      - args["bus_alias"]     (str) — alias tipo "k1r"
+      - args["alias"]         (str) — alias alternativo
+      - args["bus"]           (str|int) — flexible
+
+    El LLM a veces alucina bus_id=1 cuando list_buses devolvió count=1; este helper
+    es la red de seguridad. Si nada de lo anterior matchea, devuelve (None, error_msg)
+    con la lista de buses disponibles para que el LLM corrija en el próximo turno.
+    """
+    # Obtener todos los buses del user una sola vez (max 4-5 buses)
+    user_buses: list[Bus] = list(
+        (
+            await db.execute(
+                select(Bus).where(Bus.user_id == user_id).order_by(Bus.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not user_buses:
+        return None, "El usuario no tiene buses registrados."
+
+    by_id: dict[int, Bus] = {b.id: b for b in user_buses}
+    by_alias: dict[str, Bus] = {b.alias.lower(): b for b in user_buses if b.alias}
+
+    candidates: list[Any] = []
+    for key in ("bus_id", "bus_alias", "alias", "bus"):
+        if key in args and args[key] is not None and args[key] != "":
+            candidates.append(args[key])
+
+    for cand in candidates:
+        # Probar como id numérico primero
+        try:
+            cid = int(cand)
+        except (TypeError, ValueError):
+            cid = None
+        if cid is not None and cid in by_id:
+            return by_id[cid], None
+        # Probar como alias
+        s = str(cand).strip().lower()
+        if s in by_alias:
+            return by_alias[s], None
+
+    available = ", ".join(f"{b.alias}(id={b.id})" for b in user_buses)
+    return None, (
+        f"No pude identificar el bus desde {candidates!r}. "
+        f"Buses disponibles del usuario: {available}. "
+        f"Reintentá con el id real (NO con el 'count' de list_buses) o con el alias."
+    )
+
+
 async def _tarifa_vigente_de(
-    db: AsyncSession, bus_id: int, dia: date
+    db: AsyncSession, user_id: UUID, bus_id: int, dia: date
 ) -> Tarifa | None:
-    """Tarifa vigente del bus en ese día."""
+    """Tarifa vigente del bus en ese día, filtrada por user."""
     stmt = (
         select(Tarifa)
+        .where(Tarifa.user_id == user_id)
         .where(Tarifa.bus_id == bus_id)
         .where(Tarifa.fecha_inicio <= dia)
         .where(or_(Tarifa.fecha_fin.is_(None), Tarifa.fecha_fin >= dia))
@@ -67,8 +129,10 @@ async def _tarifa_vigente_de(
 # ─────────────────────────── tools: lectura ───────────────────────────
 
 
-async def _exec_list_buses(args: dict, db: AsyncSession) -> dict:
-    result = await db.execute(select(Bus).order_by(Bus.id))
+async def _exec_list_buses(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+    result = await db.execute(
+        select(Bus).where(Bus.user_id == user_id).order_by(Bus.id)
+    )
     buses = [
         {"id": b.id, "alias": b.alias, "placa": b.placa, "modelo": b.modelo}
         for b in result.scalars().all()
@@ -76,13 +140,13 @@ async def _exec_list_buses(args: dict, db: AsyncSession) -> dict:
     return {"buses": buses, "count": len(buses)}
 
 
-async def _exec_query_calendar(args: dict, db: AsyncSession) -> dict:
-    bus_id = int(args["bus_id"])
+async def _exec_query_calendar(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     year = int(args["year"])
     month = int(args["month"])
-    bus = await db.get(Bus, bus_id)
+    bus, err = await _resolve_bus(args, db, user_id)
     if bus is None:
-        return {"error": f"Bus id={bus_id} no existe"}
+        return {"error": err}
+    bus_id = bus.id
 
     last_day = cal.monthrange(year, month)[1]
     desde = date(year, month, 1)
@@ -93,6 +157,7 @@ async def _exec_query_calendar(args: dict, db: AsyncSession) -> dict:
             await db.execute(
                 select(DailyRecord)
                 .options(selectinload(DailyRecord.tarifa_aplicada))
+                .where(DailyRecord.user_id == user_id)
                 .where(DailyRecord.bus_id == bus_id)
                 .where(DailyRecord.fecha >= desde)
                 .where(DailyRecord.fecha <= hasta)
@@ -105,6 +170,7 @@ async def _exec_query_calendar(args: dict, db: AsyncSession) -> dict:
         (
             await db.execute(
                 select(Expense)
+                .where(Expense.user_id == user_id)
                 .where(Expense.bus_id == bus_id)
                 .where(Expense.fecha >= desde)
                 .where(Expense.fecha <= hasta)
@@ -117,6 +183,7 @@ async def _exec_query_calendar(args: dict, db: AsyncSession) -> dict:
         (
             await db.execute(
                 select(ExtraIncome)
+                .where(ExtraIncome.user_id == user_id)
                 .where(ExtraIncome.bus_id == bus_id)
                 .where(ExtraIncome.fecha >= desde)
                 .where(ExtraIncome.fecha <= hasta)
@@ -128,6 +195,7 @@ async def _exec_query_calendar(args: dict, db: AsyncSession) -> dict:
     note = (
         await db.execute(
             select(MonthlyNote)
+            .where(MonthlyNote.user_id == user_id)
             .where(MonthlyNote.bus_id == bus_id)
             .where(MonthlyNote.year == year)
             .where(MonthlyNote.month == month)
@@ -180,7 +248,7 @@ async def _exec_query_calendar(args: dict, db: AsyncSession) -> dict:
     }
 
 
-async def _exec_query_dashboard(args: dict, db: AsyncSession) -> dict:
+async def _exec_query_dashboard(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     desde = _parse_date(args["desde"])
     hasta = _parse_date(args["hasta"])
     bus_ids_raw = args.get("bus_ids")
@@ -190,13 +258,12 @@ async def _exec_query_dashboard(args: dict, db: AsyncSession) -> dict:
         else None
     )
 
-    monthly = await _monthly_totals(db, desde, hasta, bus_ids)
+    monthly = await _monthly_totals(db, desde, hasta, bus_ids, user_id=user_id)
     total_trabajados = sum(v[0] for v in monthly.values())
     total_ingresos = sum((v[1] for v in monthly.values()), Decimal("0"))
     total_gastos = sum((v[2] for v in monthly.values()), Decimal("0"))
 
-    # Per-bus breakdown
-    bus_stmt = select(Bus).order_by(Bus.id)
+    bus_stmt = select(Bus).where(Bus.user_id == user_id).order_by(Bus.id)
     if bus_ids:
         bus_stmt = bus_stmt.where(Bus.id.in_(bus_ids))
     buses = list((await db.execute(bus_stmt)).scalars().all())
@@ -212,47 +279,74 @@ async def _exec_query_dashboard(args: dict, db: AsyncSession) -> dict:
     }
 
 
-async def _exec_query_projection(args: dict, db: AsyncSession) -> dict:
-    from bovapp.api.dashboard import get_projection
+async def _exec_query_projection(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+    """Proyecta promedio mensual basado en lookback meses."""
+    from bovapp.services.timezone import today_lima
 
     months_ahead = int(args.get("months_ahead", 3))
     lookback = int(args.get("lookback", 6))
     bus_ids_raw = args.get("bus_ids")
     bus_ids = (
-        ",".join(str(x) for x in bus_ids_raw)
+        [int(x) for x in bus_ids_raw]
         if isinstance(bus_ids_raw, list) and bus_ids_raw
         else None
     )
 
-    proj = await get_projection(months_ahead=months_ahead, lookback=lookback, bus_ids=bus_ids, db=db)
+    today = today_lima()
+    # Lookback termina el mes anterior al actual
+    end_y = today.year if today.month > 1 else today.year - 1
+    end_m = today.month - 1 if today.month > 1 else 12
+    total = end_y * 12 + (end_m - 1) - (lookback - 1)
+    start_y, start_m = total // 12, (total % 12) + 1
+    desde = date(start_y, start_m, 1)
+    hasta = date(end_y, end_m, cal.monthrange(end_y, end_m)[1])
+
+    monthly = await _monthly_totals(db, desde, hasta, bus_ids, user_id=user_id)
+    total_ingresos = sum((v[1] for v in monthly.values()), Decimal("0"))
+    total_gastos = sum((v[2] for v in monthly.values()), Decimal("0"))
+    avg_ingresos = (total_ingresos / lookback).quantize(Decimal("0.01"))
+    avg_gastos = (total_gastos / lookback).quantize(Decimal("0.01"))
+
+    puntos = []
+    y, m = today.year, today.month
+    for _ in range(months_ahead):
+        puntos.append({
+            "year": y,
+            "month": m,
+            "ingresos_estimados": _money(avg_ingresos),
+            "gastos_estimados": _money(avg_gastos),
+            "ganancia_estimada": _money(avg_ingresos - avg_gastos),
+        })
+        m += 1
+        if m > 12:
+            m = 1
+            y += 1
+
     return {
-        "lookback_months": proj.lookback_months,
-        "months_ahead": proj.months_ahead,
-        "promedio_mensual_ingresos": _money(proj.avg_ganancia_bruta),
-        "promedio_mensual_gastos": _money(proj.avg_total_gastos),
-        "promedio_mensual_ganancia": _money(proj.avg_ganancia_liquida),
-        "puntos": [
-            {
-                "year": p.year,
-                "month": p.month,
-                "ingresos_estimados": _money(p.ganancia_bruta_estimada),
-                "gastos_estimados": _money(p.total_gastos_estimado),
-                "ganancia_estimada": _money(p.ganancia_liquida_estimada),
-            }
-            for p in proj.points
-        ],
+        "lookback_months": lookback,
+        "months_ahead": months_ahead,
+        "promedio_mensual_ingresos": _money(avg_ingresos),
+        "promedio_mensual_gastos": _money(avg_gastos),
+        "promedio_mensual_ganancia": _money(avg_ingresos - avg_gastos),
+        "puntos": puntos,
     }
 
 
 # ─────────────────────────── tools: escritura ───────────────────────────
 
 
-async def _exec_register_expense(args: dict, db: AsyncSession) -> dict:
-    bus_id = args.get("bus_id")
-    if bus_id is not None:
-        bus = await db.get(Bus, int(bus_id))
+async def _exec_register_expense(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+    # bus_id es opcional (puede ser gasto general). Solo resolvemos si vino algo.
+    bus_id_resolved: int | None = None
+    has_bus_input = any(
+        args.get(k) not in (None, "")
+        for k in ("bus_id", "bus_alias", "alias", "bus")
+    )
+    if has_bus_input:
+        bus, err = await _resolve_bus(args, db, user_id)
         if bus is None:
-            return {"error": f"Bus id={bus_id} no existe"}
+            return {"error": err}
+        bus_id_resolved = bus.id
 
     try:
         categoria = ExpenseCategory(args["categoria"])
@@ -260,7 +354,8 @@ async def _exec_register_expense(args: dict, db: AsyncSession) -> dict:
         return {"error": f"Categoría '{args['categoria']}' inválida"}
 
     expense = Expense(
-        bus_id=int(bus_id) if bus_id is not None else None,
+        user_id=user_id,
+        bus_id=bus_id_resolved,
         fecha=_parse_date(args["fecha"]),
         descripcion=str(args["descripcion"]),
         monto=Decimal(str(args["monto"])),
@@ -280,13 +375,14 @@ async def _exec_register_expense(args: dict, db: AsyncSession) -> dict:
     }
 
 
-async def _exec_register_extra_income(args: dict, db: AsyncSession) -> dict:
-    bus_id = int(args["bus_id"])
-    bus = await db.get(Bus, bus_id)
+async def _exec_register_extra_income(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+    bus, err = await _resolve_bus(args, db, user_id)
     if bus is None:
-        return {"error": f"Bus id={bus_id} no existe"}
+        return {"error": err}
+    bus_id = bus.id
 
     ei = ExtraIncome(
+        user_id=user_id,
         bus_id=bus_id,
         fecha=_parse_date(args["fecha"]),
         descripcion=str(args["descripcion"]),
@@ -305,24 +401,25 @@ async def _exec_register_extra_income(args: dict, db: AsyncSession) -> dict:
     }
 
 
-async def _exec_mark_day(args: dict, db: AsyncSession) -> dict:
-    bus_id = int(args["bus_id"])
+async def _exec_mark_day(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     fecha = _parse_date(args["fecha"])
     trabajado = bool(args["trabajado"])
 
-    bus = await db.get(Bus, bus_id)
+    bus, err = await _resolve_bus(args, db, user_id)
     if bus is None:
-        return {"error": f"Bus id={bus_id} no existe"}
+        return {"error": err}
+    bus_id = bus.id
 
     existing = (
         await db.execute(
             select(DailyRecord)
+            .where(DailyRecord.user_id == user_id)
             .where(DailyRecord.bus_id == bus_id)
             .where(DailyRecord.fecha == fecha)
         )
     ).scalar_one_or_none()
 
-    tarifa = await _tarifa_vigente_de(db, bus_id, fecha)
+    tarifa = await _tarifa_vigente_de(db, user_id, bus_id, fecha)
     tarifa_id = tarifa.id if tarifa else None
 
     if existing is not None:
@@ -338,6 +435,7 @@ async def _exec_mark_day(args: dict, db: AsyncSession) -> dict:
         }
 
     record = DailyRecord(
+        user_id=user_id,
         bus_id=bus_id,
         fecha=fecha,
         trabajado=trabajado,
@@ -360,14 +458,18 @@ async def _exec_mark_day(args: dict, db: AsyncSession) -> dict:
     }
 
 
-async def _exec_set_day_note(args: dict, db: AsyncSession) -> dict:
-    bus_id = int(args["bus_id"])
+async def _exec_set_day_note(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     fecha = _parse_date(args["fecha"])
     notas = args.get("notas")
+    bus, err = await _resolve_bus(args, db, user_id)
+    if bus is None:
+        return {"error": err}
+    bus_id = bus.id
 
     record = (
         await db.execute(
             select(DailyRecord)
+            .where(DailyRecord.user_id == user_id)
             .where(DailyRecord.bus_id == bus_id)
             .where(DailyRecord.fecha == fecha)
         )
@@ -384,19 +486,20 @@ async def _exec_set_day_note(args: dict, db: AsyncSession) -> dict:
     return {"ok": True, "record_id": record.id, "notas": record.notas}
 
 
-async def _exec_set_month_note(args: dict, db: AsyncSession) -> dict:
-    bus_id = int(args["bus_id"])
+async def _exec_set_month_note(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     year = int(args["year"])
     month = int(args["month"])
     contenido = str(args["contenido"])
 
-    bus = await db.get(Bus, bus_id)
+    bus, err = await _resolve_bus(args, db, user_id)
     if bus is None:
-        return {"error": f"Bus id={bus_id} no existe"}
+        return {"error": err}
+    bus_id = bus.id
 
     existing = (
         await db.execute(
             select(MonthlyNote)
+            .where(MonthlyNote.user_id == user_id)
             .where(MonthlyNote.bus_id == bus_id)
             .where(MonthlyNote.year == year)
             .where(MonthlyNote.month == month)
@@ -406,7 +509,9 @@ async def _exec_set_month_note(args: dict, db: AsyncSession) -> dict:
         existing.contenido = contenido
         await db.commit()
         return {"ok": True, "action": "updated", "id": existing.id}
-    note = MonthlyNote(bus_id=bus_id, year=year, month=month, contenido=contenido)
+    note = MonthlyNote(
+        user_id=user_id, bus_id=bus_id, year=year, month=month, contenido=contenido
+    )
     db.add(note)
     await db.commit()
     await db.refresh(note)
@@ -416,34 +521,113 @@ async def _exec_set_month_note(args: dict, db: AsyncSession) -> dict:
 # ─────────────────────────── tools: tarifa ───────────────────────────
 
 
-async def _exec_change_tarifa(args: dict, db: AsyncSession) -> dict:
-    payload = TarifaChangeRequest(
-        bus_id=int(args["bus_id"]),
-        fecha_inicio=_parse_date(args["fecha_inicio"]),
-        fecha_fin=_parse_date(args["fecha_fin"]) if args.get("fecha_fin") else None,
-        nuevo_valor=Decimal(str(args["nuevo_valor"])),
+async def _exec_change_tarifa(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+    """Aplica nueva tarifa al rango [fecha_inicio, fecha_fin]. Reasigna records.
+
+    Implementa la lógica inline (sin reusar el endpoint HTTP) para no depender
+    de Depends de auth en este context.
+    """
+    bus, err = await _resolve_bus(args, db, user_id)
+    if bus is None:
+        return {"error": err}
+    bus_id = bus.id
+
+    n_inicio = _parse_date(args["fecha_inicio"])
+    n_fin = _parse_date(args["fecha_fin"]) if args.get("fecha_fin") else None
+    nuevo_valor = Decimal(str(args["nuevo_valor"]))
+    if n_fin is not None and n_fin < n_inicio:
+        return {"error": "fecha_fin no puede ser anterior a fecha_inicio"}
+    n_fin_eff = n_fin if n_fin is not None else INFINITY
+
+    stmt = (
+        select(Tarifa)
+        .where(Tarifa.user_id == user_id)
+        .where(Tarifa.bus_id == bus_id)
+        .where(or_(Tarifa.fecha_fin.is_(None), Tarifa.fecha_fin >= n_inicio))
     )
-    try:
-        res = await _change_tarifa_endpoint(payload=payload, db=db)
-    except Exception as exc:  # noqa: BLE001
-        return {"error": f"No se pudo cambiar la tarifa: {exc}"}
+    if n_fin is not None:
+        stmt = stmt.where(Tarifa.fecha_inicio <= n_fin)
+    overlapping = list((await db.execute(stmt)).scalars().all())
+
+    modified = 0
+    deleted = 0
+    to_add: list[Tarifa] = []
+
+    for t in overlapping:
+        t_inicio = t.fecha_inicio
+        t_fin_eff = t.fecha_fin if t.fecha_fin is not None else INFINITY
+        starts_inside = t_inicio >= n_inicio
+        ends_inside = t_fin_eff <= n_fin_eff
+        if starts_inside and ends_inside:
+            await db.delete(t)
+            deleted += 1
+        elif not starts_inside and ends_inside:
+            t.fecha_fin = n_inicio - timedelta(days=1)
+            modified += 1
+        elif starts_inside and not ends_inside:
+            assert n_fin is not None
+            t.fecha_inicio = n_fin + timedelta(days=1)
+            modified += 1
+        else:
+            assert n_fin is not None
+            original_fin = t.fecha_fin
+            t.fecha_fin = n_inicio - timedelta(days=1)
+            modified += 1
+            to_add.append(
+                Tarifa(
+                    user_id=user_id,
+                    bus_id=t.bus_id,
+                    valor=t.valor,
+                    fecha_inicio=n_fin + timedelta(days=1),
+                    fecha_fin=original_fin,
+                )
+            )
+
+    new_t = Tarifa(
+        user_id=user_id,
+        bus_id=bus_id,
+        valor=nuevo_valor,
+        fecha_inicio=n_inicio,
+        fecha_fin=n_fin,
+    )
+    db.add(new_t)
+    for t in to_add:
+        db.add(t)
+    await db.flush()
+
+    rec_stmt = (
+        select(DailyRecord)
+        .where(DailyRecord.user_id == user_id)
+        .where(DailyRecord.bus_id == bus_id)
+        .where(DailyRecord.fecha >= n_inicio)
+    )
+    if n_fin is not None:
+        rec_stmt = rec_stmt.where(DailyRecord.fecha <= n_fin)
+    records = list((await db.execute(rec_stmt)).scalars().all())
+    affected = 0
+    for r in records:
+        r.tarifa_aplicada_id = new_t.id
+        affected += 1
+
+    await db.commit()
+    await db.refresh(new_t)
     return {
         "ok": True,
-        "tarifa_id": res.tarifa.id,
-        "nuevo_valor": _money(res.tarifa.valor),
-        "registros_reasignados": res.affected_records,
-        "tarifas_modificadas": res.modified_tarifas,
-        "tarifas_eliminadas": res.deleted_tarifas,
+        "tarifa_id": new_t.id,
+        "nuevo_valor": _money(new_t.valor),
+        "registros_reasignados": affected,
+        "tarifas_modificadas": modified,
+        "tarifas_eliminadas": deleted,
     }
 
 
 # ─────────────────────────── tools: borrado ───────────────────────────
 
 
-async def _exec_delete_expense(args: dict, db: AsyncSession) -> dict:
+async def _exec_delete_expense(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     expense_id = int(args["expense_id"])
     expense = await db.get(Expense, expense_id)
-    if expense is None:
+    if expense is None or expense.user_id != user_id:
         return {"error": f"Gasto id={expense_id} no existe"}
     snap = {
         "id": expense.id,
@@ -455,10 +639,10 @@ async def _exec_delete_expense(args: dict, db: AsyncSession) -> dict:
     return {"ok": True, "deleted": snap}
 
 
-async def _exec_delete_extra_income(args: dict, db: AsyncSession) -> dict:
+async def _exec_delete_extra_income(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     eid = int(args["extra_income_id"])
     ei = await db.get(ExtraIncome, eid)
-    if ei is None:
+    if ei is None or ei.user_id != user_id:
         return {"error": f"Ingreso extra id={eid} no existe"}
     snap = {"id": ei.id, "descripcion": ei.descripcion, "monto": _money(ei.monto)}
     await db.delete(ei)
@@ -466,10 +650,313 @@ async def _exec_delete_extra_income(args: dict, db: AsyncSession) -> dict:
     return {"ok": True, "deleted": snap}
 
 
+# ─────────────────────── tools: documentos / PDFs ───────────────────────
+
+
+async def _exec_generate_document(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+    """Genera PDF/PPTX y devuelve el download_url."""
+    from bovapp.services.documents import (
+        DocumentRenderError,
+        generate_document,
+        make_filename,
+    )
+    from bovapp.services.generated_docs import save_generated
+
+    fmt = args.get("format", "pdf")
+    if fmt not in ("pdf", "pptx"):
+        return {"error": f"format inválido: {fmt}"}
+    base_name = args.get("base_name") or "reporte"
+    pptx_mode = args.get("pptx_mode", "editable")
+    slides = args.get("slides") or []
+    if not slides:
+        return {"error": "Lista de slides vacía"}
+
+    try:
+        data, _ct = await generate_document(slides, format=fmt, pptx_mode=pptx_mode)
+    except DocumentRenderError as exc:
+        return {"error": f"No se pudo generar el documento: {exc}"}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"Error inesperado generando documento: {exc}"}
+
+    filename = make_filename(fmt, base_name)
+    meta = save_generated(data, filename=filename, format=fmt)
+    return {
+        "ok": True,
+        "download_id": meta.download_id,
+        "download_url": f"/api/documents/{meta.download_id}/download",
+        "filename": meta.filename,
+        "format": meta.format,
+        "size_bytes": meta.size_bytes,
+        "expires_at": meta.expires_at,
+        "slides_generated": len(slides),
+    }
+
+
+async def _exec_generate_business_document(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Genera un documento de negocio (contrato/cotización/carta) en DOCX y/o
+    PDF a partir del contenido Markdown que el LLM escribió. Aplica la hoja
+    membretada del usuario si la tiene en su BusinessProfile.
+
+    Devuelve una lista de descargas (uno por formato pedido), cada una con su
+    propio `download_id` para que el frontend muestre la tarjeta de descarga.
+    """
+    from bovapp.models import BusinessProfile
+    from bovapp.services.business_docs import (
+        BusinessDocError,
+        generate_business_document,
+        make_business_doc_filename,
+    )
+    from bovapp.services.generated_docs import save_generated
+
+    content_md = str(args.get("content_markdown") or "").strip()
+    base_name = str(args.get("base_name") or "documento").strip() or "documento"
+    doc_type = str(args.get("doc_type") or "documento").strip() or "documento"
+    formats_raw = args.get("formats") or ["docx", "pdf"]
+    if not isinstance(formats_raw, list):
+        formats_raw = ["docx", "pdf"]
+    formats = [f for f in formats_raw if f in ("docx", "pdf")]
+    if not formats:
+        formats = ["docx", "pdf"]
+
+    if not content_md:
+        return {"error": "content_markdown vacío — necesito el contenido del documento"}
+
+    # Cargar el BusinessProfile del user (puede no existir o estar incompleto)
+    bp = (
+        await db.execute(
+            select(BusinessProfile).where(BusinessProfile.user_id == user_id)
+        )
+    ).scalar_one_or_none()
+
+    try:
+        result = await generate_business_document(
+            content_markdown=content_md,
+            business_profile=bp,
+            formats=formats,  # type: ignore[arg-type]
+        )
+    except BusinessDocError as exc:
+        return {"error": f"No se pudo generar el documento: {exc}"}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"Error inesperado generando documento: {exc}"}
+
+    downloads: list[dict[str, Any]] = []
+    if result.docx_bytes is not None:
+        filename = make_business_doc_filename("docx", base_name)
+        meta = save_generated(result.docx_bytes, filename=filename, format="docx")
+        downloads.append({
+            "format": "docx",
+            "download_id": meta.download_id,
+            "download_url": f"/api/documents/{meta.download_id}/download",
+            "filename": meta.filename,
+            "size_bytes": meta.size_bytes,
+            "expires_at": meta.expires_at,
+        })
+    if result.pdf_bytes is not None:
+        filename = make_business_doc_filename("pdf", base_name)
+        meta = save_generated(result.pdf_bytes, filename=filename, format="pdf")
+        downloads.append({
+            "format": "pdf",
+            "download_id": meta.download_id,
+            "download_url": f"/api/documents/{meta.download_id}/download",
+            "filename": meta.filename,
+            "size_bytes": meta.size_bytes,
+            "expires_at": meta.expires_at,
+        })
+
+    if not downloads:
+        return {"error": "No se generó ningún archivo"}
+
+    return {
+        "ok": True,
+        "doc_type": doc_type,
+        "base_name": base_name,
+        "downloads": downloads,
+        "used_letterhead": bool(bp and bp.letterhead_path),
+    }
+
+
+async def _exec_generate_slide_preview(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Renderiza cada slide a HTML embebido y guarda el conjunto como preview.
+
+    El frontend usa el `preview_id` devuelto para mostrar el carrusel inline
+    en el chat. Cuando el usuario aprieta el botón de descarga, llama al
+    endpoint REST que toma este preview y genera el PDF/PPTX final.
+    """
+    from bovapp.services.documents import DocumentRenderError, render_slide_html
+    from bovapp.services.slide_previews import SlidePreviewItem, save_preview
+
+    slides = args.get("slides") or []
+    if not isinstance(slides, list) or not slides:
+        return {"error": "Lista de slides vacía"}
+
+    base_name = str(args.get("base_name") or "presentacion").strip() or "presentacion"
+
+    rendered: list[SlidePreviewItem] = []
+    for i, slide in enumerate(slides):
+        if not isinstance(slide, dict):
+            return {"error": f"Slide #{i} no es un objeto válido"}
+        template_id = slide.get("template")
+        data = slide.get("data") or {}
+        if not template_id or not isinstance(template_id, str):
+            return {"error": f"Slide #{i} sin 'template' válido"}
+        if not isinstance(data, dict):
+            return {"error": f"Slide #{i} con 'data' inválido (debe ser objeto)"}
+        try:
+            # embed_assets=True para que el iframe del frontend muestre el HTML
+            # sin depender de paths file:// que el browser rechazaría por CORS.
+            html = render_slide_html(template_id, data, embed_assets=True)
+        except DocumentRenderError as exc:
+            return {
+                "error": f"No se pudo renderizar el slide #{i}: {exc}",
+                "slide_index": i,
+                "template": template_id,
+            }
+        rendered.append(
+            SlidePreviewItem(
+                index=i,
+                template=template_id,
+                data=data,
+                html=html,
+            )
+        )
+
+    preview = save_preview(
+        user_id=str(user_id),
+        slides=rendered,
+        base_name=base_name,
+    )
+    return {
+        "ok": True,
+        "preview_id": preview.preview_id,
+        "slides_count": preview.slides_count,
+        "base_name": preview.base_name,
+        "expires_at": preview.expires_at,
+        # El frontend usa esto como hint visual del menú de descarga
+        "available_formats": ["pdf", "pptx"],
+    }
+
+
+async def _exec_confirm_data_for_document(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Declarativa: devuelve el summary para que el LLM lo presente al usuario."""
+    summary = str(args.get("summary") or "").strip()
+    fmt = args.get("format_pending", "pdf")
+    if not summary:
+        return {"error": "summary vacío"}
+    return {
+        "ok": True,
+        "awaiting_confirmation": True,
+        "summary": summary,
+        "format_pending": fmt,
+        "render_as_user_question": True,
+    }
+
+
+async def _exec_get_business_profile(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Devuelve los datos del BusinessProfile del usuario actual."""
+    from bovapp.models import BusinessProfile
+
+    bp = (
+        await db.execute(
+            select(BusinessProfile).where(BusinessProfile.user_id == user_id)
+        )
+    ).scalar_one_or_none()
+    if bp is None:
+        return {
+            "warning": (
+                "El usuario todavía no completó su perfil de negocio. Pedile que "
+                "lo llene desde la sección 'Mi empresa' antes de generar documentos."
+            ),
+            "exists": False,
+        }
+    return {
+        "exists": True,
+        "razon_social": bp.razon_social,
+        "ruc": bp.ruc,
+        "giro_negocio": bp.giro_negocio,
+        "regimen_tributario": bp.regimen_tributario,
+        "direccion": bp.direccion,
+        "ciudad": bp.ciudad,
+        "provincia": bp.provincia,
+        "telefono": bp.telefono,
+        "email": bp.email,
+        "representante": {
+            "primer_nombre": bp.rep_primer_nombre,
+            "segundo_nombre": bp.rep_segundo_nombre,
+            "tercer_nombre": bp.rep_tercer_nombre,
+            "apellido_paterno": bp.rep_apellido_paterno,
+            "apellido_materno": bp.rep_apellido_materno,
+            "nombre_completo": bp.nombre_completo_representante,
+            "dni": bp.rep_dni,
+            "cargo": bp.rep_cargo,
+        },
+        "bancario": {
+            "cuenta": bp.cuenta_bancaria,
+            "cci": bp.cci,
+        },
+        "assets": {
+            "tiene_logo": bool(bp.logo_path),
+            "tiene_hoja_membretada": bool(bp.letterhead_path),
+            "hoja_membretada_tipo": bp.letterhead_mime,
+        },
+    }
+
+
+async def _exec_analyze_uploaded_pdf(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Devuelve el texto extraído del PDF que el usuario adjuntó."""
+    from bovapp.services.pdf_uploads import get_metadata
+
+    file_id = str(args.get("file_id") or "").strip()
+    if not file_id:
+        return {"error": "file_id requerido"}
+    meta = get_metadata(file_id)
+    if meta is None:
+        return {
+            "error": (
+                f"No se encontró el archivo con id={file_id} (puede haber expirado, "
+                "TTL 1h). Pedile al usuario que vuelva a adjuntarlo."
+            )
+        }
+    page = args.get("page")
+    if page is not None:
+        try:
+            p = int(page)
+        except (TypeError, ValueError):
+            return {"error": f"page inválida: {page}"}
+        if p < 1 or p > meta.pages:
+            return {"error": f"page fuera de rango (1..{meta.pages})"}
+        return {
+            "ok": True,
+            "file_id": meta.file_id,
+            "original_name": meta.original_name,
+            "total_pages": meta.pages,
+            "page": p,
+            "text": meta.pages_text[p - 1],
+        }
+    return {
+        "ok": True,
+        "file_id": meta.file_id,
+        "original_name": meta.original_name,
+        "total_pages": meta.pages,
+        "full_text": meta.full_text,
+    }
+
+
 # ─────────────────────────── registry ───────────────────────────
 
 
-TOOL_EXECUTORS: dict[str, Callable[[dict, AsyncSession], Awaitable[dict]]] = {
+ToolFn = Callable[[dict, AsyncSession, UUID], Awaitable[dict]]
+
+TOOL_EXECUTORS: dict[str, ToolFn] = {
     "list_buses": _exec_list_buses,
     "query_calendar": _exec_query_calendar,
     "query_dashboard": _exec_query_dashboard,
@@ -482,15 +969,34 @@ TOOL_EXECUTORS: dict[str, Callable[[dict, AsyncSession], Awaitable[dict]]] = {
     "change_tarifa": _exec_change_tarifa,
     "delete_expense": _exec_delete_expense,
     "delete_extra_income": _exec_delete_extra_income,
+    # NOTA: generate_document y confirm_data_for_document quedaron deprecados como
+    # tools del LLM (Fase 8.1 — unificación del flujo). El único flujo de generación
+    # ahora es `generate_slide_preview` → preview inline → el usuario descarga PDF/PPTX
+    # desde el menú con un click. La función _exec_generate_document sigue existiendo
+    # porque la usa internamente el endpoint POST /api/slide-previews/{id}/export.
+    "generate_slide_preview": _exec_generate_slide_preview,
+    "generate_business_document": _exec_generate_business_document,
+    "analyze_uploaded_pdf": _exec_analyze_uploaded_pdf,
+    "get_business_profile": _exec_get_business_profile,
 }
 
 
-async def execute_tool(name: str, args: dict[str, Any], db: AsyncSession) -> dict[str, Any]:
-    """Ejecuta una tool por nombre. Si falla, devuelve {'error': str}."""
+async def execute_tool(
+    name: str,
+    args: dict[str, Any],
+    db: AsyncSession,
+    *,
+    user_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Ejecuta una tool por nombre, filtrando por user_id.
+
+    Si `user_id` no se pasa explícitamente, cae al user default (transición).
+    """
     fn = TOOL_EXECUTORS.get(name)
     if fn is None:
         return {"error": f"Tool '{name}' desconocida"}
+    effective_user_id = user_id or DEFAULT_USER_ID
     try:
-        return await fn(args, db)
+        return await fn(args, db, effective_user_id)
     except Exception as exc:  # noqa: BLE001
         return {"error": f"Error ejecutando '{name}': {exc}"}

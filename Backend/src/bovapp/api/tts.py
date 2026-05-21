@@ -1,7 +1,11 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from bovapp.models import User
+from bovapp.services.auth import get_current_user, require_csrf
 from bovapp.services.tts import TtsError, synthesize
 
 router = APIRouter()
@@ -15,8 +19,11 @@ class TtsRequest(BaseModel):
     model: str | None = None
 
 
-@router.post("")
-async def synthesize_endpoint(payload: TtsRequest) -> Response:
+@router.post("", dependencies=[Depends(require_csrf)])
+async def synthesize_endpoint(
+    payload: TtsRequest,
+    _: Annotated[User, Depends(get_current_user)],
+) -> Response:
     """Convierte texto a audio MP3 con ElevenLabs y lo devuelve como audio/mpeg."""
     try:
         audio = await synthesize(
@@ -30,7 +37,6 @@ async def synthesize_endpoint(payload: TtsRequest) -> Response:
         content=audio,
         media_type="audio/mpeg",
         headers={
-            # Cache: el cliente puede cachear este audio brevemente si pide lo mismo
             "Cache-Control": "private, max-age=60",
         },
     )

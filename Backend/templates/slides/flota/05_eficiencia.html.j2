@@ -1,0 +1,158 @@
+{#
+  Slide "Análisis de Eficiencia Operativa" para FLOTA.
+
+  Variables esperadas:
+    titulo       (str)  — Ej: "Análisis de Eficiencia Operativa"
+    subtitulo    (str)  — Ej: "Comparación por Bus y Mes"
+    chart_data   (obj)  — Bar chart simple (Ingresos por día trabajado):
+      { "labels": ["P2R-732", "K1R 417", "G5S 685"],
+        "values": [445.3, 447.7, 483.9],
+        "colors": ["#19376D", "#576CBC", "#A5D7E8"] }
+    buses        (list) — Filas tabla:
+      [
+        { "nombre": "P2R-732", "color_class": "p2r-color",
+          "dias_trabajados": 64, "dias_no_trabajados": 4,
+          "ingresos_totales": 28500, "ingresos_dia": 445.3, "badge": "worst",
+          "tasa_ocupacion": 94.1 },
+        ...
+      ]
+    totales      (obj)  — { "dias_trabajados": 191, "dias_no_trabajados": 13,
+                            "ingresos_totales": 87600, "ingresos_dia": 458.6,
+                            "tasa_ocupacion": 93.6 }
+    insights     (list) — [ {"icon": "trending_up", "text": "..."}, ... ]
+#}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ titulo }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Source Sans Pro', sans-serif; color: #333; background-color: #f5f7fa; }
+        .slide { width: 1280px; min-height: 720px; position: relative; overflow: hidden; background-color: #ffffff; display: flex; flex-direction: column; }
+        .header { background-color: #19376D; padding: 30px 70px; color: white; }
+        .title { font-size: 40px; font-weight: 700; margin-bottom: 10px; }
+        .subtitle { font-size: 20px; font-weight: 400; opacity: 0.9; }
+        .content { flex-grow: 1; padding: 40px 70px; display: flex; flex-direction: column; }
+        .chart-section { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 30px; display: flex; flex-direction: column; }
+        .section-title { font-size: 22px; font-weight: 600; margin-bottom: 20px; color: #19376D; }
+        .chart-container { flex-grow: 1; position: relative; height: 300px; }
+        .table-section { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; flex-direction: column; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background-color: #19376D; color: white; text-align: left; padding: 12px; font-size: 16px; }
+        td { padding: 12px; font-size: 16px; border-bottom: 1px solid #e0e0e0; }
+        tr:last-child td { border-bottom: none; }
+        .highlight { font-weight: 700; color: #19376D; }
+        .bus-label { display: flex; align-items: center; }
+        .bus-color { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+        .p2r-color { background-color: #19376D; }
+        .k1r-color { background-color: #576CBC; }
+        .g5s-color { background-color: #A5D7E8; }
+        .key-insights { display: flex; justify-content: space-between; margin-top: 20px; }
+        .insight-card { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 15px; margin-right: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; align-items: center; }
+        .insight-card:last-child { margin-right: 0; }
+        .insight-icon { font-size: 24px; margin-right: 10px; color: #19376D; }
+        .insight-text { font-size: 16px; font-weight: 600; }
+        .efficiency-badge { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; border-radius: 4px; font-size: 14px; font-weight: 600; margin-left: 8px; }
+        .best { background-color: rgba(46, 125, 50, 0.1); color: #2e7d32; }
+        .worst { background-color: rgba(211, 47, 47, 0.1); color: #d32f2f; }
+    </style>
+</head>
+<body>
+    <div class="slide">
+        <div class="header">
+            <h1 class="title">{{ titulo }}</h1>
+            <p class="subtitle">{{ subtitulo }}</p>
+        </div>
+        <div class="content">
+            <div class="chart-section">
+                <h2 class="section-title">Ingresos por Día Trabajado</h2>
+                <div class="chart-container">
+                    <canvas id="efficiencyChart"></canvas>
+                </div>
+            </div>
+            <div class="table-section">
+                <h2 class="section-title">Tabla Comparativa de Eficiencia</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Bus</th>
+                            <th>Días Trabajados</th>
+                            <th>Días No Trabajados</th>
+                            <th>Ingresos Totales</th>
+                            <th>Ingresos/Día</th>
+                            <th>Tasa Ocupación</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for b in buses %}
+                        <tr>
+                            <td>
+                                <div class="bus-label">
+                                    <div class="bus-color {{ b.color_class }}"></div>
+                                    {{ b.nombre }}
+                                </div>
+                            </td>
+                            <td>{{ b.dias_trabajados }}</td>
+                            <td>{{ b.dias_no_trabajados }}</td>
+                            <td>S/ {{ b.ingresos_totales | money }}</td>
+                            <td class="highlight">S/ {{ b.ingresos_dia }}{% if b.badge %} <span class="efficiency-badge {{ b.badge }}">{{ "Mejor" if b.badge == "best" else "Peor" }}</span>{% endif %}</td>
+                            <td>{{ b.tasa_ocupacion }}%</td>
+                        </tr>
+                        {% endfor %}
+                        <tr>
+                            <td class="highlight">Total</td>
+                            <td class="highlight">{{ totales.dias_trabajados }}</td>
+                            <td class="highlight">{{ totales.dias_no_trabajados }}</td>
+                            <td class="highlight">S/ {{ totales.ingresos_totales | money }}</td>
+                            <td class="highlight">S/ {{ totales.ingresos_dia }}</td>
+                            <td class="highlight">{{ totales.tasa_ocupacion }}%</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="key-insights">
+                    {% for ins in insights %}
+                    <div class="insight-card">
+                        <i class="material-icons insight-icon">{{ ins.icon }}</i>
+                        <div class="insight-text">{{ ins.text }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="../assets/chart.umd.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const chartData = {{ chart_data | tojson }};
+            const ctx = document.getElementById('efficiencyChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: chartData.labels,
+                    datasets: [{
+                        label: 'Ingresos por Día Trabajado',
+                        data: chartData.values,
+                        backgroundColor: chartData.colors,
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: { label: function(context) { return `S/ ${context.raw.toFixed(1)}`; } }
+                        }
+                    },
+                    scales: { y: { beginAtZero: true, ticks: { callback: v => 'S/ ' + v.toFixed(0) } } }
+                }
+            });
+        });
+    </script>
+</body>
+</html>

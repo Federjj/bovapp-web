@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   FileSpreadsheet,
@@ -9,7 +10,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Bus, CalendarDay, CalendarMonth } from "@/lib/types";
-import { formatSoles, monthLabel, padStart } from "@/lib/format";
+import { formatSoles, padStart } from "@/lib/format";
 import TopBar from "@/components/TopBar";
 import { Button, Card, IconButton } from "@/components/ui";
 import DayDetail from "@/components/calendar/DayDetail";
@@ -18,6 +19,10 @@ import { DailyNotesList, MonthNotesPanel } from "@/components/calendar/Notes";
 import TarifaModal from "@/components/calendar/TarifaModal";
 
 const DAY_LABELS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const MONTH_NAMES_ES = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre",
+];
 const TODAY = new Date();
 
 export default function CalendarPage() {
@@ -39,7 +44,7 @@ export default function CalendarPage() {
     enabled: activeBusId !== null,
   });
 
-  const goPrev = () => {
+  const goPrevMonth = () => {
     setSelectedDay(null);
     if (month === 1) {
       setYear((y) => y - 1);
@@ -48,7 +53,7 @@ export default function CalendarPage() {
       setMonth((m) => m - 1);
     }
   };
-  const goNext = () => {
+  const goNextMonth = () => {
     setSelectedDay(null);
     if (month === 12) {
       setYear((y) => y + 1);
@@ -57,20 +62,76 @@ export default function CalendarPage() {
       setMonth((m) => m + 1);
     }
   };
+  const goPrevYear = () => {
+    setSelectedDay(null);
+    setYear((y) => y - 1);
+  };
+  const goNextYear = () => {
+    setSelectedDay(null);
+    setYear((y) => y + 1);
+  };
+  const goToday = () => {
+    setSelectedDay(null);
+    setYear(TODAY.getFullYear());
+    setMonth(TODAY.getMonth() + 1);
+  };
+
+  const isCurrentMonth =
+    year === TODAY.getFullYear() && month === TODAY.getMonth() + 1;
 
   return (
     <>
       <TopBar
-        eyebrow={monthLabel(year, month)}
+        eyebrow="Sección"
         title="Calendario"
         action={
-          <div className="flex items-center gap-2">
-            <IconButton icon={<ChevronLeft size={18} />} onClick={goPrev} ariaLabel="Mes anterior" />
-            <span className="font-bold text-lg min-w-[160px] text-center">
-              {monthLabel(year, month)}
+          <div className="flex items-center gap-1.5">
+            {/* Navegación de AÑO */}
+            <IconButton
+              icon={<ChevronLeft size={18} />}
+              onClick={goPrevYear}
+              ariaLabel="Año anterior"
+            />
+            <span className="font-mono font-bold text-base min-w-[60px] text-center text-ink">
+              {year}
             </span>
-            <IconButton icon={<ChevronRight size={18} />} onClick={goNext} ariaLabel="Mes siguiente" />
+            <IconButton
+              icon={<ChevronRight size={18} />}
+              onClick={goNextYear}
+              ariaLabel="Año siguiente"
+            />
+
+            <div className="w-px h-6 bg-line mx-1.5" />
+
+            {/* Navegación de MES */}
+            <IconButton
+              icon={<ChevronLeft size={18} />}
+              onClick={goPrevMonth}
+              ariaLabel="Mes anterior"
+            />
+            <span className="font-semibold text-sm min-w-[100px] text-center text-fg-1">
+              {MONTH_NAMES_ES[month - 1]}
+            </span>
+            <IconButton
+              icon={<ChevronRight size={18} />}
+              onClick={goNextMonth}
+              ariaLabel="Mes siguiente"
+            />
+
+            {/* Botón Hoy — solo si NO estamos en el mes actual */}
+            {!isCurrentMonth && (
+              <Button
+                variant="secondary"
+                icon={<CalendarDays size={14} />}
+                onClick={goToday}
+                className="!h-9 !px-2.5 !text-xs ml-1"
+              >
+                Hoy
+              </Button>
+            )}
+
             <div className="w-px h-7 bg-line mx-2" />
+
             <Button
               variant="secondary"
               icon={<Receipt size={16} />}
@@ -92,6 +153,21 @@ export default function CalendarPage() {
 
       <div className="flex-1 flex overflow-hidden">
         <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
+          {/* Anchor visual: mes y año GRANDES para ubicarse rápido */}
+          <div className="flex items-baseline gap-3 pb-3 border-b border-line">
+            <h2 className="text-[32px] font-bold text-ink leading-none tracking-tight">
+              {MONTH_NAMES_ES[month - 1]}
+            </h2>
+            <span className="text-[32px] font-mono font-extrabold text-brand leading-none">
+              {year}
+            </span>
+            {isCurrentMonth && (
+              <span className="ml-1 text-[11px] font-bold text-brand uppercase tracking-wider bg-brand-50 px-2 py-0.5 rounded-pill">
+                Hoy
+              </span>
+            )}
+          </div>
+
           <BusTabs
             buses={busesQuery.data ?? []}
             activeBusId={activeBusId}

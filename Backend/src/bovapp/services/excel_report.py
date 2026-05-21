@@ -41,11 +41,22 @@ TEMPLATE_PATH = (
 DATE_ROWS = (3, 5, 7, 9, 11, 13)
 # La fila de contenido siempre es date_row + 1: (4, 6, 8, 10, 12, 14)
 
-# Tabla FACTURAS y tabla INGRESOS EXTRA (ya están en el template)
+# Calendario tipo grilla 6x7 — columnas B..H (cols 2..8).
+# Col B = Lunes (confirmado en el template, row 2 dice "LUNES" en B).
+# Por eso usamos `date.weekday()` (Lunes=0, ..., Domingo=6) para calcular el
+# offset del día 1 del mes en la primera fila.
+CAL_FIRST_COL = 2   # B
+CAL_LAST_COL = 8    # H
+CAL_NCOLS = CAL_LAST_COL - CAL_FIRST_COL + 1  # 7
+
+# Tabla FACTURAS y tabla INGRESOS EXTRA.
+# El template fue expandido manualmente: insertamos 86 filas entre la 28 y la 29
+# originales, así las dos tablas (K-L y N-O, que comparten filas) ahora aguantan
+# hasta 100 entradas. La fórmula de total quedó en L115 / O115 con SUM(L15:L114).
 FACTURAS_START_ROW = 15
-FACTURAS_END_ROW = 28  # K28:L28 es la última fila de datos (R29 es Total)
+FACTURAS_END_ROW = 114  # 100 filas: 15..114 (total en la fila 115)
 EXTRAS_START_ROW = 15
-EXTRAS_END_ROW = 28  # mismas filas que FACTURAS, en cols N-O
+EXTRAS_END_ROW = 114  # mismas filas que FACTURAS, en cols N-O
 
 # Cell de color de referencia para verde (días trabajados) y rojo (no trabajados)
 GREEN_REF_CELL = "N8"
@@ -194,19 +205,27 @@ def _fill_month(
         ws["N7"] = _money(tarifa_principal.valor)
 
     # 4) Para cada celda de fecha en el calendario, identificar el día y pintar
-    #    la celda de CONTENIDO (fila +1) verde/rojo + escribir notas/extras/gastos
-    for date_row in DATE_ROWS:
+    #    la celda de CONTENIDO (fila +1) verde/rojo + escribir notas/extras/gastos.
+    #
+    #    IMPORTANTE: NO leemos `date_cell.value` para saber qué día es. Las celdas
+    #    tienen fórmulas (`=DATE(B1,1,1)` etc.) pero openpyxl solo tiene los valores
+    #    CACHEADOS de la última vez que Excel calculó (típicamente el año con el
+    #    que se guardó el template). Cuando cambiamos B1 a otro año, esos cacheados
+    #    siguen mostrando el año original → para años distintos del cacheado, NINGUNA
+    #    celda matcheaba la condición `v.year == year` y la hoja salía vacía.
+    #
+    #    El template usa una grilla Lunes-Domingo (col B = LUNES). Calculamos el
+    #    día de cada celda directamente con aritmética del calendario, así funciona
+    #    para CUALQUIER año independientemente del valor cacheado.
+    weekday_of_first = date(year, month, 1).weekday()  # 0=Lunes ... 6=Domingo
+    for grid_row_idx, date_row in enumerate(DATE_ROWS):
         content_row = date_row + 1
-        for col in range(2, 9):  # B..H
-            date_cell = ws.cell(row=date_row, column=col)
-            v = date_cell.value
-            # v puede ser datetime o un ArrayFormula (en col B suele ser formula)
-            day_value = None
-            if hasattr(v, "year") and hasattr(v, "month"):
-                if v.year == year and v.month == month:
-                    day_value = v.day
-            if day_value is None:
-                continue  # no es del propio mes
+        for grid_col_idx in range(CAL_NCOLS):  # 0..6 = B..H
+            col = CAL_FIRST_COL + grid_col_idx
+            grid_pos = grid_row_idx * CAL_NCOLS + grid_col_idx  # 0..41
+            day_value = grid_pos - weekday_of_first + 1
+            if day_value < 1 or day_value > last_day:
+                continue  # celda fuera del mes (spillover de mes anterior/siguiente)
 
             fecha = date(year, month, day_value)
             record = records_by_date.get(fecha)
@@ -312,161 +331,97 @@ def _write_to_cell_safe(ws: Worksheet, row: int, col: int, value: str) -> None:
 
 
 # ====================== Patch del ZIP para preservar drawings ======================
+#
+# Problema que resuelve este patcher:
+#   openpyxl preserva las relationships sheet→drawing y el <drawing r:id="..."/>
+#   en cada sheet.xml, PERO al regenerar xl/drawings/drawing*.xml PIERDE los
+#   shapes `<xdr:sp>` con macros asignadas (los botones rojo y verde con
+#   macros [0]!Rojo y [0]!Verde). Solo conserva las imágenes (<xdr:pic>) con
+#   sus macros — por eso el botón refrescar sobrevive pero los rojo/verde no.
+#
+#   Además, openpyxl duplica `xl/media/image1.png` 24 veces (una por drawing
+#   referenciado) — desperdicio de espacio pero no rompe nada.
+#
+# Estrategia:
+#   1. SOBRESCRIBIR los xl/drawings/drawing*.xml + sus rels con los del
+#      template (que sí tienen los shapes rojo/verde con sus macros).
+#   2. Mantener las rels que el template usa para el media (todos apuntan a
+#      xl/media/image1.png).
+#   3. Copiar xl/media/image1.png del template (es la única imagen real).
+#      Dejamos las image2..image24 que generó openpyxl como "huérfanas" —
+#      Excel las ignora si nadie las referencia, no rompen el archivo.
+#   4. Asegurar el [Content_Types].xml tenga overrides para drawings y media.
+#   5. NO modificar sheet.xml ni sheet.xml.rels — openpyxl ya los dejó bien
+#      (la rel al drawing existe y <drawing> está en su lugar).
 
-_RELS_NS = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"'
-_DRAWING_REL_TYPE = (
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
-)
 _DRAWING_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.drawing+xml"
 
 
 def _inject_drawings_from_template(generated_bytes: bytes, template_path: Path) -> bytes:
-    """Toma el .xlsm generado por openpyxl (que pierde los drawings con los botones
-    de macros) y reinyecta los drawings + media + relaciones desde el template original.
-
-    No toca las macros (`vbaProject.bin`) — esas openpyxl ya las preservó con
-    `keep_vba=True`.
+    """Reemplaza los drawings + media del archivo generado por las versiones
+    completas del template (con los shapes de macros Rojo/Verde intactos).
     """
     with zipfile.ZipFile(template_path, "r") as tpl_zip:
         tpl_names = set(tpl_zip.namelist())
-
-        # Mapeo: sheet_index → drawing filename (ej. 1 → 'drawing1.xml')
-        sheet_to_drawing: dict[int, str] = {}
-        for name in tpl_names:
-            m = re.match(r"xl/worksheets/_rels/sheet(\d+)\.xml\.rels$", name)
-            if not m:
-                continue
-            sheet_idx = int(m.group(1))
-            rels_xml = tpl_zip.read(name).decode("utf-8")
-            mm = re.search(
-                r'Type="[^"]*relationships/drawing"\s+Target="\.\./drawings/(drawing\d+\.xml)"',
-                rels_xml,
-            )
-            if mm:
-                sheet_to_drawing[sheet_idx] = mm.group(1)
-
-        # Archivos a copiar tal cual desde el template (lo que openpyxl no genera)
-        files_to_copy = sorted(
+        # Files del template que sobrescriben los del generado:
+        #   - xl/drawings/drawing*.xml          (preservan shapes con macros)
+        #   - xl/drawings/_rels/*.xml.rels       (apuntan a la imagen correcta)
+        #   - xl/media/image*.png                (el ícono del refresh)
+        # Files que solo copiamos si NO existen en el generado:
+        #   - xl/printerSettings/*.bin
+        #   - customXml/*
+        files_to_overwrite = sorted(
             n for n in tpl_names
-            if (
-                n.startswith("xl/drawings/")
-                or n.startswith("xl/media/")
-                or n.startswith("xl/printerSettings/")
-                or n.startswith("customXml/")
-            )
+            if n.startswith("xl/drawings/") or n.startswith("xl/media/")
         )
-        copy_bytes = {n: tpl_zip.read(n) for n in files_to_copy}
-
+        files_to_add_if_missing = sorted(
+            n for n in tpl_names
+            if n.startswith("xl/printerSettings/") or n.startswith("customXml/")
+        )
+        overwrite_bytes = {n: tpl_zip.read(n) for n in files_to_overwrite}
+        add_bytes = {n: tpl_zip.read(n) for n in files_to_add_if_missing}
         original_content_types = tpl_zip.read("[Content_Types].xml").decode("utf-8")
 
-    # Reabrir el archivo generado y crear nuevo zip con los archivos patcheados
     src_buf = io.BytesIO(generated_bytes)
     dest_buf = io.BytesIO()
 
     with zipfile.ZipFile(src_buf, "r") as src_zip:
+        src_names = set(src_zip.namelist())
+
         with zipfile.ZipFile(dest_buf, "w", zipfile.ZIP_DEFLATED) as dest_zip:
-            src_names = set(src_zip.namelist())
-
             for name in src_zip.namelist():
+                # Skip de archivos que vamos a sobrescribir desde el template
+                if name in overwrite_bytes:
+                    continue
+                # Skip de las imágenes huérfanas que openpyxl duplicó (image2..imageN)
+                # — el template solo tiene image1.png, las demás no se referencian.
+                if re.match(r"xl/media/image\d+\.png$", name) and name != "xl/media/image1.png":
+                    continue
+
                 data = src_zip.read(name)
-
-                # Patchear sheet*.xml.rels: agregar rel del drawing
-                m = re.match(r"xl/worksheets/_rels/sheet(\d+)\.xml\.rels$", name)
-                if m:
-                    sheet_idx = int(m.group(1))
-                    drawing_name = sheet_to_drawing.get(sheet_idx)
-                    if drawing_name:
-                        data, drawing_rid = _add_drawing_rel(data, drawing_name)
-                        # también patchear el sheet.xml correspondiente
-                        sheet_name = f"xl/worksheets/sheet{sheet_idx}.xml"
-                        if sheet_name in src_names:
-                            sheet_data = src_zip.read(sheet_name)
-                            sheet_data = _add_drawing_ref(sheet_data, drawing_rid)
-                            dest_zip.writestr(sheet_name, sheet_data)
-
-                # Patchear [Content_Types].xml
                 if name == "[Content_Types].xml":
                     data = _merge_content_types(data, original_content_types)
-
-                # Saltear si ya escribimos el sheet.xml arriba
-                if re.match(r"xl/worksheets/sheet\d+\.xml$", name):
-                    # ya escrito en el bloque de rels (si tenía drawing)
-                    sheet_idx_match = re.match(r"xl/worksheets/sheet(\d+)\.xml$", name)
-                    if sheet_idx_match and int(sheet_idx_match.group(1)) in sheet_to_drawing:
-                        continue
                 dest_zip.writestr(name, data)
 
+            # Escribir las versiones del template (drawings + media)
+            for n, content in overwrite_bytes.items():
+                dest_zip.writestr(n, content)
+
             # Agregar archivos del template que faltan en el generado
-            for n, content in copy_bytes.items():
+            for n, content in add_bytes.items():
                 if n not in src_names:
                     dest_zip.writestr(n, content)
 
     return dest_buf.getvalue()
 
 
-def _add_drawing_rel(rels_xml: bytes, drawing_filename: str) -> bytes:
-    """Inserta una Relationship al drawing dentro de los Relationships existentes."""
-    text = rels_xml.decode("utf-8")
-    # Buscar máximo rId actual y +1
-    existing_ids = [int(x) for x in re.findall(r'Id="rId(\d+)"', text)]
-    next_id = (max(existing_ids) if existing_ids else 0) + 1
-    new_rel = (
-        f'<Relationship Type="{_DRAWING_REL_TYPE}" '
-        f'Target="../drawings/{drawing_filename}" '
-        f'Id="rId{next_id}"/>'
-    )
-    text = text.replace("</Relationships>", new_rel + "</Relationships>")
-    return text.encode("utf-8")
-
-
-def _add_drawing_ref(sheet_xml: bytes, drawing_rid: str) -> bytes:
-    """Inserta <drawing r:id="rIdNN"/> en sheet.xml usando el rId que viene
-    de la rels (que reemplazamos por la del template)."""
-    text = sheet_xml.decode("utf-8")
-    if "<drawing " in text or "<drawing/>" in text:
-        return sheet_xml
-
-    drawing_element = (
-        f'<drawing xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-        f'r:id="{drawing_rid}"/>'
-    )
-
-    # Insertar antes de tableParts si existe, sino antes de </worksheet>
-    if "<tableParts" in text:
-        text = text.replace("<tableParts", drawing_element + "<tableParts", 1)
-    elif "</worksheet>" in text:
-        text = text.replace("</worksheet>", drawing_element + "</worksheet>", 1)
-    else:
-        return sheet_xml
-    return text.encode("utf-8")
-
-
-def _add_drawing_rel(rels_xml: bytes, drawing_filename: str) -> tuple[bytes, str]:
-    """Inserta una Relationship al drawing dentro de los Relationships existentes.
-    Devuelve (nuevo_xml, rId_asignado).
-    """
-    text = rels_xml.decode("utf-8")
-    existing_ids = [int(x) for x in re.findall(r'Id="rId(\d+)"', text)]
-    next_id = (max(existing_ids) if existing_ids else 0) + 1
-    rid = f"rId{next_id}"
-    new_rel = (
-        f'<Relationship Type="{_DRAWING_REL_TYPE}" '
-        f'Target="../drawings/{drawing_filename}" '
-        f'Id="{rid}"/>'
-    )
-    text = text.replace("</Relationships>", new_rel + "</Relationships>")
-    return text.encode("utf-8"), rid
-
-
 def _merge_content_types(generated_ct: bytes, template_ct: str) -> bytes:
-    """Asegura que [Content_Types].xml tenga overrides para todos los archivos
-    que copiamos del template (drawings, printerSettings, customXml).
-    """
+    """Asegura que [Content_Types].xml tenga overrides para drawings, media,
+    printerSettings y customXml que copiamos del template."""
     text = generated_ct.decode("utf-8")
-    # Captura overrides de drawings, printerSettings, customXml, vmlDrawing
     pattern = (
         r'<Override[^>]*PartName="'
-        r'(?:/xl/drawings/|/xl/printerSettings/|/customXml/)'
+        r'(?:/xl/drawings/|/xl/media/|/xl/printerSettings/|/customXml/)'
         r'[^"]+"[^>]*/>'
     )
     needed = re.findall(pattern, template_ct)

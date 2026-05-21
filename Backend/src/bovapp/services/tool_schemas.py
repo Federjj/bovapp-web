@@ -26,9 +26,12 @@ TOOLS: list[dict] = [
         "function": {
             "name": "list_buses",
             "description": (
-                "Lista todos los buses de la flota con su id, alias (forma corta como "
-                "'k1r', 'p2r') y placa completa. Llama a esto al inicio de una "
-                "conversación o cuando el usuario menciona un bus para resolver el id."
+                "Lista todos los buses de la flota con su id (numérico, único, "
+                "ej. 5 o 12 — NO es el count), alias (forma corta como 'k1r', "
+                "'p2r') y placa completa. Llama a esto al inicio de una "
+                "conversación o cuando el usuario menciona un bus para resolver el id. "
+                "OJO: el campo `count` del response es solo cuántos buses tiene; "
+                "el id de cada bus está dentro de cada elemento del array `buses`."
             ),
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
@@ -41,16 +44,31 @@ TOOLS: list[dict] = [
                 "Devuelve el resumen del calendario mensual de un bus específico: "
                 "días trabajados / no trabajados / sin registro, gastos del mes, "
                 "ingresos extra del mes, ganancia bruta/líquida, notas del mes. "
-                "Usa esto cuando el usuario pregunte por un mes específico de un bus."
+                "Usa esto cuando el usuario pregunte por un mes específico de un bus. "
+                "Identificá el bus con `bus_id` (entero REAL del response de list_buses) "
+                "O con `bus_alias` (string como 'k1r' — más seguro si dudas del id)."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "bus_id": {"type": "integer", "description": "ID del bus"},
+                    "bus_id": {
+                        "type": "integer",
+                        "description": (
+                            "ID numérico real del bus tomado del response de list_buses "
+                            "(NO el `count`). Si dudas, usá `bus_alias` en su lugar."
+                        ),
+                    },
+                    "bus_alias": {
+                        "type": "string",
+                        "description": (
+                            "Alias corto del bus tipo 'k1r', 'p2r', 'g5s'. "
+                            "Usalo si no estás 100% seguro del bus_id."
+                        ),
+                    },
                     "year": {"type": "integer", "minimum": 2000, "maximum": 2100},
                     "month": {"type": "integer", "minimum": 1, "maximum": 12},
                 },
-                "required": ["bus_id", "year", "month"],
+                "required": ["year", "month"],
             },
         },
     },
@@ -108,8 +126,8 @@ TOOLS: list[dict] = [
             "description": (
                 "Registra un gasto. Categoría detectada automáticamente o sugerida por "
                 "ti según la descripción ('llantas 400' → categoría=llantas, monto=400). "
-                "bus_id puede ser null si es gasto general del negocio (no atribuible a "
-                "un bus en particular)."
+                "bus_id (o bus_alias) puede omitirse si es gasto general del negocio "
+                "(no atribuible a un bus en particular)."
             ),
             "parameters": {
                 "type": "object",
@@ -118,6 +136,7 @@ TOOLS: list[dict] = [
                         "type": ["integer", "null"],
                         "description": "null si es gasto general",
                     },
+                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id."},
                     "fecha": {"type": "string", "format": "date"},
                     "descripcion": {"type": "string"},
                     "monto": {"type": "number", "exclusiveMinimum": 0},
@@ -134,17 +153,19 @@ TOOLS: list[dict] = [
             "description": (
                 "Registra un ingreso extra de un bus (NO la tarifa regular del día). "
                 "Ej: 'ruta extra a Zona Norte S/ 90' o cualquier ingreso adicional. Bus es "
-                "obligatorio: si el usuario no lo dice, preguntale antes de llamar."
+                "obligatorio: si el usuario no lo dice, preguntale antes de llamar. "
+                "Identificá el bus con `bus_id` (entero real) o `bus_alias` (string)."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "bus_id": {"type": "integer"},
+                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id."},
                     "fecha": {"type": "string", "format": "date"},
                     "descripcion": {"type": "string"},
                     "monto": {"type": "number", "exclusiveMinimum": 0},
                 },
-                "required": ["bus_id", "fecha", "descripcion", "monto"],
+                "required": ["fecha", "descripcion", "monto"],
             },
         },
     },
@@ -154,16 +175,18 @@ TOOLS: list[dict] = [
             "name": "mark_day",
             "description": (
                 "Marca un día como trabajado o no trabajado para un bus. Si el día ya "
-                "tiene registro, lo actualiza. Si no, lo crea con la tarifa vigente."
+                "tiene registro, lo actualiza. Si no, lo crea con la tarifa vigente. "
+                "Identificá el bus con `bus_id` (entero real) o `bus_alias` (string)."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "bus_id": {"type": "integer"},
+                    "bus_alias": {"type": "string"},
                     "fecha": {"type": "string", "format": "date"},
                     "trabajado": {"type": "boolean"},
                 },
-                "required": ["bus_id", "fecha", "trabajado"],
+                "required": ["fecha", "trabajado"],
             },
         },
     },
@@ -174,16 +197,18 @@ TOOLS: list[dict] = [
             "description": (
                 "Agrega o reemplaza la nota libre de un día específico del bus "
                 "(ej: 'día libre del operador', 'falla mecánica'). Requiere que el día "
-                "ya tenga registro (mark_day primero si no existe)."
+                "ya tenga registro (mark_day primero si no existe). "
+                "Identificá el bus con `bus_id` o `bus_alias`."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "bus_id": {"type": "integer"},
+                    "bus_alias": {"type": "string"},
                     "fecha": {"type": "string", "format": "date"},
                     "notas": {"type": ["string", "null"], "description": "null para borrar"},
                 },
-                "required": ["bus_id", "fecha", "notas"],
+                "required": ["fecha", "notas"],
             },
         },
     },
@@ -193,17 +218,19 @@ TOOLS: list[dict] = [
             "name": "set_month_note",
             "description": (
                 "Setea la nota general del mes para un bus (texto libre que aparece en "
-                "el panel Notas del Mes y al final del informe Excel)."
+                "el panel Notas del Mes y al final del informe Excel). "
+                "Identificá el bus con `bus_id` o `bus_alias`."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "bus_id": {"type": "integer"},
+                    "bus_alias": {"type": "string"},
                     "year": {"type": "integer", "minimum": 2000, "maximum": 2100},
                     "month": {"type": "integer", "minimum": 1, "maximum": 12},
                     "contenido": {"type": "string"},
                 },
-                "required": ["bus_id", "year", "month", "contenido"],
+                "required": ["year", "month", "contenido"],
             },
         },
     },
@@ -217,12 +244,14 @@ TOOLS: list[dict] = [
                 "- 'solo hoy': desde=hoy, hasta=hoy\n"
                 "- 'este mes': desde=primer día, hasta=último día del mes\n"
                 "- 'desde hoy indefinido': desde=hoy, hasta=null\n"
-                "Reasigna automáticamente la tarifa de los días ya marcados en el rango."
+                "Reasigna automáticamente la tarifa de los días ya marcados en el rango. "
+                "Identificá el bus con `bus_id` o `bus_alias`."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "bus_id": {"type": "integer"},
+                    "bus_alias": {"type": "string"},
                     "fecha_inicio": {"type": "string", "format": "date"},
                     "fecha_fin": {
                         "type": ["string", "null"],
@@ -231,7 +260,7 @@ TOOLS: list[dict] = [
                     },
                     "nuevo_valor": {"type": "number", "exclusiveMinimum": 0},
                 },
-                "required": ["bus_id", "fecha_inicio", "fecha_fin", "nuevo_valor"],
+                "required": ["fecha_inicio", "fecha_fin", "nuevo_valor"],
             },
         },
     },
@@ -261,6 +290,187 @@ TOOLS: list[dict] = [
                 "type": "object",
                 "properties": {"extra_income_id": {"type": "integer"}},
                 "required": ["extra_income_id"],
+            },
+        },
+    },
+    # ─────────── Generación de documentos de negocio (DOCX + PDF) ───────────
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_business_document",
+            "description": (
+                "Genera un DOCUMENTO DE NEGOCIO (contrato, cotización, carta, "
+                "aviso, recibo, acuerdo, etc.) en formato DOCX editable y/o PDF. "
+                "Usá esta tool — NO `generate_slide_preview` — cuando el usuario "
+                "pida cualquier documento de TEXTO formal (no presentación con "
+                "gráficos). "
+                "Vos escribís TODO el contenido del documento en Markdown "
+                "estructurado, con `# Título`, `## Sección`, `**negrita**`, "
+                "listas, tablas, párrafos. El backend lo convierte a DOCX + PDF "
+                "y aplica la hoja membretada del usuario si la tiene cargada. "
+                "REGLAS: "
+                "1) Antes de llamar esta tool, llamá `get_business_profile` para "
+                "tener los datos del usuario. "
+                "2) Si falta un dato crítico (RUC, razón social, representante), "
+                "escribilo en el contenido como `[FALTANTE: nombre del dato]` — "
+                "NO inventes valores. "
+                "3) Si el user te pasó un PDF de referencia, usalo solo como "
+                "INSPIRACIÓN/MODELO, pero ADAPTALO a la legislación peruana y a "
+                "los datos del user. NO copies literal del PDF si está en otro "
+                "idioma o jurisdicción. "
+                "4) El frontend muestra automáticamente las tarjetas de descarga; "
+                "tu respuesta de texto solo necesita decir algo como 'Listo, te "
+                "lo dejé abajo'."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "content_markdown": {
+                        "type": "string",
+                        "description": (
+                            "Contenido COMPLETO del documento en Markdown. Incluí "
+                            "encabezados (# h1, ## h2, ### h3), párrafos, listas, "
+                            "tablas si aplican. NO incluyas el membretado del user "
+                            "(razón social, RUC, dirección, logo) — eso se agrega "
+                            "automáticamente desde su BusinessProfile."
+                        ),
+                    },
+                    "base_name": {
+                        "type": "string",
+                        "description": (
+                            "Nombre base del archivo descargado, sin extensión. "
+                            "Ej: 'contrato_arrendamiento_k1r_2026', 'cotizacion_servicios_juan'."
+                        ),
+                    },
+                    "doc_type": {
+                        "type": "string",
+                        "description": (
+                            "Tipo del documento (solo para metadata, no afecta "
+                            "el render). Ej: 'contrato', 'cotización', 'carta'."
+                        ),
+                    },
+                    "formats": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["docx", "pdf"]},
+                        "description": (
+                            "Qué formatos generar. Por default ['docx', 'pdf']. "
+                            "Si el user pidió solo uno, pasale solo ese."
+                        ),
+                    },
+                },
+                "required": ["content_markdown", "base_name"],
+            },
+        },
+    },
+    # ─────────── Generación de reportes (preview inline → descarga) ───────────
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_slide_preview",
+            "description": (
+                "Genera un PREVIEW INLINE de la presentación/reporte. El frontend "
+                "muestra automáticamente un carrusel con los slides renderizados y "
+                "botones para descargar como PDF o PPTX editable. "
+                "ES EL ÚNICO FLUJO PARA GENERAR DOCUMENTOS — no existe otra tool. "
+                "El preview ES la confirmación visual: el usuario ve los slides y "
+                "decide en la UI si descarga o pide cambios. "
+                "NO pidas confirmación textual antes de llamarla, NO preguntes "
+                "'¿te parece bien?' — generala directo apenas tengas los datos. "
+                "Cada slide se especifica con `template` (id del manifest, ej. "
+                "'flota/01_portada') y `data` con las variables del template."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "base_name": {
+                        "type": "string",
+                        "description": (
+                            "Nombre base sugerido para el archivo si el usuario "
+                            "lo descarga (sin extensión). Ej: 'reporte_k1r_mayo_2026'."
+                        ),
+                    },
+                    "slides": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 30,
+                        "description": "Lista de slides a renderizar, en orden.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "template": {
+                                    "type": "string",
+                                    "description": (
+                                        "ID del template del manifest, ej. "
+                                        "'flota/01_portada', 'por_bus/03_analisis_mensual'."
+                                    ),
+                                },
+                                "data": {
+                                    "type": "object",
+                                    "description": (
+                                        "Variables que el template espera. Ver "
+                                        "el shape exacto en el manifest. Montos "
+                                        "como NÚMEROS crudos (no strings con coma)."
+                                    ),
+                                },
+                            },
+                            "required": ["template", "data"],
+                        },
+                    },
+                },
+                "required": ["slides"],
+            },
+        },
+    },
+    # ─────────── Datos del usuario / empresa ───────────
+    {
+        "type": "function",
+        "function": {
+            "name": "get_business_profile",
+            "description": (
+                "Devuelve los datos del NEGOCIO del usuario (razón social, RUC, "
+                "dirección con ciudad+provincia, teléfono, email, representante "
+                "legal con todos sus nombres y apellidos por separado + DNI + cargo, "
+                "cuenta bancaria y CCI, régimen tributario, giro del negocio, y si "
+                "tiene logo / hoja membretada disponibles). "
+                "USALA OBLIGATORIAMENTE antes de generar contratos, facturas, "
+                "cotizaciones o cualquier documento que necesite datos del usuario. "
+                "Si un campo es null significa que el usuario no lo cargó todavía — "
+                "en ese caso PEDILE que lo complete (o aclará en el contrato que ese "
+                "dato falta) en vez de inventar."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_uploaded_pdf",
+            "description": (
+                "Lee el texto extraído de un PDF que el usuario adjuntó al chat. "
+                "El `file_id` viene en el contexto de la INSTRUCCIÓN cuando el usuario "
+                "sube un archivo (ej: '[adjunto_pdf:abc123...]'). Usá esta tool para "
+                "flujo B del spec: 'quiero un contrato igual pero con mis datos'. "
+                "Devuelve el texto completo del PDF (o de una página específica) más "
+                "metadata (número de páginas, nombre original)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_id": {
+                        "type": "string",
+                        "description": (
+                            "ID del archivo subido (32 chars hex). Viene en la instrucción."
+                        ),
+                    },
+                    "page": {
+                        "type": ["integer", "null"],
+                        "description": (
+                            "Opcional. Si lo pasás (1-indexed), devuelve SOLO esa página. "
+                            "Si es null o no lo pasás, devuelve todas las páginas."
+                        ),
+                    },
+                },
+                "required": ["file_id"],
             },
         },
     },

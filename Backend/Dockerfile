@@ -11,6 +11,17 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
+    # Playwright dependencies for headless Chromium (renderer PDF/PPTX)
+    libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+    libdbus-1-3 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+    libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 \
+    fonts-liberation fonts-noto-color-emoji \
+    # LibreOffice headless para conversión PDF→PPTX (modo editable)
+    libreoffice-impress libreoffice-core \
+    # Java runtime: algunos filtros de LibreOffice lo requieren (charts, fórmulas embebidas).
+    # Sin Java tira warning "failed to launch javaldx" pero el filter explícito pptx:Impress
+    # MS PowerPoint 2007 XML funciona igual. Por estabilidad lo incluimos.
+    default-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /usr/local/bin/
@@ -18,6 +29,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /usr/local/bin/
 COPY pyproject.toml ./
 COPY src ./src
 RUN uv pip install --system -e .
+# Install Playwright Chromium binary (~150MB) into the image
+RUN playwright install chromium
 
 COPY . .
 

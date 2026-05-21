@@ -1,6 +1,8 @@
 from typing import TYPE_CHECKING
+from uuid import UUID
 
-from sqlalchemy import String
+from sqlalchemy import ForeignKey, String
+from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from bovapp.models.base import Base, TimestampMixin
@@ -15,6 +17,12 @@ class Bus(Base, TimestampMixin):
     __tablename__ = "buses"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
     placa: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     alias: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     modelo: Mapped[str | None] = mapped_column(String(100))

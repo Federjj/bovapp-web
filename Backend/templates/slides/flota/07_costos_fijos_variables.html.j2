@@ -1,0 +1,157 @@
+{#
+  Slide "Análisis de Costos Fijos vs Variables" para FLOTA.
+
+  Variables esperadas:
+    titulo       (str)  — Ej: "Análisis de Costos Fijos vs Variables"
+    subtitulo    (str)  — Ej: "Comparación por Bus y Estructura de Costos"
+    chart_data   (obj)  — Bar chart STACKED de costos:
+      { "labels": ["P2R-732", "K1R 417", "G5S 685"],
+        "datasets": [
+          {"label": "Costos Fijos",     "data": [4600, 5400, 4500],  "color": "#19376D"},
+          {"label": "Costos Variables", "data": [9900, 7700, 8900], "color": "#A5D7E8"}
+        ]
+      }
+    buses        (list) — Filas tabla:
+      [
+        { "nombre": "P2R-732", "color_class": "p2r-color",
+          "costos_fijos": 4600, "costos_variables": 9900, "total": 14500,
+          "pct_fijos": 32, "pct_variables": 68,
+          "badge_fijos": "fixed", "badge_fijos_text": "Menor",
+          "badge_variables": "variable", "badge_variables_text": "Mayor" },
+        ...
+      ]
+      `badge_fijos` y `badge_variables` pueden ser "fixed"/"variable" (clase CSS) o None.
+    totales      (obj)  — { "costos_fijos": 14500, "costos_variables": 26500,
+                            "total": 41000, "pct_fijos": 35, "pct_variables": 65 }
+    insights     (list) — [ {"icon": "account_balance", "text": "..."}, ... ]
+#}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ titulo }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Source Sans Pro', sans-serif; color: #333; background-color: #f5f7fa; }
+        .slide { width: 1280px; min-height: 720px; position: relative; overflow: hidden; background-color: #ffffff; display: flex; flex-direction: column; }
+        .header { background-color: #19376D; padding: 30px 70px; color: white; }
+        .title { font-size: 40px; font-weight: 700; margin-bottom: 10px; }
+        .subtitle { font-size: 20px; font-weight: 400; opacity: 0.9; }
+        .content { flex-grow: 1; padding: 40px 70px; display: flex; flex-direction: column; }
+        .chart-section { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 30px; display: flex; flex-direction: column; }
+        .section-title { font-size: 22px; font-weight: 600; margin-bottom: 20px; color: #19376D; }
+        .chart-container { flex-grow: 1; position: relative; height: 300px; }
+        .table-section { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; flex-direction: column; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background-color: #19376D; color: white; text-align: left; padding: 12px; font-size: 16px; }
+        td { padding: 12px; font-size: 16px; border-bottom: 1px solid #e0e0e0; }
+        tr:last-child td { border-bottom: none; }
+        .highlight { font-weight: 700; color: #19376D; }
+        .bus-label { display: flex; align-items: center; }
+        .bus-color { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+        .p2r-color { background-color: #19376D; }
+        .k1r-color { background-color: #576CBC; }
+        .g5s-color { background-color: #A5D7E8; }
+        .key-insights { display: flex; justify-content: space-between; margin-top: 20px; }
+        .insight-card { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 15px; margin-right: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; align-items: center; }
+        .insight-card:last-child { margin-right: 0; }
+        .insight-icon { font-size: 24px; margin-right: 10px; color: #19376D; }
+        .insight-text { font-size: 16px; font-weight: 600; }
+        .cost-badge { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; border-radius: 4px; font-size: 14px; font-weight: 600; margin-left: 8px; }
+        .fixed { background-color: rgba(25, 55, 109, 0.1); color: #19376D; }
+        .variable { background-color: rgba(165, 215, 232, 0.3); color: #5C8FBF; }
+    </style>
+</head>
+<body>
+    <div class="slide">
+        <div class="header">
+            <h1 class="title">{{ titulo }}</h1>
+            <p class="subtitle">{{ subtitulo }}</p>
+        </div>
+        <div class="content">
+            <div class="chart-section">
+                <h2 class="section-title">Composición de Costos por Bus</h2>
+                <div class="chart-container">
+                    <canvas id="costChart"></canvas>
+                </div>
+            </div>
+            <div class="table-section">
+                <h2 class="section-title">Tabla Comparativa de Estructura de Costos</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Bus</th>
+                            <th>Costos Fijos</th>
+                            <th>Costos Variables</th>
+                            <th>Total</th>
+                            <th>% Fijos</th>
+                            <th>% Variables</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for b in buses %}
+                        <tr>
+                            <td>
+                                <div class="bus-label">
+                                    <div class="bus-color {{ b.color_class }}"></div>
+                                    {{ b.nombre }}
+                                </div>
+                            </td>
+                            <td>S/ {{ b.costos_fijos | money }}</td>
+                            <td>S/ {{ b.costos_variables | money }}</td>
+                            <td class="highlight">S/ {{ b.total | money }}</td>
+                            <td>{{ b.pct_fijos }}%{% if b.badge_fijos %} <span class="cost-badge {{ b.badge_fijos }}">{{ b.badge_fijos_text }}</span>{% endif %}</td>
+                            <td>{{ b.pct_variables }}%{% if b.badge_variables %} <span class="cost-badge {{ b.badge_variables }}">{{ b.badge_variables_text }}</span>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                        <tr>
+                            <td class="highlight">Total</td>
+                            <td class="highlight">S/ {{ totales.costos_fijos | money }}</td>
+                            <td class="highlight">S/ {{ totales.costos_variables | money }}</td>
+                            <td class="highlight">S/ {{ totales.total | money }}</td>
+                            <td class="highlight">{{ totales.pct_fijos }}%</td>
+                            <td class="highlight">{{ totales.pct_variables }}%</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="key-insights">
+                    {% for ins in insights %}
+                    <div class="insight-card">
+                        <i class="material-icons insight-icon">{{ ins.icon }}</i>
+                        <div class="insight-text">{{ ins.text }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="../assets/chart.umd.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const chartData = {{ chart_data | tojson }};
+            const ctx = document.getElementById('costChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: chartData.labels,
+                    datasets: chartData.datasets.map(d => ({
+                        label: d.label, data: d.data, backgroundColor: d.color, borderWidth: 0
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { font: { size: 14 } } },
+                        tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: S/ ${ctx.raw.toLocaleString()}` } }
+                    },
+                    scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { callback: v => 'S/ ' + v.toLocaleString() } } }
+                }
+            });
+        });
+    </script>
+</body>
+</html>

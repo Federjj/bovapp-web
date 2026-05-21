@@ -2,11 +2,18 @@
  * Hook que maneja la conexión WebSocket con `/api/chat/ws`, el estado de los
  * mensajes de un chat y la reconexión automática.
  *
+ * El WebSocket envía dos tipos de frames:
+ * - **Texto (JSON):** mensajes del protocolo (ack, assistant_ack, tool_call,
+ *   assistant_message, error).
+ * - **Binario (Blob):** audio MP3 del TTS de Sia, inmediatamente después de
+ *   cada assistant_message. Se expone como `pendingAudio`.
+ *
  * Diseñado para una sola conversación a la vez. Cuando cambiás `conversationId`,
  * volvés a llamar `loadHistory(id)` desde el caller (que usa TanStack Query para
  * cachear).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { triggerUnauthorized } from "./authState";
 import type { ChatMessage, ServerWsMessage, ToolCallSummary } from "./types";
 
 const WS_URL = () => {
@@ -30,9 +37,23 @@ export interface UseChatReturn {
   isAwaitingResponse: boolean;
   /** Error del último turno (limpiable). */
   lastError: string | null;
-  sendMessage: (content: string) => void;
+  /** Audio MP3 recibido del TTS vía WS binario. Se limpia automáticamente al recibir el siguiente. */
+  pendingAudio: Blob | null;
+  sendMessage: (
+    content: string,
+    attachments?: ChatAttachment[],
+    options?: { ttsEnabled?: boolean },
+  ) => void;
   setConversation: (id: number | null, messages?: ChatMessage[]) => void;
   clearError: () => void;
+}
+
+/** Adjunto que el usuario manda con un mensaje (PDF por ahora). */
+export interface ChatAttachment {
+  file_id: string;
+  kind?: "pdf";
+  /** Solo UI: nombre original para mostrar en el bubble del usuario. No se manda al server. */
+  display_name?: string;
 }
 
 export function useChat(): UseChatReturn {
@@ -43,6 +64,7 @@ export function useChat(): UseChatReturn {
   const [pendingToolCalls, setPendingToolCalls] = useState<ToolCallSummary[]>([]);
   const [isAwaitingResponse, setIsAwaiting] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [pendingAudio, setPendingAudio] = useState<Blob | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -69,27 +91,33 @@ export function useChat(): UseChatReturn {
         break;
       }
       case "assistant_message": {
-        // Insertar mensaje del assistant en la lista y limpiar pending state
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: msg.message_id,
-            conversation_id: conversationIdRef.current ?? 0,
-            role: "assistant",
-            content: msg.content,
-            tool_calls: pendingToolCallsRef.current.length
-              ? pendingToolCallsRef.current
-              : null,
-            tool_call_id: null,
-            name: null,
-            model: null,
-            tokens_prompt: null,
-            tokens_completion: null,
-            created_at: new Date().toISOString(),
-          },
-        ]);
+        // Insertar mensaje del assistant en la lista y limpiar pending state.
+        // CRÍTICO: usamos un functional update de `pendingToolCalls` para leer
+        // el state actual (no la ref, que puede estar stale si llegaron muchos
+        // frames `tool_call` muy rápido y React no rerenderó entre cada uno).
+        // El último frame `generate_slide_preview` era el que se perdía con la
+        // ref desactualizada → la SlidePreviewCard no aparecía hasta recargar.
+        setPendingToolCalls((current) => {
+          const snapshot = current;
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: msg.message_id,
+              conversation_id: conversationIdRef.current ?? 0,
+              role: "assistant",
+              content: msg.content,
+              tool_calls: snapshot.length ? snapshot : null,
+              tool_call_id: null,
+              name: null,
+              model: null,
+              tokens_prompt: null,
+              tokens_completion: null,
+              created_at: new Date().toISOString(),
+            },
+          ]);
+          return [];
+        });
         setPendingAck(null);
-        setPendingToolCalls([]);
         setIsAwaiting(false);
         break;
       }
@@ -102,11 +130,6 @@ export function useChat(): UseChatReturn {
     }
   }, []);
 
-  // Necesito una ref de pendingToolCalls para usar dentro de handleServerMessage
-  // sin cerrar sobre el state viejo
-  const pendingToolCallsRef = useRef<ToolCallSummary[]>([]);
-  pendingToolCallsRef.current = pendingToolCalls;
-
   const connect = useCallback(() => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) return;
     setStatus("connecting");
@@ -117,6 +140,12 @@ export function useChat(): UseChatReturn {
       setStatus("connected");
     };
     ws.onmessage = (event) => {
+      // Los frames binarios (Blob) son audio TTS
+      if (event.data instanceof Blob) {
+        setPendingAudio(event.data);
+        return;
+      }
+      // Los frames de texto son JSON del protocolo
       try {
         const data = JSON.parse(event.data) as ServerWsMessage;
         handleServerMessage(data);
@@ -127,10 +156,17 @@ export function useChat(): UseChatReturn {
     ws.onerror = () => {
       setStatus("error");
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       setStatus("disconnected");
       wsRef.current = null;
-      // Reconectar
+      // 1008 (Policy Violation) = backend rechazó por falta de auth. NO reconectar
+      // en loop — disparar el flow de unauthorized para que el AuthProvider
+      // limpie la sesión local y ProtectedRoute redirija a /login.
+      if (event.code === 1008) {
+        triggerUnauthorized();
+        return;
+      }
+      // Reconectar para todo lo demás (cierre normal, problema de red, etc.)
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = window.setTimeout(() => {
         connect();
@@ -152,7 +188,11 @@ export function useChat(): UseChatReturn {
   }, [connect]);
 
   const sendMessage = useCallback(
-    (content: string) => {
+    (
+      content: string,
+      attachments?: ChatAttachment[],
+      options?: { ttsEnabled?: boolean },
+    ) => {
       const trimmed = content.trim();
       if (!trimmed) return;
       const ws = wsRef.current;
@@ -161,13 +201,21 @@ export function useChat(): UseChatReturn {
         return;
       }
 
-      // Agregar mensaje del usuario optimísticamente
+      // Agregar mensaje del usuario optimísticamente.
+      // Si hay adjuntos, los guardamos en el campo `tool_calls` con un marker
+      // especial. No es lo más limpio pero evita agregar otra columna al modelo
+      // y solo se usa para UI local (no se persiste así en BD).
+      const optimisticAttachments = (attachments ?? []).map((a) => ({
+        name: "__attachment__",
+        args: { file_id: a.file_id, kind: a.kind ?? "pdf", display_name: a.display_name },
+        result: {},
+      }));
       const optimisticUserMsg: ChatMessage = {
-        id: -Date.now(), // id temporal negativo para no chocar con reales
+        id: -Date.now(),
         conversation_id: conversationIdRef.current ?? 0,
         role: "user",
         content: trimmed,
-        tool_calls: null,
+        tool_calls: optimisticAttachments.length > 0 ? optimisticAttachments : null,
         tool_call_id: null,
         name: null,
         model: null,
@@ -181,13 +229,23 @@ export function useChat(): UseChatReturn {
       setIsAwaiting(true);
       setLastError(null);
 
-      ws.send(
-        JSON.stringify({
-          type: "user_message",
-          conversation_id: conversationIdRef.current,
-          content: trimmed,
-        })
-      );
+      const payload: Record<string, unknown> = {
+        type: "user_message",
+        conversation_id: conversationIdRef.current,
+        content: trimmed,
+      };
+      if (attachments && attachments.length > 0) {
+        payload.attachments = attachments.map((a) => ({
+          file_id: a.file_id,
+          kind: a.kind ?? "pdf",
+        }));
+      }
+      // Solo pedimos TTS si el usuario tiene la voz activada — así el backend
+      // no quema créditos de ElevenLabs sintetizando audio que nadie va a oír.
+      if (options?.ttsEnabled) {
+        payload.tts_enabled = true;
+      }
+      ws.send(JSON.stringify(payload));
     },
     []
   );
@@ -200,6 +258,7 @@ export function useChat(): UseChatReturn {
       setPendingToolCalls([]);
       setIsAwaiting(false);
       setLastError(null);
+      setPendingAudio(null);
     },
     []
   );
@@ -214,6 +273,7 @@ export function useChat(): UseChatReturn {
     pendingToolCalls,
     isAwaitingResponse,
     lastError,
+    pendingAudio,
     sendMessage,
     setConversation,
     clearError,

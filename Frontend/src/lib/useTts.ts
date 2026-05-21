@@ -1,15 +1,23 @@
 /**
  * Hook para reproducir audio TTS de Sia.
  *
- * - Mantiene un solo audio reproduciendo a la vez (cancela el anterior si llega uno nuevo).
- * - Respeta el flag `muted` (no hace fetch si está muteado, ahorra créditos).
- * - Maneja errores silenciosamente (la app sigue funcionando aunque falle TTS).
+ * Soporta dos modos:
+ * 1. **WebSocket (`speakBlob`):** recibe un Blob de audio MP3 directamente desde
+ *    el frame binario del WS (modo principal).
+ * 2. ~~**REST (`speak`):**~~ obsoleto — se mantiene por compatibilidad pero ya
+ *    no se usa. El audio viaja por el WebSocket del chat.
+ *
+ * - Mantiene un solo audio reproduciendo a la vez (cancela el anterior).
+ * - Respeta el flag `muted` (no reproduce si está muteado).
+ * - Maneja errores silenciosamente.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface UseTtsReturn {
-  /** Hablá el texto. Si muted, no hace nada. */
+  /** (Obsoleto) Hablá texto vía REST. Preferí `speakBlob`. */
   speak: (text: string) => Promise<void>;
+  /** Reproducí un Blob MP3 recibido desde el WebSocket. */
+  speakBlob: (blob: Blob) => void;
   /** Cortá lo que se esté reproduciendo. */
   stop: () => void;
   /** True mientras hay audio reproduciéndose o cargando. */
@@ -25,7 +33,7 @@ export function useTts(muted: boolean): UseTtsReturn {
   // Audio actual + URL del blob actual (para revocar al cambiar)
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const currentUrlRef = useRef<string | null>(null);
-  // Token para descartar respuestas obsoletas si llega uno nuevo
+  // Token para descartar audios obsoletos
   const requestIdRef = useRef(0);
 
   const cleanup = useCallback(() => {
@@ -41,7 +49,7 @@ export function useTts(muted: boolean): UseTtsReturn {
   }, []);
 
   const stop = useCallback(() => {
-    requestIdRef.current += 1; // invalida cualquier fetch en curso
+    requestIdRef.current += 1; // invalida cualquier audio en curso
     cleanup();
     setIsPlaying(false);
   }, [cleanup]);
@@ -54,34 +62,18 @@ export function useTts(muted: boolean): UseTtsReturn {
   // Cleanup al desmontar
   useEffect(() => () => cleanup(), [cleanup]);
 
-  const speak = useCallback(
-    async (text: string) => {
+  /** Reproducir un Blob MP3 (recibido desde el WS binario). */
+  const speakBlob = useCallback(
+    (blob: Blob) => {
       if (muted) return;
-      const trimmed = text.trim();
-      if (!trimmed) return;
+      if (!blob || blob.size === 0) return;
 
-      // Cancelar audio previo y reservar un id para este request
       stop();
       const myId = ++requestIdRef.current;
       setIsPlaying(true);
       setLastError(null);
 
       try {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: trimmed }),
-        });
-        if (!res.ok) {
-          const detail = await res.text().catch(() => res.statusText);
-          throw new Error(`TTS ${res.status}: ${detail.slice(0, 200)}`);
-        }
-        // Si llegó uno más nuevo mientras esperábamos, descartar
-        if (myId !== requestIdRef.current) return;
-
-        const blob = await res.blob();
-        if (myId !== requestIdRef.current) return;
-
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         currentAudioRef.current = audio;
@@ -101,7 +93,13 @@ export function useTts(muted: boolean): UseTtsReturn {
           }
         };
 
-        await audio.play();
+        audio.play().catch((e) => {
+          if (myId === requestIdRef.current) {
+            setLastError(`Error al reproducir: ${e.message}`);
+            setIsPlaying(false);
+            cleanup();
+          }
+        });
       } catch (e) {
         if (myId !== requestIdRef.current) return;
         setLastError(e instanceof Error ? e.message : "Error TTS");
@@ -112,5 +110,53 @@ export function useTts(muted: boolean): UseTtsReturn {
     [muted, stop, cleanup]
   );
 
-  return { speak, stop, isPlaying, lastError };
+  /** (Obsoleto) Hablar texto vía REST — mantenido por compatibilidad. */
+  const speak = useCallback(
+    async (text: string) => {
+      if (muted) return;
+      const trimmed = text.trim();
+      if (!trimmed) return;
+
+      stop();
+      const myId = ++requestIdRef.current;
+      setIsPlaying(true);
+      setLastError(null);
+
+      try {
+        // Importamos acá para evitar dependency cycle (authState es importado por api.ts)
+        const { getCsrfToken, triggerUnauthorized } = await import("./authState");
+        const csrf = getCsrfToken();
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+          },
+          body: JSON.stringify({ text: trimmed }),
+        });
+        if (res.status === 401) {
+          triggerUnauthorized();
+          throw new Error("Sin sesión");
+        }
+        if (!res.ok) {
+          const detail = await res.text().catch(() => res.statusText);
+          throw new Error(`TTS ${res.status}: ${detail.slice(0, 200)}`);
+        }
+        if (myId !== requestIdRef.current) return;
+
+        const blob = await res.blob();
+        if (myId !== requestIdRef.current) return;
+        speakBlob(blob);
+      } catch (e) {
+        if (myId !== requestIdRef.current) return;
+        setLastError(e instanceof Error ? e.message : "Error TTS");
+        setIsPlaying(false);
+        cleanup();
+      }
+    },
+    [muted, stop, cleanup, speakBlob]
+  );
+
+  return { speak, speakBlob, stop, isPlaying, lastError };
 }

@@ -1,12 +1,15 @@
 import io
 import zipfile
 from datetime import date
+from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import get_db
+from bovapp.models import Bus, User
+from bovapp.services.auth import get_current_user
 from bovapp.services.excel_report import generate_year_report
 
 router = APIRouter()
@@ -32,13 +35,22 @@ def _disposition(filename: str) -> str:
     return f"attachment; filename=\"{filename}\"; filename*=UTF-8''{encoded}"
 
 
+async def _ensure_user_owns(db: AsyncSession, user_id, bus_id: int) -> None:
+    """Levanta 404 si el bus no pertenece al user. Usado antes de generar reportes."""
+    bus = await db.get(Bus, bus_id)
+    if bus is None or bus.user_id != user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Bus {bus_id} no encontrado")
+
+
 @router.get("/download")
 async def download_yearly_report(
+    current_user: Annotated[User, Depends(get_current_user)],
     bus_id: int = Query(..., gt=0),
     year: int = Query(default_factory=lambda: date.today().year, ge=2000, le=2100),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """Genera y devuelve el informe anual en .xlsm para un bus específico."""
+    await _ensure_user_owns(db, current_user.id, bus_id)
     try:
         content, filename = await generate_year_report(db, bus_id, year)
     except ValueError as exc:
@@ -53,12 +65,16 @@ async def download_yearly_report(
 
 @router.get("/download-zip")
 async def download_yearly_zip(
+    current_user: Annotated[User, Depends(get_current_user)],
     bus_ids: str = Query(..., description="CSV de IDs de buses"),
     year: int = Query(default_factory=lambda: date.today().year, ge=2000, le=2100),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """Genera un .xlsm por cada bus pedido y los devuelve en un .zip."""
     ids = _parse_bus_ids_csv(bus_ids)
+    # Validar ownership de TODOS los buses antes de empezar a generar
+    for bus_id in ids:
+        await _ensure_user_owns(db, current_user.id, bus_id)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:

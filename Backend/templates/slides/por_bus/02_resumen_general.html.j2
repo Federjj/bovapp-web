@@ -1,0 +1,108 @@
+{#
+  Slide "Resumen General del Período" para UN BUS específico.
+  3 cards de totales + tabla de desglose mensual.
+
+  Variables esperadas:
+    bus_placa        (str)    — Ej: "K1R 417" (solo se usa en el <title> del HTML)
+    titulo           (str)    — Ej: "Resumen General del Período"
+    subtitulo        (str)    — Ej: "Agosto - Octubre 2025"
+    total_ingresos   (number) — 29100
+    total_gastos     (number) — 13100
+    ganancia_neta    (number) — 16000
+    meses            (list)   — Filas de la tabla "Desglose Mensual":
+      [
+        { "nombre": "Agosto",     "dias_trabajados": 22, "ingresos": 9600, "gastos": 5800, "ganancia_neta": 3800 },
+        { "nombre": "Septiembre", "dias_trabajados": 23, "ingresos": 11500, "gastos": 4100, "ganancia_neta": 7400 },
+        { "nombre": "Octubre",    "dias_trabajados": 20, "ingresos": 8000,  "gastos": 3200, "ganancia_neta": 4800 }
+      ]
+    totales          (obj)    — Fila Total de la tabla:
+      { "dias_trabajados": 65, "ingresos": 29100, "gastos": 13100, "ganancia_neta": 16000 }
+#}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resumen General - Bus {{ bus_placa }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Source Sans Pro', sans-serif; color: #333; background-color: #f5f7fa; }
+        .slide { width: 1280px; min-height: 720px; position: relative; overflow: hidden; background-color: #ffffff; display: flex; flex-direction: column; }
+        .header { background-color: #19376D; padding: 30px 70px; color: white; }
+        .title { font-size: 40px; font-weight: 700; margin-bottom: 10px; }
+        .subtitle { font-size: 20px; font-weight: 400; opacity: 0.9; }
+        .content { flex-grow: 1; padding: 40px 70px; display: flex; flex-direction: column; }
+        .summary-cards { display: flex; justify-content: space-between; margin-bottom: 40px; }
+        .card { flex: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; margin-right: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; flex-direction: column; align-items: center; text-align: center; }
+        .card:last-child { margin-right: 0; }
+        .card-icon { font-size: 36px; margin-bottom: 15px; color: #19376D; }
+        .card-title { font-size: 18px; font-weight: 600; margin-bottom: 10px; color: #555; }
+        .card-value { font-size: 36px; font-weight: 700; color: #19376D; }
+        .table-container { flex-grow: 1; background-color: #f5f7fa; border-radius: 12px; padding: 25px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        .table-title { font-size: 24px; font-weight: 600; margin-bottom: 20px; color: #19376D; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background-color: #19376D; color: white; text-align: left; padding: 15px; font-size: 18px; }
+        td { padding: 15px; font-size: 18px; border-bottom: 1px solid #e0e0e0; }
+        tr:last-child td { border-bottom: none; }
+        .highlight { font-weight: 700; color: #19376D; }
+        .positive { color: #2e7d32; }
+        .month-name { font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="slide">
+        <div class="header">
+            <h1 class="title">{{ titulo }}</h1>
+            <p class="subtitle">{{ subtitulo }}</p>
+        </div>
+        <div class="content">
+            <div class="summary-cards">
+                <div class="card">
+                    <i class="material-icons card-icon">trending_up</i>
+                    <div class="card-title">Ingresos Totales</div>
+                    <div class="card-value">S/ {{ total_ingresos | money }}</div>
+                </div>
+                <div class="card">
+                    <i class="material-icons card-icon">trending_down</i>
+                    <div class="card-title">Gastos Totales</div>
+                    <div class="card-value">S/ {{ total_gastos | money }}</div>
+                </div>
+                <div class="card">
+                    <i class="material-icons card-icon">account_balance</i>
+                    <div class="card-title">Ganancia Neta</div>
+                    <div class="card-value positive">S/ {{ ganancia_neta | money }}</div>
+                </div>
+            </div>
+            <div class="table-container">
+                <h2 class="table-title">Desglose Mensual</h2>
+                <table>
+                    <thead>
+                        <tr><th>Mes</th><th>Días Trabajados</th><th>Ingresos</th><th>Gastos</th><th>Ganancia Neta</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for m in (meses | as_list) if m is mapping %}
+                        <tr>
+                            <td class="month-name">{{ m.nombre }}</td>
+                            <td>{{ m.dias_trabajados }}</td>
+                            <td>S/ {{ m.ingresos | money }}</td>
+                            <td>S/ {{ m.gastos | money }}</td>
+                            <td class="highlight positive">S/ {{ m.ganancia_neta | money }}</td>
+                        </tr>
+                        {% endfor %}
+                        {% set t = totales | as_dict %}
+                        <tr>
+                            <td class="month-name highlight">Total</td>
+                            <td class="highlight">{{ t.dias_trabajados | default(0) }}</td>
+                            <td class="highlight">S/ {{ t.ingresos | money }}</td>
+                            <td class="highlight">S/ {{ t.gastos | money }}</td>
+                            <td class="highlight positive">S/ {{ t.ganancia_neta | money }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

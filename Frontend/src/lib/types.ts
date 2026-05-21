@@ -273,7 +273,30 @@ export type ClientWsMessage = {
   type: "user_message";
   conversation_id: number | null;
   content: string;
+  attachments?: Array<{ file_id: string; kind?: string }>;
 };
+
+// === Slide previews (modo Slides del chat) ===
+
+export interface SlidePreviewMetaItem {
+  index: number;
+  template: string;
+}
+
+export interface SlidePreviewMeta {
+  preview_id: string;
+  slides_count: number;
+  base_name: string;
+  expires_at: number;
+  slides: SlidePreviewMetaItem[];
+}
+
+export interface ExportPreviewResponse {
+  download_id: string;
+  format: string;
+  filename: string;
+  size_bytes: number;
+}
 
 export type ServerWsMessage =
   | { type: "ack"; conversation_id: number }
@@ -319,4 +342,79 @@ export interface ExpenseCreate {
   monto: string;
   categoria: ExpenseCategory;
   created_by?: string;
+}
+
+// ─── BusinessProfile (datos del usuario/empresa) ───
+
+export type RegimenTributario = "NRUS" | "RER" | "MYPE" | "General" | "Otro";
+
+export interface BusinessProfile {
+  razon_social: string | null;
+  ruc: string | null;
+  giro_negocio: string | null;
+  regimen_tributario: RegimenTributario | null;
+  direccion: string | null;
+  ciudad: string | null;
+  provincia: string | null;
+  telefono: string | null;
+  email: string | null;
+  rep_primer_nombre: string | null;
+  rep_segundo_nombre: string | null;
+  rep_tercer_nombre: string | null;
+  rep_apellido_paterno: string | null;
+  rep_apellido_materno: string | null;
+  rep_dni: string | null;
+  rep_cargo: string | null;
+  cuenta_bancaria: string | null;
+  cci: string | null;
+  has_logo: boolean;
+  has_letterhead: boolean;
+  letterhead_mime: string | null;
+  nombre_completo_representante: string | null;
+}
+
+export type BusinessProfileUpdate = Partial<
+  Omit<
+    BusinessProfile,
+    "has_logo" | "has_letterhead" | "letterhead_mime" | "nombre_completo_representante"
+  >
+>;
+
+// ─── Uploads de archivos (PDFs adjuntados al chat) ───
+
+export interface UploadInfo {
+  file_id: string;
+  original_name: string;
+  size_bytes: number;
+  pages: number;
+  created_at: number;
+  expires_at: number;
+}
+
+// ─── Auth (Fase 7) ───
+
+export interface AuthUser {
+  id: string; // UUID
+  email: string | null;
+  display_name: string;
+  is_superadmin: boolean;
+  last_login_at: string | null;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+  remember_me: boolean;
+}
+
+export interface LoginResponse {
+  user: AuthUser;
+  csrf_token: string;
+}
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  display_name: string;
+  is_superadmin: boolean;
 }

@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Awaitable, Callable
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,10 +53,18 @@ async def run_agent(
     db: AsyncSession,
     today: date,
     on_tool_call: OnToolCall = None,
+    current_user_id: UUID | None = None,
+    slides_mode: bool = False,
 ) -> AgentResult:
-    """Corre el loop del agente. Devuelve resultado con texto final + log de tools."""
+    """Corre el loop del agente. Devuelve resultado con texto final + log de tools.
+
+    `slides_mode`: si True, el system prompt incluye un override masivo que
+    fuerza al agent a usar `generate_slide_preview` (en lugar de la combo
+    `confirm_data_for_document` + `generate_document`) cuando el pedido es
+    de armar slides/reportes. Es el toggle "Slides" del frontend.
+    """
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": agent_prompt(today)},
+        {"role": "system", "content": agent_prompt(today, slides_mode=slides_mode)},
         *_history_to_openai_msgs(history),
         {"role": "user", "content": instruction},
     ]
@@ -105,7 +114,7 @@ async def run_agent(
             except json.JSONDecodeError:
                 args = {}
 
-            result = await execute_tool(name, args, db)
+            result = await execute_tool(name, args, db, user_id=current_user_id)
             out.tool_calls.append(ToolCallRecord(name=name, args=args, result=result))
 
             if on_tool_call is not None:

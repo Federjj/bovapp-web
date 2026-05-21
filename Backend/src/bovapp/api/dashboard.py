@@ -1,13 +1,15 @@
 import calendar as cal
 from datetime import date
 from decimal import Decimal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import case, extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import get_db
-from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, Tarifa
+from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, Tarifa, User
+from bovapp.services.auth import get_current_user
 from bovapp.schemas.dashboard import (
     CajaChicaBusBreakdown,
     DashboardBus,
@@ -40,6 +42,7 @@ def _parse_bus_ids(raw: str | None) -> list[int] | None:
 
 @router.get("", response_model=DashboardSummary)
 async def get_dashboard(
+    current_user: Annotated[User, Depends(get_current_user)],
     desde: date = Query(...),
     hasta: date = Query(...),
     bus_ids: str | None = Query(None, description="CSV de IDs de buses, omitir = todos"),
@@ -52,7 +55,7 @@ async def get_dashboard(
 
     parsed_bus_ids = _parse_bus_ids(bus_ids)
 
-    bus_stmt = select(Bus).order_by(Bus.id)
+    bus_stmt = select(Bus).where(Bus.user_id == current_user.id).order_by(Bus.id)
     if parsed_bus_ids is not None:
         bus_stmt = bus_stmt.where(Bus.id.in_(parsed_bus_ids))
     buses = list((await db.execute(bus_stmt)).scalars().all())
@@ -78,6 +81,7 @@ async def get_dashboard(
         )
         .select_from(DailyRecord)
         .outerjoin(Tarifa, DailyRecord.tarifa_aplicada_id == Tarifa.id)
+        .where(DailyRecord.user_id == current_user.id)
         .where(DailyRecord.fecha >= desde)
         .where(DailyRecord.fecha <= hasta)
     )
@@ -92,6 +96,7 @@ async def get_dashboard(
             ExtraIncome.bus_id,
             func.coalesce(func.sum(ExtraIncome.monto), Decimal("0")).label("total"),
         )
+        .where(ExtraIncome.user_id == current_user.id)
         .where(ExtraIncome.fecha >= desde)
         .where(ExtraIncome.fecha <= hasta)
     )
@@ -108,6 +113,7 @@ async def get_dashboard(
             Expense.bus_id,
             func.coalesce(func.sum(Expense.monto), Decimal("0")).label("total"),
         )
+        .where(Expense.user_id == current_user.id)
         .where(Expense.fecha >= desde)
         .where(Expense.fecha <= hasta)
         .where(Expense.bus_id.is_not(None))
@@ -124,6 +130,7 @@ async def get_dashboard(
     if parsed_bus_ids is None:
         general_q = await db.execute(
             select(func.coalesce(func.sum(Expense.monto), Decimal("0")))
+            .where(Expense.user_id == current_user.id)
             .where(Expense.fecha >= desde)
             .where(Expense.fecha <= hasta)
             .where(Expense.bus_id.is_(None))
@@ -139,6 +146,7 @@ async def get_dashboard(
             func.coalesce(func.sum(Expense.monto), Decimal("0")).label("total"),
             func.count(Expense.id).label("count"),
         )
+        .where(Expense.user_id == current_user.id)
         .where(Expense.fecha >= desde)
         .where(Expense.fecha <= hasta)
     )
@@ -235,6 +243,7 @@ async def get_dashboard(
 
 @router.get("/trend", response_model=DashboardTrend)
 async def get_trend(
+    current_user: Annotated[User, Depends(get_current_user)],
     months: int = Query(12, ge=1, le=60),
     bus_ids: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
@@ -271,6 +280,7 @@ async def get_trend(
         )
         .select_from(DailyRecord)
         .outerjoin(Tarifa, DailyRecord.tarifa_aplicada_id == Tarifa.id)
+        .where(DailyRecord.user_id == current_user.id)
         .where(DailyRecord.fecha >= desde)
         .where(DailyRecord.fecha <= hasta)
     )
@@ -289,6 +299,7 @@ async def get_trend(
             extract("month", Expense.fecha).label("m"),
             func.coalesce(func.sum(Expense.monto), Decimal("0")).label("total"),
         )
+        .where(Expense.user_id == current_user.id)
         .where(Expense.fecha >= desde)
         .where(Expense.fecha <= hasta)
     )
@@ -306,6 +317,7 @@ async def get_trend(
             extract("month", ExtraIncome.fecha).label("m"),
             func.coalesce(func.sum(ExtraIncome.monto), Decimal("0")).label("total"),
         )
+        .where(ExtraIncome.user_id == current_user.id)
         .where(ExtraIncome.fecha >= desde)
         .where(ExtraIncome.fecha <= hasta)
     )
@@ -357,10 +369,13 @@ async def _monthly_totals(
     desde: date,
     hasta: date,
     bus_ids: list[int] | None,
+    *,
+    user_id,
 ) -> dict[tuple[int, int], tuple[int, Decimal, Decimal]]:
     """Devuelve {(year, month): (dias_trabajados, ingresos_brutos, gastos)} para el rango.
 
     Los `ingresos_brutos` incluyen tarifa × días trabajados + ingresos extra.
+    Filtra por `user_id` (obligatorio) para aislar datos entre usuarios.
     """
     records_stmt = (
         select(
@@ -379,6 +394,7 @@ async def _monthly_totals(
         )
         .select_from(DailyRecord)
         .outerjoin(Tarifa, DailyRecord.tarifa_aplicada_id == Tarifa.id)
+        .where(DailyRecord.user_id == user_id)
         .where(DailyRecord.fecha >= desde)
         .where(DailyRecord.fecha <= hasta)
     )
@@ -396,6 +412,7 @@ async def _monthly_totals(
             extract("month", Expense.fecha).label("m"),
             func.coalesce(func.sum(Expense.monto), Decimal("0")).label("total"),
         )
+        .where(Expense.user_id == user_id)
         .where(Expense.fecha >= desde)
         .where(Expense.fecha <= hasta)
     )
@@ -413,6 +430,7 @@ async def _monthly_totals(
             extract("month", ExtraIncome.fecha).label("m"),
             func.coalesce(func.sum(ExtraIncome.monto), Decimal("0")).label("total"),
         )
+        .where(ExtraIncome.user_id == user_id)
         .where(ExtraIncome.fecha >= desde)
         .where(ExtraIncome.fecha <= hasta)
     )
@@ -436,6 +454,7 @@ async def _monthly_totals(
 
 @router.get("/projection", response_model=DashboardProjection)
 async def get_projection(
+    current_user: Annotated[User, Depends(get_current_user)],
     months_ahead: int = Query(3, ge=1, le=24),
     lookback: int = Query(6, ge=1, le=24),
     bus_ids: str | None = Query(None),
@@ -454,7 +473,9 @@ async def get_projection(
     desde = date(start_y, start_m, 1)
     hasta = date(end_y, end_m, cal.monthrange(end_y, end_m)[1])
 
-    monthly = await _monthly_totals(db, desde, hasta, parsed_bus_ids)
+    monthly = await _monthly_totals(
+        db, desde, hasta, parsed_bus_ids, user_id=current_user.id
+    )
 
     # Promedios — divido por lookback (no por meses con datos) para no inflar el promedio
     # cuando hay meses vacíos (representa la realidad: meses sin actividad bajan el promedio)
@@ -490,6 +511,7 @@ async def get_projection(
 
 @router.get("/caja-chica", response_model=DashboardCajaChica)
 async def get_caja_chica(
+    current_user: Annotated[User, Depends(get_current_user)],
     months_to_cover: int = Query(3, ge=1, le=24),
     lookback: int = Query(6, ge=1, le=24),
     bus_ids: str | None = Query(None),
@@ -505,7 +527,7 @@ async def get_caja_chica(
     hasta = date(end_y, end_m, cal.monthrange(end_y, end_m)[1])
 
     # Gastos por bus + generales
-    bus_stmt = select(Bus).order_by(Bus.id)
+    bus_stmt = select(Bus).where(Bus.user_id == current_user.id).order_by(Bus.id)
     if parsed_bus_ids is not None:
         bus_stmt = bus_stmt.where(Bus.id.in_(parsed_bus_ids))
     buses = list((await db.execute(bus_stmt)).scalars().all())
@@ -515,6 +537,7 @@ async def get_caja_chica(
             Expense.bus_id,
             func.coalesce(func.sum(Expense.monto), Decimal("0")).label("total"),
         )
+        .where(Expense.user_id == current_user.id)
         .where(Expense.fecha >= desde)
         .where(Expense.fecha <= hasta)
         .where(Expense.bus_id.is_not(None))
@@ -531,6 +554,7 @@ async def get_caja_chica(
     if parsed_bus_ids is None:
         general_q = await db.execute(
             select(func.coalesce(func.sum(Expense.monto), Decimal("0")))
+            .where(Expense.user_id == current_user.id)
             .where(Expense.fecha >= desde)
             .where(Expense.fecha <= hasta)
             .where(Expense.bus_id.is_(None))
@@ -569,6 +593,7 @@ async def get_caja_chica(
 
 @router.get("/year-over-year", response_model=DashboardYearOverYear)
 async def get_yoy(
+    current_user: Annotated[User, Depends(get_current_user)],
     year: int | None = Query(None, ge=2000, le=2100),
     bus_ids: str | None = Query(None),
     db: AsyncSession = Depends(get_db),
@@ -585,7 +610,9 @@ async def get_yoy(
 
     desde = date(previous_year, 1, 1)
     hasta = date(current_year, last_month, cal.monthrange(current_year, last_month)[1])
-    monthly = await _monthly_totals(db, desde, hasta, parsed_bus_ids)
+    monthly = await _monthly_totals(
+        db, desde, hasta, parsed_bus_ids, user_id=current_user.id
+    )
 
     points: list[YoYMonthPoint] = []
     for m in range(1, last_month + 1):
