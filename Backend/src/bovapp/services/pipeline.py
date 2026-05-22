@@ -205,10 +205,16 @@ def _build_attachment_prefix(attachments: list[dict[str, str]]) -> str:
     Solo se incluyen attachments cuyo file_id resuelve a un upload válido y no
     expirado. Si ninguno es válido, devuelve string vacío.
 
+    El marcador es `[adjunto_pdf:abc...]` por compat histórica con el agent
+    prompt (el LLM lo reconoce). Aunque el archivo NO sea un PDF, mantenemos
+    ese token — la tool `analyze_uploaded_pdf` sabe leer todos los tipos
+    soportados (PDF/DOCX/PPTX/XLSX/XML) y devuelve `file_type` en el result.
+
     Formato:
         [Adjuntos del usuario en este mensaje:
-        - [adjunto_pdf:abc123def...] "factura.pdf" (3 páginas, 234 KB)
-        - [adjunto_pdf:xyz...] "(archivo no encontrado o expirado)"]
+        - [adjunto_pdf:abc...] "factura.pdf" (3 páginas, 234 KB) — tipo: pdf
+        - [adjunto_pdf:xyz...] "contrato.docx" (1 sección, 28 KB) — tipo: docx
+        - [adjunto_pdf:def...] "(archivo no encontrado o expirado)"]
     """
     if not attachments:
         return ""
@@ -217,10 +223,8 @@ def _build_attachment_prefix(attachments: list[dict[str, str]]) -> str:
         fid = att.get("file_id")
         if not fid:
             continue
-        kind = att.get("kind", "pdf").lower()
-        if kind != "pdf":
-            # En el futuro: imagen, excel, etc. Por ahora ignoramos otros tipos.
-            continue
+        # `kind` ya no filtra — aceptamos cualquier tipo. El campo se mantiene
+        # en el WS payload por compat pero su valor no se valida acá.
         meta = _get_upload_meta(fid)
         if meta is None:
             lines.append(
@@ -229,9 +233,18 @@ def _build_attachment_prefix(attachments: list[dict[str, str]]) -> str:
             )
             continue
         size_kb = max(1, meta.size_bytes // 1024)
+        # Etiqueta de páginas según tipo (página/slide/hoja/sección)
+        unit = {
+            "pdf": "página" if meta.pages == 1 else "páginas",
+            "pptx": "slide" if meta.pages == 1 else "slides",
+            "xlsx": "hoja" if meta.pages == 1 else "hojas",
+            "docx": "documento",
+            "xml": "estructura",
+        }.get(meta.file_type, "página" if meta.pages == 1 else "páginas")
+        page_str = f"{meta.pages} {unit}" if meta.file_type in ("pdf", "pptx", "xlsx") else unit
         lines.append(
             f'- [adjunto_pdf:{fid}] "{meta.original_name}" '
-            f"({meta.pages} páginas, {size_kb} KB)"
+            f"({page_str}, {size_kb} KB) — tipo: {meta.file_type}"
         )
     if not lines:
         return ""

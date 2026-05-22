@@ -446,12 +446,20 @@ TOOLS: list[dict] = [
         "function": {
             "name": "analyze_uploaded_pdf",
             "description": (
-                "Lee el texto extraído de un PDF que el usuario adjuntó al chat. "
+                "Lee el texto extraído de un archivo que el usuario adjuntó al chat. "
+                "A pesar del nombre histórico ('pdf'), esta tool soporta TODOS los "
+                "formatos: PDF, DOCX (Word), PPTX (PowerPoint), XLSX/XLSM (Excel) y XML. "
                 "El `file_id` viene en el contexto de la INSTRUCCIÓN cuando el usuario "
-                "sube un archivo (ej: '[adjunto_pdf:abc123...]'). Usá esta tool para "
-                "flujo B del spec: 'quiero un contrato igual pero con mis datos'. "
-                "Devuelve el texto completo del PDF (o de una página específica) más "
-                "metadata (número de páginas, nombre original)."
+                "sube un archivo (ej: '[adjunto:abc123...]' o '[adjunto_pdf:abc...]'). "
+                "El resultado incluye `file_type` para que sepas qué leíste, y `pages_text` "
+                "con el texto dividido según la estructura del archivo:\n"
+                "  - PDF: una entry por página\n"
+                "  - DOCX: una entry global con todo el documento\n"
+                "  - PPTX: una entry por slide\n"
+                "  - XLSX: una entry por hoja (formato grilla CSV-like)\n"
+                "  - XML: una entry con el árbol formateado\n"
+                "Usá esta tool cuando el usuario te pida adaptar/leer/extraer info "
+                "de un archivo adjunto."
             ),
             "parameters": {
                 "type": "object",
@@ -465,8 +473,10 @@ TOOLS: list[dict] = [
                     "page": {
                         "type": ["integer", "null"],
                         "description": (
-                            "Opcional. Si lo pasás (1-indexed), devuelve SOLO esa página. "
-                            "Si es null o no lo pasás, devuelve todas las páginas."
+                            "Opcional (1-indexed). Para PDFs devuelve solo esa página, "
+                            "para PPTX solo ese slide, para XLSX solo esa hoja. Si es "
+                            "null o no lo pasás, devuelve TODO el contenido (recomendado "
+                            "para DOCX y XML que tienen una sola entry de todas formas)."
                         ),
                     },
                 },

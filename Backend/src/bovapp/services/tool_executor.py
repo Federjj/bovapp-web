@@ -940,7 +940,11 @@ async def _exec_get_business_profile(
 async def _exec_analyze_uploaded_pdf(
     args: dict, db: AsyncSession, user_id: UUID
 ) -> dict:
-    """Devuelve el texto extraído del PDF que el usuario adjuntó."""
+    """Devuelve el texto extraído del archivo que el usuario adjuntó.
+
+    Acepta PDF, DOCX, PPTX, XLSX/XLSM o XML — el `file_type` en el response le
+    avisa al LLM qué tipo es para que adapte su tratamiento del contenido.
+    """
     from bovapp.services.pdf_uploads import get_metadata
 
     file_id = str(args.get("file_id") or "").strip()
@@ -965,6 +969,7 @@ async def _exec_analyze_uploaded_pdf(
         return {
             "ok": True,
             "file_id": meta.file_id,
+            "file_type": meta.file_type,
             "original_name": meta.original_name,
             "total_pages": meta.pages,
             "page": p,
@@ -973,6 +978,7 @@ async def _exec_analyze_uploaded_pdf(
     return {
         "ok": True,
         "file_id": meta.file_id,
+        "file_type": meta.file_type,
         "original_name": meta.original_name,
         "total_pages": meta.pages,
         "full_text": meta.full_text,

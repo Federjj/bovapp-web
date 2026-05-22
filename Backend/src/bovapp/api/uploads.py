@@ -1,4 +1,5 @@
-"""Endpoints para subir y leer PDFs temporales que el LLM puede procesar."""
+"""Endpoints para subir y leer archivos temporales (PDF/DOCX/PPTX/XLSX/XML)
+que el LLM puede procesar."""
 from __future__ import annotations
 
 import logging
@@ -11,13 +12,14 @@ from pydantic import BaseModel
 from bovapp.models import User
 from bovapp.services.auth import get_current_user, require_csrf
 from bovapp.services.pdf_uploads import (
-    ALLOWED_MIME,
     MAX_BYTES,
+    SUPPORTED_LABEL,
     UploadError,
     delete_upload,
+    detect_file_type,
+    get_file_bytes,
     get_metadata,
-    get_pdf_bytes,
-    save_pdf,
+    save_upload,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,6 +32,9 @@ class UploadInfoResponse(BaseModel):
 
     `pages_text` no se incluye por default (puede ser grande); para obtener el
     texto extraído usar `/api/uploads/{id}/text`.
+
+    `file_type` describe el tipo detectado: pdf, docx, pptx, xlsx, xml.
+    El frontend lo usa para mostrar el icono correcto.
     """
 
     file_id: str
@@ -38,6 +43,7 @@ class UploadInfoResponse(BaseModel):
     pages: int
     created_at: float
     expires_at: float
+    file_type: str = "pdf"
 
 
 def _meta_to_response(meta) -> UploadInfoResponse:  # type: ignore[no-untyped-def]
@@ -48,32 +54,43 @@ def _meta_to_response(meta) -> UploadInfoResponse:  # type: ignore[no-untyped-de
         pages=meta.pages,
         created_at=meta.created_at,
         expires_at=meta.expires_at,
+        file_type=meta.file_type,
     )
 
 
+# Mantenemos `/pdf` como el endpoint principal (compat con frontend actual)
+# pero ahora acepta TODOS los tipos soportados (PDF, DOCX, PPTX, XLSX, XML).
+# El nombre del path es histórico; lo dejamos así para no romper clients viejos.
 @router.post(
     "/pdf",
     response_model=UploadInfoResponse,
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_csrf)],
 )
-async def upload_pdf(
+async def upload_file(
     _: Annotated[User, Depends(get_current_user)],
     file: UploadFile = File(...),
 ) -> UploadInfoResponse:
-    """Recibe un PDF, lo guarda temporalmente y extrae texto.
+    """Recibe un archivo (PDF/DOCX/PPTX/XLSX/XML), lo guarda temporalmente y
+    extrae texto para que el LLM lo pueda procesar.
 
     El cliente usa el `file_id` devuelto en sus próximos mensajes al chat WS
-    para que el LLM pueda leer el contenido.
+    para que el LLM lea el contenido vía la tool `analyze_uploaded_pdf`.
+
+    Nota: el path se llama `/pdf` por compat histórica con el frontend, pero
+    el endpoint acepta múltiples formatos.
     """
-    if file.content_type and file.content_type != ALLOWED_MIME:
+    file_type = detect_file_type(
+        content_type=file.content_type, filename=file.filename
+    )
+    if file_type is None:
         raise HTTPException(
             status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            f"Solo se aceptan PDFs (recibido: {file.content_type})",
+            f"Tipo de archivo no soportado: {file.content_type or '(sin tipo)'}. "
+            f"Se aceptan: {SUPPORTED_LABEL}.",
         )
 
-    # Leemos en memoria. Para 10 MB es OK; si alguna vez subimos el límite
-    # mucho más alto, habría que hacer streaming a disco.
+    # Leemos en memoria (max 10 MB es OK)
     content = await file.read()
     if len(content) > MAX_BYTES:
         raise HTTPException(
@@ -82,7 +99,11 @@ async def upload_pdf(
         )
 
     try:
-        meta = save_pdf(content, original_name=file.filename or "documento.pdf")
+        meta = save_upload(
+            content,
+            original_name=file.filename or f"documento.{file_type}",
+            file_type=file_type,
+        )
     except UploadError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
 
@@ -147,19 +168,28 @@ async def download_upload(
     file_id: str,
     _: Annotated[User, Depends(get_current_user)],
 ) -> Response:
-    """Devuelve los bytes crudos del PDF (útil para descarga / preview)."""
+    """Devuelve los bytes crudos del archivo (útil para preview/descarga)."""
     meta = get_metadata(file_id)
     if meta is None:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             "Archivo no encontrado o expirado (TTL 1h)",
         )
-    data = get_pdf_bytes(file_id)
-    if data is None:
+    result = get_file_bytes(file_id)
+    if result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo no encontrado")
+    data, file_type = result
+    # Mime type según el tipo (para que el browser muestre/baje correctamente)
+    mime_by_type = {
+        "pdf": "application/pdf",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "xml": "application/xml",
+    }
     return Response(
         content=data,
-        media_type="application/pdf",
+        media_type=mime_by_type.get(file_type, "application/octet-stream"),
         headers={
             "Content-Disposition": f'inline; filename="{meta.original_name}"',
             "Cache-Control": "private, max-age=300",

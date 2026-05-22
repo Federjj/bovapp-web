@@ -380,7 +380,9 @@ export type BusinessProfileUpdate = Partial<
   >
 >;
 
-// ─── Uploads de archivos (PDFs adjuntados al chat) ───
+// ─── Uploads de archivos adjuntados al chat (PDF/DOCX/PPTX/XLSX/XML) ───
+
+export type AttachmentFileType = "pdf" | "docx" | "pptx" | "xlsx" | "xml";
 
 export interface UploadInfo {
   file_id: string;
@@ -389,6 +391,7 @@ export interface UploadInfo {
   pages: number;
   created_at: number;
   expires_at: number;
+  file_type: AttachmentFileType;
 }
 
 // ─── Auth (Fase 7) ───

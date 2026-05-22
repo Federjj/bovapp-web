@@ -14,15 +14,60 @@ import type { UploadInfo } from "@/lib/types";
 
 export type RecordingStatus = "idle" | "connecting" | "listening" | "finalizing" | "error";
 
-/** Adjunto local del input (PDF ya subido al backend, listo para enviar con el mensaje). */
+/** Adjunto local del input (archivo ya subido al backend, listo para enviar con el mensaje).
+ *  Soporta PDF, DOCX, PPTX, XLSX/XLSM y XML — el `file_type` lo usa la UI para mostrar
+ *  el icono correcto y la unidad de páginas (página/slide/hoja/etc.). */
 export interface InputAttachment {
   file_id: string;
   name: string;
   pages: number;
   size_bytes: number;
+  file_type?: "pdf" | "docx" | "pptx" | "xlsx" | "xml";
+}
+
+/** Texto resumen "{N} páginas/slides/hojas" según el tipo de archivo.
+ *  Para DOCX y XML no tiene sentido contar "páginas" (la extracción no las
+ *  preserva), así que mostramos solo el tipo. */
+function _formatAttachmentMeta(a: InputAttachment): string {
+  switch (a.file_type) {
+    case "pptx":
+      return `${a.pages} ${a.pages === 1 ? "slide" : "slides"}`;
+    case "xlsx":
+      return `${a.pages} ${a.pages === 1 ? "hoja" : "hojas"}`;
+    case "docx":
+      return "documento Word";
+    case "xml":
+      return "archivo XML";
+    case "pdf":
+    default:
+      return `${a.pages} ${a.pages === 1 ? "página" : "páginas"}`;
+  }
 }
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // alineado con el backend
+
+// MIME types aceptados por /api/uploads/pdf (despite the name, acepta múltiples).
+// El backend usa `detect_file_type` que también acepta por extensión si el
+// content-type viene vacío o es genérico, así que la validación client-side
+// es solo un fast-fail para que el user no espere el upload por nada.
+const ALLOWED_MIME_TYPES = new Set([
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel.sheet.macroEnabled.12",
+  "application/vnd.ms-excel",
+  "text/xml",
+  "application/xml",
+]);
+const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "xml"]);
+const FILE_INPUT_ACCEPT =
+  ".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.xml,application/pdf," +
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document," +
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation," +
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet," +
+  "application/vnd.ms-excel.sheet.macroEnabled.12," +
+  "application/vnd.ms-excel,text/xml,application/xml";
 
 export default function ChatInput({
   value,
@@ -103,9 +148,15 @@ export default function ChatInput({
     if (!file) return;
     setUploadError(null);
 
-    // Validaciones rápidas client-side antes de subir
-    if (file.type && file.type !== "application/pdf") {
-      setUploadError(`Solo PDF por ahora (recibido: ${file.type})`);
+    // Validación client-side: por MIME o por extensión (algunos browsers/OS
+    // mandan content-type vacío o `application/octet-stream` para XLSM, XML).
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const isMimeOk = file.type ? ALLOWED_MIME_TYPES.has(file.type) : false;
+    const isExtOk = ALLOWED_EXTENSIONS.has(ext);
+    if (!isMimeOk && !isExtOk) {
+      setUploadError(
+        `Tipo no soportado (${file.type || ext}). Se aceptan PDF, DOCX, PPTX, XLSX o XML.`,
+      );
       return;
     }
     if (file.size > MAX_PDF_BYTES) {
@@ -125,6 +176,7 @@ export default function ChatInput({
           name: info.original_name,
           pages: info.pages,
           size_bytes: info.size_bytes,
+          file_type: info.file_type,
         },
       ]);
     } catch (err) {
@@ -162,8 +214,7 @@ export default function ChatInput({
                 <div className="min-w-0 flex-1">
                   <div className="text-[12px] font-semibold truncate">{a.name}</div>
                   <div className="text-[10px] text-brand/70 leading-none">
-                    {a.pages} {a.pages === 1 ? "página" : "páginas"} ·{" "}
-                    {(a.size_bytes / 1024).toFixed(0)} KB
+                    {_formatAttachmentMeta(a)} · {(a.size_bytes / 1024).toFixed(0)} KB
                   </div>
                 </div>
                 <button
@@ -194,7 +245,7 @@ export default function ChatInput({
           <input
             ref={fileRef}
             type="file"
-            accept="application/pdf"
+            accept={FILE_INPUT_ACCEPT}
             onChange={onFilePick}
             className="hidden"
           />
@@ -203,13 +254,13 @@ export default function ChatInput({
             type="button"
             onClick={() => fileRef.current?.click()}
             disabled={uploading || disabled}
-            title={uploading ? "Subiendo…" : "Adjuntar PDF"}
+            title={uploading ? "Subiendo…" : "Adjuntar archivo (PDF, DOCX, PPTX, XLSX o XML)"}
             className={`w-9 h-9 grid place-items-center rounded-md transition-colors ${
               uploading
                 ? "text-brand bg-brand-50"
                 : "text-fg-2 hover:bg-bg hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed"
             }`}
-            aria-label="Adjuntar PDF"
+            aria-label="Adjuntar archivo"
           >
             {uploading ? (
               <Loader2 size={18} className="animate-spin" />
@@ -296,7 +347,7 @@ export default function ChatInput({
         <div className="text-[11px] text-fg-3 text-center mt-1.5">
           {isRecording
             ? "Tocá el botón rojo para detener la grabación · podés editar antes de enviar"
-            : "Enter para enviar · Shift+Enter para nueva línea · adjuntá un PDF con el clip · Mic para hablar"}
+            : "Enter para enviar · Shift+Enter para nueva línea · adjuntá un archivo (PDF, DOCX, PPTX, XLSX o XML) con el clip · Mic para hablar"}
         </div>
       </div>
     </div>

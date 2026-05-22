@@ -373,16 +373,104 @@ def _inject_user_logo(html: str, template_id: str, logo_data_url: str) -> str:
 # ============================== Rendering con Playwright ==============================
 
 
+def _apply_vertical_squeeze_to_html(html: str, scale_y: float) -> str:
+    """Inyecta CSS estático que comprime verticalmente el `.slide` con
+    `transform: scaleY()`. El truco clave: el CSS va dentro del `<head>`
+    del HTML que cargamos en Playwright — NO via JS post-load.
+
+    Por qué el approach JS no funcionaba: `page.evaluate(...)` modifica el
+    DOM después de cargar, pero `page.pdf()` usa un snapshot que en algunos
+    casos no incluye los cambios JS recientes. CSS estático SÍ se respeta
+    siempre porque Playwright lo parsea con el documento inicial.
+
+    `scaleY` vs `scale` (proporcional):
+      - `scaleY` comprime SOLO vertical: el ancho se mantiene en 1280,
+        cero barras blancas, pero el texto/imágenes se ven ligeramente
+        "achatados" verticalmente (10-30% típico, casi imperceptible).
+      - `scale` (proporcional) mantiene aspect ratio pero deja barras
+        blancas a los lados.
+    Elegimos `scaleY` porque visualmente queda mejor — el slide llena el
+    viewport completo y la distorsión es leve.
+
+    El `transform: scaleY` mantiene el texto VECTORIAL (es solo una
+    transformación de display, no rasterización), así que sigue siendo
+    seleccionable/copiable en el PDF.
+    """
+    extra_css = (
+        "<style>"
+        # !important porque algunos templates declaran sus propios transforms
+        ".slide {"
+        " transform-origin: top left !important;"
+        f" transform: scaleY({scale_y}) !important;"
+        "}"
+        # Forzar el viewport a 1280×720 y recortar lo que sobre
+        "html, body {"
+        " overflow: hidden !important;"
+        " width: 1280px !important;"
+        " height: 720px !important;"
+        " margin: 0 !important;"
+        " padding: 0 !important;"
+        "}"
+        "</style>"
+    )
+    if "</head>" in html:
+        return html.replace("</head>", extra_css + "</head>", 1)
+    return extra_css + html
+
+
 async def _slide_html_to_pdf_bytes(html: str) -> bytes:
-    """Toma HTML completo de UN slide y devuelve PDF de 1 página (1280x720)."""
+    """Toma HTML completo de UN slide y devuelve PDF de 1 página (1280×720).
+
+    Estrategia:
+      1) Render inicial con viewport 1280×3000 (alto) para que el contenido
+         fluya sin restricción y podamos medir su altura natural.
+      2) Si el `.slide` cabe en 720px → `page.pdf()` directo, vector nítido.
+      3) Si rebasa → modificamos el HTML inyectando `transform: scaleY(s)`
+         al `.slide` y volvemos a cargarlo. El scaleY comprime verticalmente
+         pero MANTIENE EL TEXTO COMO VECTOR (seleccionable/copiable).
+
+    Por qué el CSS estático y no JS: probamos `page.evaluate(... transform ...)`
+    y Playwright lo ignoraba para `page.pdf()`. CSS estático en `<head>` SÍ
+    se respeta porque está presente cuando Playwright parsea el documento.
+    """
     async with async_playwright() as p:
         browser = await p.chromium.launch(args=["--no-sandbox"])
         try:
+            # Round 1: medir altura natural del contenido
             page = await browser.new_page(
-                viewport={"width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX}
+                viewport={"width": SLIDE_WIDTH_PX, "height": 3000}
             )
             await page.set_content(html, wait_until="networkidle")
-            # `print_background=True` para que se vea el fondo azul/gradient del slide
+            natural_h = await page.evaluate(
+                "() => {"
+                " const s = document.querySelector('.slide');"
+                " return s ? s.scrollHeight : 0;"
+                "}"
+            )
+            actual_h = int(natural_h) if natural_h else SLIDE_HEIGHT_PX
+
+            if actual_h <= SLIDE_HEIGHT_PX + 5:
+                # CASO NORMAL: cabe → vector PDF nítido sin transformaciones
+                await page.set_viewport_size(
+                    {"width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX}
+                )
+                pdf = await page.pdf(
+                    width=f"{SLIDE_WIDTH_PX}px",
+                    height=f"{SLIDE_HEIGHT_PX}px",
+                    print_background=True,
+                    margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+                    prefer_css_page_size=False,
+                )
+                return pdf
+
+            # CASO REBASA: inyectar scaleY al HTML y recargar
+            # min 0.5 para que el texto siga legible aunque sea muy comprimido
+            scale_y = max(0.5, SLIDE_HEIGHT_PX / actual_h)
+            modified_html = _apply_vertical_squeeze_to_html(html, scale_y)
+            await page.set_viewport_size(
+                {"width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX}
+            )
+            await page.set_content(modified_html, wait_until="networkidle")
             pdf = await page.pdf(
                 width=f"{SLIDE_WIDTH_PX}px",
                 height=f"{SLIDE_HEIGHT_PX}px",
@@ -396,20 +484,50 @@ async def _slide_html_to_pdf_bytes(html: str) -> bytes:
 
 
 async def _slide_html_to_png_bytes(html: str) -> bytes:
-    """Toma HTML completo de UN slide y devuelve PNG 1280x720 (para PPTX)."""
+    """Toma HTML completo de UN slide y devuelve PNG 1280×720 (para PPTX visual).
+
+    Misma estrategia que `_slide_html_to_pdf_bytes`: mide natural, si cabe
+    captura directa, si rebasa aplica scaleY via CSS estático y captura.
+    Como PNG siempre es raster, no hay diferencia en calidad — solo
+    mantenemos consistencia con el flujo del PDF para que ambos se vean
+    igual.
+    """
     async with async_playwright() as p:
         browser = await p.chromium.launch(args=["--no-sandbox"])
         try:
             page = await browser.new_page(
-                viewport={"width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX}
+                viewport={"width": SLIDE_WIDTH_PX, "height": 3000}
             )
             await page.set_content(html, wait_until="networkidle")
-            png = await page.screenshot(
+            natural_h = await page.evaluate(
+                "() => {"
+                " const s = document.querySelector('.slide');"
+                " return s ? s.scrollHeight : 0;"
+                "}"
+            )
+            actual_h = int(natural_h) if natural_h else SLIDE_HEIGHT_PX
+
+            if actual_h <= SLIDE_HEIGHT_PX + 5:
+                await page.set_viewport_size(
+                    {"width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX}
+                )
+                return await page.screenshot(
+                    type="png",
+                    full_page=False,
+                    clip={"x": 0, "y": 0, "width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX},
+                )
+
+            scale_y = max(0.5, SLIDE_HEIGHT_PX / actual_h)
+            modified_html = _apply_vertical_squeeze_to_html(html, scale_y)
+            await page.set_viewport_size(
+                {"width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX}
+            )
+            await page.set_content(modified_html, wait_until="networkidle")
+            return await page.screenshot(
                 type="png",
                 full_page=False,
                 clip={"x": 0, "y": 0, "width": SLIDE_WIDTH_PX, "height": SLIDE_HEIGHT_PX},
             )
-            return png
         finally:
             await browser.close()
 
