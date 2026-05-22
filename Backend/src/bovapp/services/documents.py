@@ -101,6 +101,93 @@ _env.filters["as_dict"] = _as_dict
 _env.filters["as_list"] = _as_list
 
 
+# ============================== Logo del usuario (BusinessProfile) ==============================
+
+
+# Mismo path que usa api/business.py para subir logos. Lo importamos por valor
+# (no `from bovapp.api.business import ASSETS_BASE`) para evitar import cíclico.
+_BUSINESS_ASSETS_BASE = Path("/app/data/business_assets")
+
+
+def load_logo_data_url(business_profile: Any) -> str | None:
+    """Lee el logo del usuario (si lo tiene cargado en su BusinessProfile) y
+    lo devuelve como data URL base64. Devuelve None si no hay logo o si el
+    archivo no existe.
+
+    Esto permite que los templates HTML embeban el logo del usuario sin
+    depender de URLs autenticadas — funciona en preview (iframe), PDF
+    (Playwright) y PPTX editable (dom-to-pptx).
+    """
+    if business_profile is None:
+        return None
+    logo_path = getattr(business_profile, "logo_path", None)
+    if not logo_path:
+        return None
+    abs_path = _BUSINESS_ASSETS_BASE / logo_path
+    if not abs_path.exists():
+        logger.warning(
+            "BusinessProfile.logo_path=%s no existe en disco. "
+            "Slides se generan sin logo.",
+            logo_path,
+        )
+        return None
+    mime, _ = mimetypes.guess_type(str(abs_path))
+    if mime is None:
+        # Fallback razonable: la mayoría de logos son PNG/JPG
+        mime = "image/png"
+    try:
+        data = abs_path.read_bytes()
+    except OSError as exc:
+        logger.warning("No se pudo leer logo %s: %s", abs_path, exc)
+        return None
+    b64 = base64.b64encode(data).decode("ascii")
+    return f"data:{mime};base64,{b64}"
+
+
+def _make_translucent_data_url(data_url: str, *, alpha: float = 0.18) -> str:
+    """Toma un data URL de imagen y devuelve otro data URL con alpha aplicado.
+
+    Necesario para watermarks en PPTX: dom-to-pptx no respeta `opacity` CSS,
+    pero sí muestra el alpha channel encoded en el PNG. Esta función decodifica
+    el PNG, multiplica el alpha channel por `alpha` (0..1) y re-encode.
+
+    Si algo falla (formato no soportado, PIL no disponible), devuelve el URL
+    original sin modificar — los formatos que SÍ respetan opacity CSS (PDF
+    via Chromium, preview iframe) igual lo van a aplicar.
+    """
+    if alpha <= 0 or alpha >= 1:
+        return data_url
+    if not data_url.startswith("data:"):
+        return data_url
+    try:
+        from PIL import Image  # noqa: PLC0415
+
+        # Decodificar data URL → bytes
+        _, encoded = data_url.split(",", 1)
+        img_bytes = base64.b64decode(encoded)
+        img = Image.open(io.BytesIO(img_bytes))
+        if img.mode != "RGBA":
+            img = img.convert("RGBA")
+
+        # Multiplicar el alpha channel por el factor pedido
+        r, g, b, a = img.split()
+        a = a.point(lambda x, factor=alpha: int(x * factor))
+        img = Image.merge("RGBA", (r, g, b, a))
+
+        # Re-encode como PNG con alpha
+        out = io.BytesIO()
+        img.save(out, format="PNG", optimize=True)
+        new_b64 = base64.b64encode(out.getvalue()).decode("ascii")
+        return f"data:image/png;base64,{new_b64}"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "No se pudo pre-aplicar alpha al logo (alpha=%s): %s. "
+            "Usando logo original (puede quedar opaco en PPTX).",
+            alpha, exc,
+        )
+        return data_url
+
+
 # ============================== Render HTML ==============================
 
 
@@ -127,6 +214,7 @@ def render_slide_html(
     data: dict[str, Any],
     *,
     embed_assets: bool = False,
+    logo_data_url: str | None = None,
 ) -> str:
     """Renderiza un slide a HTML string usando su template Jinja2 + data.
 
@@ -136,6 +224,12 @@ def render_slide_html(
             data:URL base64. Si False (default), reescribe a `file:///abs/path/`.
             Usar embed_assets=True cuando el HTML va a ser procesado por código
             cliente-side que no maneja file:// (como dom-to-pptx que arma SVGs).
+        logo_data_url: si está, se inyecta como variable Jinja `logo_data_url`
+            en el contexto del template. Los templates lo usan para mostrar el
+            logo de la empresa del usuario (portada como background, esquina
+            superior derecha en los demás slides). Si None, los templates
+            simplemente no renderean nada del logo (el `{% if logo_data_url %}`
+            queda falsy).
     """
     template_path = f"{template_id}.html.j2"
     try:
@@ -145,8 +239,12 @@ def render_slide_html(
             f"Template no encontrado: {template_path} (en {SLIDES_DIR})"
         ) from exc
 
+    # Inyectar el logo en el contexto sin chocar con keys del LLM. Si el LLM
+    # incluyó accidentalmente "logo_data_url" en su data, el nuestro pisa.
+    template_ctx = {**data, "logo_data_url": logo_data_url}
+
     try:
-        html = template.render(**data)
+        html = template.render(**template_ctx)
     except Exception as exc:
         # Hint específico para el error más común: el LLM pasó un string donde
         # el template esperaba un objeto/lista. Le damos pistas concretas para
@@ -186,6 +284,89 @@ def render_slide_html(
         # de un archivo en /tmp no resolverían a la carpeta correcta).
         assets_url = f"file://{ASSETS_DIR.as_posix()}/"
         html = re.sub(r"""(['"])\.\./assets/""", r"\1" + assets_url, html)
+
+    # Inyectar el logo del usuario si lo tenemos. Hacemos esto post-render
+    # (en vez de modificar los 15 templates uno por uno) para mantener los
+    # .html.j2 limpios y agregar/cambiar el branding centralizado acá.
+    if logo_data_url:
+        html = _inject_user_logo(html, template_id, logo_data_url)
+
+    return html
+
+
+def _inject_user_logo(html: str, template_id: str, logo_data_url: str) -> str:
+    """Inyecta el logo del usuario en el HTML renderizado de un slide.
+
+    Dos modos según el slide:
+      - **Portadas** (template_id contiene "01_portada"): el logo va como
+        watermark centrado, semi-transparente, encima del background existente
+        (foto del bus + overlay azul).
+      - **Resto** (resumen, análisis mensual, conclusiones, etc.): logo
+        pequeño en la esquina superior derecha.
+
+    Implementación: usamos un `<div>` REAL con `background-image` (en vez de
+    `::before` pseudo-elemento) porque dom-to-pptx NO renderea pseudo-elementos.
+
+    Para el watermark, **pre-aplicamos alpha al PNG con PIL** en vez de usar
+    `opacity` CSS — dom-to-pptx ignora `opacity` y rendea el logo a 100% en
+    PPTX, perdiendo el efecto watermark. Con alpha encodeado en el PNG mismo,
+    todos los formatos (preview, PDF, PPTX) ven el watermark al 18% real.
+    """
+    is_portada = "01_portada" in template_id
+
+    if is_portada:
+        # Pre-aplicar alpha 0.18 al PNG para que se vea semi-transparente
+        # consistentemente en PDF/PPTX/preview. CSS `opacity` se ignora en PPTX.
+        watermark_url = _make_translucent_data_url(logo_data_url, alpha=0.18)
+        extra_css = (
+            ".bovapp-logo-watermark {"
+            " position: absolute;"
+            " top: 50%; left: 50%;"
+            " transform: translate(-50%, -50%);"
+            " width: 75%; height: 75%;"
+            f" background-image: url('{watermark_url}');"
+            " background-repeat: no-repeat;"
+            " background-position: center;"
+            " background-size: contain;"
+            " pointer-events: none;"
+            " z-index: 2;"
+            "}"
+            # Asegurar que el contenido del slide quede SOBRE el watermark
+            ".slide > *:not(.bovapp-logo-watermark):not(.bovapp-slide-bg):not(.bovapp-slide-overlay) { position: relative; z-index: 3; }"
+        )
+        extra_html = '<div class="bovapp-logo-watermark"></div>'
+    else:
+        # Esquina superior derecha — 72px de alto (visible en PDF/PPTX, antes
+        # 44px era demasiado chico para una hoja A4). Opacidad 1 para que se
+        # vea bien definido sin perderse en backgrounds claros.
+        extra_css = (
+            ".bovapp-corner-logo {"
+            " position: absolute;"
+            " top: 18px; right: 24px;"
+            " height: 72px;"
+            " width: auto;"
+            " z-index: 100;"
+            " opacity: 1;"
+            "}"
+        )
+        # <img> directo — dom-to-pptx maneja bien <img> con position absolute
+        extra_html = (
+            f'<img class="bovapp-corner-logo" src="{logo_data_url}" alt="logo"/>'
+        )
+
+    # Inyectar CSS antes del cierre del <style> principal
+    if "</style>" in html:
+        html = html.replace("</style>", extra_css + "</style>", 1)
+
+    # Inyectar el HTML justo después del `<div class="slide">` de apertura
+    if extra_html:
+        html = re.sub(
+            r'(<div\s+class="slide"[^>]*>)',
+            r"\1" + extra_html,
+            html,
+            count=1,
+        )
+
     return html
 
 
@@ -236,10 +417,22 @@ async def _slide_html_to_png_bytes(html: str) -> bytes:
 # ============================== Combinadores ==============================
 
 
-async def slides_to_pdf(slides: list[dict[str, Any]]) -> bytes:
+async def slides_to_pdf(
+    slides: list[dict[str, Any]],
+    *,
+    logo_data_url: str | None = None,
+) -> bytes:
     """Genera un PDF concatenando todos los slides.
 
     `slides` = [{"template": "flota/01_portada", "data": {...}}, ...]
+    `logo_data_url`: si está, se pasa a TODOS los slides como variable Jinja
+    para incluir el logo del usuario (portada como bg, esquina superior derecha
+    en los demás).
+
+    Nota: usamos `embed_assets=True` (data URLs base64) en vez de `file://`
+    porque Chromium bloquea `file://` cuando el HTML se carga vía
+    `page.set_content()` (about:blank context = no acceso a filesystem por
+    seguridad). Sin esto, las fotos de los buses no aparecen en la portada.
     """
     if not slides:
         raise DocumentRenderError("Lista de slides vacía")
@@ -250,7 +443,9 @@ async def slides_to_pdf(slides: list[dict[str, Any]]) -> bytes:
         data = slide.get("data", {})
         if not template_id:
             raise DocumentRenderError(f"Slide #{i} sin 'template'")
-        html = render_slide_html(template_id, data)
+        html = render_slide_html(
+            template_id, data, embed_assets=True, logo_data_url=logo_data_url
+        )
         try:
             pdf_bytes = await _slide_html_to_pdf_bytes(html)
         except Exception as exc:
@@ -271,7 +466,11 @@ async def slides_to_pdf(slides: list[dict[str, Any]]) -> bytes:
     return out.getvalue()
 
 
-async def slides_to_pptx_visual(slides: list[dict[str, Any]]) -> bytes:
+async def slides_to_pptx_visual(
+    slides: list[dict[str, Any]],
+    *,
+    logo_data_url: str | None = None,
+) -> bytes:
     """PPTX modo `visual`: cada slide = imagen PNG full-bleed.
 
     Calidad visual perfecta (idéntico al HTML), pero **no editable**.
@@ -286,7 +485,11 @@ async def slides_to_pptx_visual(slides: list[dict[str, Any]]) -> bytes:
         data = slide.get("data", {})
         if not template_id:
             raise DocumentRenderError(f"Slide #{i} sin 'template'")
-        html = render_slide_html(template_id, data)
+        # embed_assets=True por la misma razón que en slides_to_pdf —
+        # Playwright bloquea file:// vía set_content.
+        html = render_slide_html(
+            template_id, data, embed_assets=True, logo_data_url=logo_data_url
+        )
         try:
             png_bytes = await _slide_html_to_png_bytes(html)
         except Exception as exc:
@@ -517,37 +720,91 @@ def _replace_material_icons_with_svg(html: str) -> str:
     return _MATERIAL_ICON_RE.sub(_replace, html)
 
 
+# Captura `background: linear-gradient(rgba(...), rgba(...)), url('img.jpg');`
+# en dos grupos: (1) el linear-gradient completo, (2) la URL de la imagen.
 _GRADIENT_IMAGE_BG_RE = re.compile(
-    r"""background:\s*linear-gradient\([^;]+?url\(['"]?[^'")]+['"]?\)[^;]*?;""",
+    r"""background:\s*(linear-gradient\([^;]+?\))\s*,\s*url\(['"]?([^'")]+)['"]?\)[^;]*?;""",
     re.IGNORECASE | re.DOTALL,
 )
 
 
-def _simplify_background_for_dom2pptx(html: str) -> str:
-    """Reemplaza `background: linear-gradient(...) url('img.jpg');` por un color sólido.
+def _extract_bg_image_for_dom2pptx(html: str) -> str:
+    """Transforma `background: linear-gradient(...) url('img.jpg');` en una
+    combinación que dom-to-pptx SÍ entiende:
 
-    dom-to-pptx tiene un bug que crashea con esa combinación: arma un SVG inválido
-    donde mete la URL de la imagen como `stop-color` del gradient. Las portadas
-    del reporte usan esta sintaxis (overlay azul navy + imagen de bus de fondo).
+      1. El `background` del `.slide` queda como color sólido azul navy.
+      2. Se inyecta un `<img class="bovapp-slide-bg">` que cubre todo el slide
+         (object-fit: cover) — dom-to-pptx mapea `<img>` con position absolute
+         a Picture de PowerPoint correctamente.
+      3. Se inyecta un `<div class="bovapp-slide-overlay">` azul translúcido
+         sobre la imagen — equivalente al overlay original del gradient.
 
-    Reemplazo: dejamos solo el color sólido del overlay (azul navy #19376D) sin
-    la imagen. Las portadas perderán la imagen del bus en PPTX pero el resto del
-    diseño se mantiene.
+    Resultado: en PPTX la portada muestra la foto del bus con el overlay azul,
+    igual que en PDF/preview. Antes (versión `_simplify_background_for_dom2pptx`)
+    se perdía la imagen → quedaba azul sólido sin foto.
     """
-    return _GRADIENT_IMAGE_BG_RE.sub(
-        "background: #19376D;", html
+    match = _GRADIENT_IMAGE_BG_RE.search(html)
+    if not match:
+        return html
+
+    image_url = match.group(2)
+
+    # 1) Reemplazar el bg del .slide por color sólido azul
+    html = _GRADIENT_IMAGE_BG_RE.sub("background: #19376D;", html, count=1)
+
+    # 2) Inyectar CSS para el bg-image + overlay
+    extra_css = (
+        "<style>"
+        ".bovapp-slide-bg {"
+        " position: absolute;"
+        " top: 0; left: 0;"
+        " width: 100%; height: 100%;"
+        " object-fit: cover;"
+        " z-index: 0;"
+        " pointer-events: none;"
+        "}"
+        ".bovapp-slide-overlay {"
+        " position: absolute;"
+        " top: 0; left: 0;"
+        " width: 100%; height: 100%;"
+        " background-color: rgba(25, 55, 109, 0.78);"
+        " z-index: 1;"
+        " pointer-events: none;"
+        "}"
+        # Subir z-index del contenido para que quede sobre bg+overlay (y bajo el watermark si hay)
+        ".slide > *:not(.bovapp-slide-bg):not(.bovapp-slide-overlay):not(.bovapp-logo-watermark) {"
+        " position: relative; z-index: 3;"
+        "}"
+        "</style>"
     )
+    if "</head>" in html:
+        html = html.replace("</head>", extra_css + "</head>", 1)
+    else:
+        html = extra_css + html
+
+    # 3) Inyectar el <img> y el <div> de overlay como primeros hijos del .slide
+    bg_html = (
+        f'<img class="bovapp-slide-bg" src="{image_url}" alt=""/>'
+        f'<div class="bovapp-slide-overlay"></div>'
+    )
+    html = re.sub(
+        r'(<div\s+class="slide"[^>]*>)',
+        r"\1" + bg_html,
+        html,
+        count=1,
+    )
+    return html
 
 
 def _preprocess_html_for_pptx(html: str) -> str:
     """Aplica todas las transformaciones necesarias antes de pasar a dom-to-pptx.
 
     1. Reemplaza Material Icons (fonts) por SVGs inline (dom-to-pptx no las soporta).
-    2. Simplifica `background: gradient + url(image)` por color sólido (bug de
-       dom-to-pptx con esa combinación).
+    2. Convierte `background: gradient + url(image)` en `<img>` + `<div>` overlay
+       (dom-to-pptx no soporta esa sintaxis CSS pero sí maneja <img> reales).
     """
     html = _replace_material_icons_with_svg(html)
-    html = _simplify_background_for_dom2pptx(html)
+    html = _extract_bg_image_for_dom2pptx(html)
     return html
 
 
@@ -732,7 +989,11 @@ def _merge_pptx_files(pptx_blobs: list[bytes]) -> bytes:
     return out.getvalue()
 
 
-async def slides_to_pptx_editable(slides: list[dict[str, Any]]) -> bytes:
+async def slides_to_pptx_editable(
+    slides: list[dict[str, Any]],
+    *,
+    logo_data_url: str | None = None,
+) -> bytes:
     """PPTX modo `editable`: cada slide HTML → PPTX editable con dom-to-pptx.
 
     Estrategia:
@@ -758,7 +1019,9 @@ async def slides_to_pptx_editable(slides: list[dict[str, Any]]) -> bytes:
         # embed_assets=True es crítico: dom-to-pptx no puede cargar file:// URLs.
         # Además aplicamos pre-procesador específico para PPTX (íconos a SVG +
         # backgrounds simplificados para evitar el bug de gradient+image).
-        html = render_slide_html(template_id, data, embed_assets=True)
+        html = render_slide_html(
+            template_id, data, embed_assets=True, logo_data_url=logo_data_url
+        )
         html = _preprocess_html_for_pptx(html)
         try:
             pptx = await _slide_html_to_pptx_bytes_dom2pptx(html)
@@ -778,10 +1041,12 @@ async def slides_to_pptx_editable(slides: list[dict[str, Any]]) -> bytes:
 async def slides_to_pptx(
     slides: list[dict[str, Any]],
     mode: Literal["editable", "visual"] = "editable",
+    *,
+    logo_data_url: str | None = None,
 ) -> bytes:
     if mode == "visual":
-        return await slides_to_pptx_visual(slides)
-    return await slides_to_pptx_editable(slides)
+        return await slides_to_pptx_visual(slides, logo_data_url=logo_data_url)
+    return await slides_to_pptx_editable(slides, logo_data_url=logo_data_url)
 
 
 # ============================== Manifest helper ==============================
@@ -806,6 +1071,8 @@ async def generate_document(
     slides: list[dict[str, Any]],
     format: Literal["pdf", "pptx"],
     pptx_mode: Literal["editable", "visual"] = "editable",
+    *,
+    logo_data_url: str | None = None,
 ) -> tuple[bytes, str]:
     """Renderiza la lista de slides en el formato pedido.
 
@@ -815,15 +1082,21 @@ async def generate_document(
         pptx_mode: solo aplica si format='pptx'. 'editable' usa LibreOffice
                    (texto editable, diseño ~80%). 'visual' usa imágenes
                    (no editable, diseño 100%).
+        logo_data_url: data URL del logo del usuario (BusinessProfile.logo).
+                       Si está, los templates lo incluyen en portada y en la
+                       esquina superior derecha del resto de slides.
 
     Returns:
         (bytes_del_archivo, content_type)
     """
     if format == "pdf":
-        return await slides_to_pdf(slides), "application/pdf"
+        return (
+            await slides_to_pdf(slides, logo_data_url=logo_data_url),
+            "application/pdf",
+        )
     if format == "pptx":
         return (
-            await slides_to_pptx(slides, mode=pptx_mode),
+            await slides_to_pptx(slides, mode=pptx_mode, logo_data_url=logo_data_url),
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         )
     raise DocumentRenderError(f"Formato no soportado: {format}")

@@ -794,8 +794,17 @@ async def _exec_generate_slide_preview(
     El frontend usa el `preview_id` devuelto para mostrar el carrusel inline
     en el chat. Cuando el usuario aprieta el botón de descarga, llama al
     endpoint REST que toma este preview y genera el PDF/PPTX final.
+
+    Aplica el logo del usuario (si lo tiene en BusinessProfile.logo_path) a
+    cada slide del preview — como background semi-transparente en la portada
+    y como mini-watermark en la esquina superior derecha del resto.
     """
-    from bovapp.services.documents import DocumentRenderError, render_slide_html
+    from bovapp.models import BusinessProfile
+    from bovapp.services.documents import (
+        DocumentRenderError,
+        load_logo_data_url,
+        render_slide_html,
+    )
     from bovapp.services.slide_previews import SlidePreviewItem, save_preview
 
     slides = args.get("slides") or []
@@ -803,6 +812,14 @@ async def _exec_generate_slide_preview(
         return {"error": "Lista de slides vacía"}
 
     base_name = str(args.get("base_name") or "presentacion").strip() or "presentacion"
+
+    # Cargar el logo del user UNA VEZ (compartido entre todos los slides).
+    bp = (
+        await db.execute(
+            select(BusinessProfile).where(BusinessProfile.user_id == user_id)
+        )
+    ).scalar_one_or_none()
+    logo_data_url = load_logo_data_url(bp)
 
     rendered: list[SlidePreviewItem] = []
     for i, slide in enumerate(slides):
@@ -817,7 +834,9 @@ async def _exec_generate_slide_preview(
         try:
             # embed_assets=True para que el iframe del frontend muestre el HTML
             # sin depender de paths file:// que el browser rechazaría por CORS.
-            html = render_slide_html(template_id, data, embed_assets=True)
+            html = render_slide_html(
+                template_id, data, embed_assets=True, logo_data_url=logo_data_url
+            )
         except DocumentRenderError as exc:
             return {
                 "error": f"No se pudo renderizar el slide #{i}: {exc}",

@@ -38,6 +38,7 @@ from bovapp.services.auth import get_current_user, require_csrf
 from bovapp.services.documents import (
     DocumentRenderError,
     generate_document,
+    load_logo_data_url,
     make_filename,
     render_slide_html,
 )
@@ -121,11 +122,24 @@ async def _find_preview_spec_in_db(
     return None
 
 
+async def _load_logo_for_user(user: User, db: AsyncSession) -> str | None:
+    """Lee el BusinessProfile del user y devuelve el data URL de su logo (o None)."""
+    from bovapp.models import BusinessProfile
+
+    bp = (
+        await db.execute(
+            select(BusinessProfile).where(BusinessProfile.user_id == user.id)
+        )
+    ).scalar_one_or_none()
+    return load_logo_data_url(bp)
+
+
 def _rerender_preview(
     preview_id: str,
     user: User,
     slides_spec: list[dict[str, Any]],
     base_name: str,
+    logo_data_url: str | None = None,
 ) -> SlidePreview:
     """Re-renderiza los HTMLs de un preview a partir del spec original guardado
     en BD y lo persiste de nuevo en disco temporal (manteniendo el mismo
@@ -141,7 +155,9 @@ def _rerender_preview(
         if not isinstance(data, dict):
             data = {}
         try:
-            html = render_slide_html(template_id, data, embed_assets=True)
+            html = render_slide_html(
+                template_id, data, embed_assets=True, logo_data_url=logo_data_url
+            )
         except DocumentRenderError as exc:
             logger.warning(
                 "No se pudo re-renderizar slide #%d (%s) del preview %s: %s",
@@ -188,7 +204,12 @@ async def _require_owned_preview(
         "Reconstruyendo preview %s desde BD (cache miss): %d slides",
         preview_id, len(slides_spec),
     )
-    return _rerender_preview(preview_id, user, slides_spec, base_name)
+    # Aplicamos el logo actual del user al reconstruir. Si el user actualizó
+    # su logo entre el preview original y el cache miss, el nuevo se aplica.
+    logo_data_url = await _load_logo_for_user(user, db)
+    return _rerender_preview(
+        preview_id, user, slides_spec, base_name, logo_data_url=logo_data_url
+    )
 
 
 @router.get("/{preview_id}", response_model=SlidePreviewOut)
@@ -266,11 +287,15 @@ async def export_preview(
         {"template": s.template, "data": s.data} for s in preview.slides
     ]
 
+    # Cargar el logo del user (puede haberse actualizado desde el preview)
+    logo_data_url = await _load_logo_for_user(user, db)
+
     try:
         data, _ = await generate_document(
             slides_spec,
             format=payload.format,
             pptx_mode=payload.pptx_mode,
+            logo_data_url=logo_data_url,
         )
     except DocumentRenderError as exc:
         raise HTTPException(
