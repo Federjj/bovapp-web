@@ -33,16 +33,18 @@ export function setCsrfToken(token: string | null): void {
 }
 
 export function getCsrfToken(): string | null {
-  // 1) Si el singleton tiene el token, devolverlo
-  if (csrfToken) return csrfToken;
-  // 2) Fallback: leer la cookie bov_csrf directamente. Si existe, hidratar el
-  //    singleton para próximos calls y devolverlo.
+  // 1) SIEMPRE preferimos la cookie viva `bov_csrf`: es EXACTAMENTE lo que el
+  //    browser le manda al backend en cada request, así el double-submit
+  //    (cookie == header) matchea aunque el singleton en memoria haya quedado
+  //    desincronizado. (Pasaba cuando dos /auth/refresh concurrentes rotaban el
+  //    token: la cookie quedaba con un valor y el singleton con otro → 403.)
   const fromCookie = readCookie(CSRF_COOKIE_NAME);
   if (fromCookie) {
-    csrfToken = fromCookie;
+    csrfToken = fromCookie; // mantener el singleton en sync (debug/fallback)
     return fromCookie;
   }
-  return null;
+  // 2) Fallback: el singleton (ej. justo tras login si la cookie aún no se lee).
+  return csrfToken;
 }
 
 export function setOnUnauthorized(handler: (() => void) | null): void {

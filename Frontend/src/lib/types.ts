@@ -344,6 +344,21 @@ export interface ExpenseCreate {
   created_by?: string;
 }
 
+export interface ExpenseUpdate {
+  bus_id?: number | null;
+  fecha?: string;
+  descripcion?: string;
+  monto?: string;
+  categoria?: ExpenseCategory;
+}
+
+export interface ExtraIncomeUpdate {
+  bus_id?: number;
+  fecha?: string;
+  descripcion?: string;
+  monto?: string;
+}
+
 // ─── BusinessProfile (datos del usuario/empresa) ───
 
 export type RegimenTributario = "NRUS" | "RER" | "MYPE" | "General" | "Otro";
@@ -392,6 +407,109 @@ export interface UploadInfo {
   created_at: number;
   expires_at: number;
   file_type: AttachmentFileType;
+}
+
+// ─── Facturas / OCR (Fase 6) ───
+
+export type InvoiceKind = "gasto" | "ingreso" | "indeterminado";
+export type InvoiceFileKind = "image" | "pdf" | "xml";
+
+export interface Invoice {
+  id: number;
+  file_kind: InvoiceFileKind;
+  file_mime: string;
+  file_size_bytes: number;
+  original_filename: string;
+  kind: InvoiceKind;
+  emisor_razon_social: string | null;
+  emisor_ruc: string | null;
+  serie: string | null;
+  numero: string | null;
+  fecha_factura: string | null;
+  fecha_subida: string;
+  monto_total: string | null;
+  moneda: string;
+  descripcion: string | null;
+  confidence_score: number | null;
+  bus_id: number | null;
+  expense_id: number | null;
+  extra_income_id: number | null;
+  notes: string | null;
+  /** false = borrador (recién subida, no aparece en el listado);
+   *  true = archivada (guardada o con gasto/ingreso registrado). */
+  guardada: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvoiceExtractedItem {
+  descripcion?: string | null;
+  cantidad?: string | null;
+  monto?: number | null;
+}
+
+/** Respuesta del POST /api/invoices (upload + OCR).
+ *
+ * `invoice` viene en null si se detectó un duplicado EXACTO (mismo archivo) y
+ * no se forzó: en ese caso `duplicate_of` trae la factura existente.
+ * `possible_duplicates` son coincidencias por RUC+serie+número (aviso blando).
+ */
+export interface InvoiceUploadResult {
+  invoice: Invoice | null;
+  extracted: Record<string, unknown> & {
+    items?: InvoiceExtractedItem[];
+    sugerencia_categoria?: string | null;
+    notas_ocr?: string | null;
+  };
+  needs_date: boolean;
+  needs_bus: boolean;
+  sugerencia_categoria: string | null;
+  notas_ocr: string | null;
+  warning: string | null;
+  duplicate_of: Invoice | null;
+  possible_duplicates: Invoice[];
+}
+
+export interface InvoiceUpdate {
+  kind?: InvoiceKind;
+  emisor_razon_social?: string | null;
+  emisor_ruc?: string | null;
+  serie?: string | null;
+  numero?: string | null;
+  fecha_factura?: string | null;
+  monto_total?: string | null;
+  moneda?: string | null;
+  descripcion?: string | null;
+  bus_id?: number | null;
+  notes?: string | null;
+  guardada?: boolean;
+}
+
+export interface RegisterInvoiceAsExpense {
+  bus_id?: number | null;
+  fecha?: string | null;
+  descripcion?: string | null;
+  monto?: string | null;
+  categoria?: ExpenseCategory | null;
+}
+
+export interface RegisterInvoiceAsIncome {
+  bus_id: number;
+  fecha?: string | null;
+  descripcion?: string | null;
+  monto?: string | null;
+}
+
+export interface InvoiceListFilters {
+  kind?: InvoiceKind | null;
+  bus_id?: number | null;
+  emisor_ruc?: string | null;
+  subida_desde?: string | null;
+  subida_hasta?: string | null;
+  fecha_desde?: string | null;
+  fecha_hasta?: string | null;
+  monto_min?: string | null;
+  monto_max?: string | null;
 }
 
 // ─── Auth (Fase 7) ───

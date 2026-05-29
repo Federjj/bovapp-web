@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -16,6 +17,7 @@ from bovapp.api import (
     documents,
     expenses,
     extra_incomes,
+    invoices,
     monthly_notes,
     records,
     reports,
@@ -33,6 +35,29 @@ from bovapp.services.security import hash_password
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+
+
+async def _invoice_draft_cleanup_loop(interval_minutes: int) -> None:
+    """Loop en background que borra borradores de facturas abandonados.
+
+    Corre una vez al arrancar y después cada `interval_minutes`. Cada pasada
+    elimina los borradores (guardada=False) más viejos que `invoice_draft_ttl_hours`.
+    """
+    from bovapp.services.invoices import cleanup_orphan_invoice_drafts
+
+    interval = max(60, interval_minutes * 60)
+    ttl = settings.invoice_draft_ttl_hours
+    while True:
+        try:
+            async with SessionLocal() as db:
+                n = await cleanup_orphan_invoice_drafts(db, older_than_hours=ttl)
+            if n:
+                logger.info("Limpieza de borradores de facturas: %d eliminados", n)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Falla en la limpieza de borradores de facturas: %s", exc)
+        await asyncio.sleep(interval)
 
 
 @asynccontextmanager
@@ -102,8 +127,25 @@ async def lifespan(app: FastAPI):
             "BOOTSTRAP_ADMIN_PASSWORD en el .env para crear el primer superadmin."
         )
 
+    # Limpieza periódica de borradores de facturas huérfanos (Fase 6).
+    cleanup_task: asyncio.Task | None = None
+    interval_min = settings.invoice_draft_cleanup_interval_minutes
+    if interval_min and interval_min > 0:
+        cleanup_task = asyncio.create_task(_invoice_draft_cleanup_loop(interval_min))
+        logger.info(
+            "Limpieza de borradores de facturas activa: cada %d min, TTL %d h.",
+            interval_min, settings.invoice_draft_ttl_hours,
+        )
+
     yield
-    # Shutdown: nada por ahora
+
+    # Shutdown: cancelar la tarea de limpieza si está corriendo.
+    if cleanup_task is not None:
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -144,4 +186,5 @@ app.include_router(stt_ws.router, prefix="/api/stt", tags=["stt"])
 app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
 app.include_router(slide_previews.router, prefix="/api/slide-previews", tags=["slide-previews"])
 app.include_router(uploads.router, prefix="/api/uploads", tags=["uploads"])
+app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])
 app.include_router(business.router, prefix="/api/business", tags=["business"])

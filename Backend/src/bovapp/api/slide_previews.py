@@ -262,6 +262,66 @@ async def get_preview_slide_html(
     )
 
 
+@router.get("/{preview_id}/download/{format}")
+async def download_preview_direct(
+    preview_id: str,
+    format: Literal["pdf", "pptx"],
+    user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+):
+    """Descarga directa de PDF/PPTX del preview — regenera siempre.
+
+    Sirve directamente como respuesta HTTP. Como el preview se reconstruye
+    desde `Message.tool_calls` cuando expira el cache, este endpoint funciona
+    para CUALQUIER preview que tenga el message original en BD — sin TTL.
+
+    Es la URL que el frontend usa en su menú de descarga (en lugar del
+    POST /export + GET /api/documents/{id}/download que generaba un
+    download_id temporal de 24h).
+    """
+    from fastapi.responses import StreamingResponse
+
+    preview = await _require_owned_preview(preview_id, user, db)
+    slides_spec = [
+        {"template": s.template, "data": s.data} for s in preview.slides
+    ]
+    logo_data_url = await _load_logo_for_user(user, db)
+
+    try:
+        data, _ = await generate_document(
+            slides_spec,
+            format=format,
+            pptx_mode="editable",
+            logo_data_url=logo_data_url,
+        )
+    except DocumentRenderError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"No se pudo generar: {exc}",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Download preview falló")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, f"Falla interna: {exc}"
+        ) from exc
+
+    filename = make_filename(format, preview.base_name)
+    media_type = (
+        "application/pdf"
+        if format == "pdf"
+        else "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    )
+    import io
+    return StreamingResponse(
+        io.BytesIO(data),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, max-age=60",
+        },
+    )
+
+
 @router.post(
     "/{preview_id}/export",
     response_model=ExportPreviewResponse,

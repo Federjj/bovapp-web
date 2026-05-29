@@ -55,6 +55,16 @@ class Settings(BaseSettings):
     bootstrap_admin_password: str = ""
     bootstrap_admin_display_name: str = "Admin"
 
+    # === Fase 6: Facturas (OCR) ===
+    # Modelo de Vision para el OCR de facturas (imagen/PDF escaneado).
+    openai_vision_model: str = "gpt-4o"
+    # Limpieza de borradores huérfanos: facturas subidas que quedaron como
+    # borrador (guardada=False) y nunca se guardaron ni registraron (ej. el user
+    # cerró el navegador de golpe). Se borran las más viejas que este TTL.
+    invoice_draft_ttl_hours: int = 6
+    # Cada cuánto corre la limpieza (en minutos). 0 o menos la desactiva.
+    invoice_draft_cleanup_interval_minutes: int = 60
+
     @property
     def database_url(self) -> str:
         return (

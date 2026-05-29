@@ -129,7 +129,11 @@ async def run_chat_turn(
         # en su instruction, los agregamos al final como nota — así el agent
         # tiene los file_ids disponibles para llamar `analyze_uploaded_pdf`.
         instruction = intent.instruction
-        if attachment_prefix and "[adjunto_pdf:" not in instruction:
+        if (
+            attachment_prefix
+            and "[adjunto_pdf:" not in instruction
+            and "[factura:" not in instruction
+        ):
             instruction = (
                 f"{instruction}\n\nContexto adicional (adjuntos del usuario en este "
                 f"mensaje):\n{attachment_prefix}"
@@ -220,6 +224,17 @@ def _build_attachment_prefix(attachments: list[dict[str, str]]) -> str:
         return ""
     lines: list[str] = []
     for att in attachments:
+        # Facturas/comprobantes: vienen como `invoice_id` (persistente, ya con OCR
+        # corrido al subirse a /api/invoices). Marcador `[factura:N]` que el LLM
+        # reconoce para llamar `process_invoice`. No validamos ownership acá —
+        # process_invoice lo hace y devuelve error si no es del user.
+        inv_id = att.get("invoice_id")
+        if inv_id:
+            lines.append(
+                f"- [factura:{inv_id}] (factura/comprobante que el usuario acaba "
+                "de adjuntar — procesala con process_invoice, NO con analyze_uploaded_pdf)"
+            )
+            continue
         fid = att.get("file_id")
         if not fid:
             continue

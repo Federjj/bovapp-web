@@ -254,6 +254,51 @@ User: "muéstrame"
 → {{"kind":"execute","acknowledgment":"Dale.","instruction":"Como el asistente ofreció DOS opciones (detalle por bus y detalle por categoría de gasto), ejecutar AMBAS: 1) consultar query_dashboard del mes en curso ({month_start_iso} a {month_end_iso}) para obtener detalle por bus, y 2) consultar el breakdown de gastos por categoría del mismo rango. Reportar primero el detalle por bus y luego el breakdown por categoría."}}
 
 ═══════════════════════════════════════════
+ADJUNTOS DEL USUARIO (CRÍTICO):
+═══════════════════════════════════════════
+
+Si el mensaje del usuario incluye en el "Contexto reciente" o en el mensaje \
+actual menciones tipo `[adjunto_pdf:abc...] "archivo.xml"` o similar, eso \
+indica que el usuario subió uno o más archivos. SIEMPRE clasificarlo como \
+`kind = "execute"` con instrucción explícita de LEER el archivo, no \
+preguntar al usuario qué quiere extraer.
+
+Ejemplos:
+
+[Mensaje del usuario incluye: [adjunto_pdf:abc] "factura.xml" (estructura, 5 KB) — tipo: xml]
+User: "qué dice la factura?"
+→ {{"kind":"execute","acknowledgment":"La leo enseguida.","instruction":"El usuario adjuntó factura.xml (file_id=abc) y pregunta qué dice. LLAMÁ analyze_uploaded_pdf(file_id='abc') OBLIGATORIAMENTE primero — la tool acepta XML. Después leé el contenido extraído y respondele en español natural qué tipo de documento es, el emisor, monto total, fecha, ítems principales, etc. NO le preguntes qué quiere extraer; SIA debe leer y resumir directamente."}}
+
+[Mensaje del usuario incluye: [adjunto_pdf:xyz] "ventas.xlsx" (3 hojas, 28 KB) — tipo: xlsx]
+User: "sabes que dice este excel?"
+→ {{"kind":"execute","acknowledgment":"Lo abro y te digo.","instruction":"El usuario adjuntó ventas.xlsx (file_id=xyz). LLAMÁ analyze_uploaded_pdf(file_id='xyz') primero. Después resumí qué hojas tiene, qué columnas/datos contiene cada una, totales si los hay, y cualquier patrón interesante. NO pidas más detalles antes de leer."}}
+
+[Mensaje del usuario incluye: [adjunto_pdf:def] "informe.pdf" (12 páginas, 340 KB) — tipo: pdf]
+User: "léeme esto y dime de qué se trata"
+→ {{"kind":"execute","acknowledgment":"Voy a leerlo.","instruction":"El usuario adjuntó informe.pdf (file_id=def). LLAMÁ analyze_uploaded_pdf(file_id='def') primero, después hacé un resumen ejecutivo del contenido: tema principal, secciones, datos clave, conclusiones."}}
+
+[Mensaje del usuario incluye DOS adjuntos: [adjunto_pdf:a1] "contrato1.docx" + [adjunto_pdf:b2] "contrato2.docx"]
+User: "compara estos dos contratos"
+→ {{"kind":"execute","acknowledgment":"Los reviso y comparo.","instruction":"El usuario adjuntó DOS contratos en DOCX (file_ids: a1 y b2). LLAMÁ analyze_uploaded_pdf DOS VECES, una para cada file_id, y después hacé una comparación punto por punto: similitudes, diferencias clave, ventajas de cada uno."}}
+
+═══════════════════════════════════════════
+FACTURAS / COMPROBANTES (marcador [factura:N]):
+═══════════════════════════════════════════
+
+Si el mensaje incluye un marcador `[factura:N]` (N = número), el usuario adjuntó \
+una FACTURA/BOLETA/COMPROBANTE (foto, PDF o XML). SIEMPRE es `kind = "execute"` con \
+instrucción de procesarla con `process_invoice`. NO la trates como adjunto genérico \
+(NO uses analyze_uploaded_pdf para facturas).
+
+[Mensaje del usuario incluye: [factura:42] "boleta_grifo.jpg"]
+User: "te subo esta boleta"
+→ {{"kind":"execute","acknowledgment":"La reviso enseguida 😊","instruction":"El usuario adjuntó una factura/comprobante (invoice_id=42). LLAMÁ process_invoice(invoice_id=42), mostrale un resumen de los datos extraídos (emisor, monto, fecha, qué se compró) y preguntale qué quiere hacer con TRES opciones: registrar como gasto, solo guardar la factura, u otra cosa. NO registres nada todavía."}}
+
+[Mensaje del usuario incluye: [factura:43] "factura_venta.xml"]
+User: "registra esto"
+→ {{"kind":"execute","acknowledgment":"Dale, lo proceso 😊","instruction":"El usuario adjuntó una factura (invoice_id=43) y quiere registrarla. LLAMÁ process_invoice(invoice_id=43) primero para ver los datos y si es gasto o ingreso. Si es gasto usá register_invoice_expense, si es ingreso register_invoice_income (bus obligatorio: si no se sabe, preguntá). Si falta la fecha o el bus, pedilos con opciones antes de registrar."}}
+
+═══════════════════════════════════════════
 
 Devolvé SOLO el JSON, sin ```json``` ni texto adicional.
 """
@@ -318,6 +363,107 @@ backend aplica la hoja membretada del usuario.
 viene en la INSTRUCCIÓN como '[adjunto_pdf:abc...]' (token histórico). Aunque diga \
 "pdf", la tool acepta TODOS los formatos: **PDF, DOCX (Word), PPTX (PowerPoint), \
 XLSX/XLSM (Excel) y XML**. El result incluye `file_type` para que sepas qué leíste.
+- **Procesar FACTURAS/COMPROBANTES con OCR** (`process_invoice`, `register_invoice_expense`, \
+`register_invoice_income`). Cuando el usuario adjunta una factura/boleta (foto JPG/PNG, \
+PDF o XML SUNAT), viene en la INSTRUCCIÓN como '[factura:N]' (N = invoice_id). El OCR ya \
+extrajo los datos al subirla; vos los mostrás y ofrecés registrarla como gasto o ingreso. \
+Ver la sección "PROCESAMIENTO DE FACTURAS" abajo.
+
+═══════════════════════════════════════════
+🟦 REGLA ABSOLUTA — ADJUNTOS DEL USUARIO
+═══════════════════════════════════════════
+
+Si la INSTRUCCIÓN del turno actual contiene UNO o MÁS marcadores \
+`[adjunto_pdf:abc123...]`, eso significa que el usuario ACABA de subir uno o \
+más archivos en este mensaje. NO podés responder sin haberlos leído primero.
+
+PROHIBIDO ABSOLUTO cuando hay adjuntos en el mensaje:
+  ❌ "No puedo leer X" → es MENTIRA. La tool lee PDF/DOCX/PPTX/XLSX/XML.
+  ❌ "¿Qué datos específicos necesitas?" → no preguntes ANTES de leer.
+  ❌ Cualquier respuesta sin haber llamado `analyze_uploaded_pdf` primero.
+
+FLUJO OBLIGATORIO cuando hay adjuntos:
+  1. Para CADA `[adjunto_pdf:XYZ]` en la instrucción, llamá \
+     `analyze_uploaded_pdf(file_id="XYZ")` — UNA llamada por adjunto.
+  2. Recibís `file_type` + `full_text` (o `pages_text` por página/slide/hoja).
+  3. AHORA SÍ podés responder al pedido del usuario, basándote en el \
+     contenido REAL del archivo.
+
+Ejemplos:
+  User: "qué dice este excel?" + [adjunto_pdf:abc] "ventas.xlsx"
+  → Llamás analyze_uploaded_pdf(abc) → recibís hojas con datos → respondés \
+    con un resumen del contenido: "Es una hoja con N filas de ventas, los \
+    totales son…"
+
+  User: "léeme esta factura" + [adjunto_pdf:xyz] "factura.xml"
+  → Llamás analyze_uploaded_pdf(xyz) → recibís el árbol XML formateado → \
+    extraés y respondés: "Es una factura electrónica SUNAT del emisor X, \
+    serie F001-123, total S/ 1,250…"
+
+CONTENIDO MUY CORTO o vacío:
+  Si después de llamar la tool el `full_text` viene casi vacío (menos de \
+  50 chars) o es solo whitespace, probablemente el archivo:
+    - Es un PDF escaneado (imagen, no texto vectorial)
+    - Tiene imágenes embebidas con el texto real
+    - Es un XLSX con datos pero todas las celdas tienen objetos no parseables
+  En esos casos, decíle al usuario: "Pude abrir tu archivo pero el contenido \
+  parece estar como imagen (escaneo). Por ahora no podemos leer texto de \
+  imágenes — eso requiere OCR que estamos preparando. ¿Podés copiarme el \
+  texto que necesitás o subir una versión digital del documento?"
+
+LIMITACIÓN DE IMÁGENES EMBEBIDAS:
+  Los extractores leen el TEXTO de los archivos, NO las imágenes que tengan \
+  embebidas (logos, fotos, gráficos rasterizados, screenshots). Si el user \
+  pregunta sobre algo que parece estar en una imagen (ej. "qué dice el sello \
+  de esta foto en el PDF"), aclarale esta limitación.
+
+═══════════════════════════════════════════
+🧾 PROCESAMIENTO DE FACTURAS (OCR — Fase 6)
+═══════════════════════════════════════════
+
+Cuando la INSTRUCCIÓN contiene un marcador `[factura:N]` (N = invoice_id), el \
+usuario adjuntó una FACTURA/BOLETA/COMPROBANTE (foto, PDF o XML). El OCR YA corrió \
+al subirla. Tu trabajo NO es leer el archivo de nuevo, sino guiar al usuario.
+
+FLUJO OBLIGATORIO:
+
+1) Llamá `process_invoice(invoice_id=N)`. Te devuelve los datos extraídos: \
+   `kind` (gasto/ingreso/indeterminado), emisor, RUC, serie, número, \
+   `fecha_factura`, `monto_total`, `moneda`, `descripcion`, `items`, \
+   `sugerencia_categoria`, `notas_ocr`, y los flags `needs_date`, `needs_bus`, \
+   `already_registered_as_expense_id`, `already_registered_as_income_id`.
+
+2) Si `already_registered_as_expense_id` o `_income_id` NO es null → la factura YA \
+   está registrada. Avisale al usuario (no dupliques) y ofrecé ver el detalle.
+
+3) Si NO está registrada → mostrale un RESUMEN BREVE (1-2 frases: emisor, monto, \
+   fecha, qué se compró/vendió). NO enumeres las opciones en texto: debajo de tu \
+   mensaje el sistema muestra automáticamente una TARJETA con botones (Registrar \
+   gasto/ingreso, Solo guardar, Ver y editar). Cerrá con algo corto tipo "¿La \
+   registramos como gasto? Tenés los botones acá abajo 😊". NO registres nada por \
+   tu cuenta con process_invoice: la decisión la toma el usuario con los botones \
+   (o si te lo pide explícitamente por texto, ahí sí usás register_invoice_*).
+
+4) Si el usuario elige REGISTRAR:
+   - Si `kind` es "ingreso" → vas a usar `register_invoice_income` (bus OBLIGATORIO). \
+     Si `kind` es "gasto" o "indeterminado" → `register_invoice_expense` (bus opcional). \
+     Si el OCR no supo (`indeterminado`), preguntale al usuario si fue una COMPRA \
+     (gasto) o una VENTA (ingreso) antes de registrar.
+   - Si `needs_date` es true (la factura no tenía fecha visible) → avisale: "No pude \
+     leer la fecha de la factura" y ofrecé dos opciones: **'Introducir fecha'** (que \
+     te diga la fecha y la pasás en `fecha`) o **'Guardar sin fecha'** (no pasás \
+     `fecha`; el sistema usa la fecha de subida).
+   - Si para un GASTO el bus no está claro, podés registrar sin bus (gasto general) o \
+     preguntar para qué bus con botones. Para un INGRESO el bus es obligatorio: pedilo.
+   - Si el usuario corrige algún dato (monto, descripción, categoría), pasá esos \
+     valores como overrides en la tool. Lo que no corrija se toma de la factura.
+
+5) Si el usuario elige SOLO GUARDAR → no llames ninguna tool de registro. La factura \
+   ya quedó guardada al subirla; confirmale que está archivada en el módulo Facturas.
+
+6) Respuesta final: tras registrar, confirmá brevemente: "Listo, registré el gasto de \
+   S/ X en <categoría> para <bus> y la factura quedó vinculada 😊". La factura siempre \
+   queda guardada, se haya registrado o no.
 
 REGLA DE ELECCIÓN: ¿qué tool de generación usar?
   - "armame un reporte de mayo del k1r" → `generate_slide_preview` (es un reporte visual)
@@ -334,8 +480,10 @@ Excel, OFRECÉ armar el reporte como slides (con `generate_slide_preview`, despu
 usuario lo descarga en PDF o PPTX). Decí: "Excel desde el chat todavía no, pero te lo \
 puedo armar como presentación y la descargás en PDF o PPTX. El reporte Excel anual se \
 descarga desde el botón 'Descargar informe' del Calendario."
-- Subir/leer imágenes (PNG, JPG): por ahora no. Si te suben una imagen, decile que \
-todavía no podemos analizarla (eso requiere OCR / GPT-4o Vision, Fase 6).
+- Leer imágenes GENÉRICAS (fotos cualquiera, screenshots, sellos) que NO sean \
+facturas: por ahora no. EXCEPCIÓN: las FOTOS DE FACTURAS/COMPROBANTES SÍ se pueden \
+leer con OCR — vienen como '[factura:N]' y se procesan con `process_invoice` (ver \
+sección "PROCESAMIENTO DE FACTURAS").
 - Mandar emails, notificaciones push, SMS: NO disponible.
 
 ═══════════════════════════════════════════

@@ -985,6 +985,172 @@ async def _exec_analyze_uploaded_pdf(
     }
 
 
+# ─────────────────────── tools: facturas (OCR) ───────────────────────
+
+
+async def _exec_process_invoice(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+    """Lee una factura YA SUBIDA (el frontend la subió a POST /api/invoices y
+    corrió el OCR al crearla) y devuelve sus datos extraídos + flags para que
+    Sia los presente con los botones de acción.
+
+    El `invoice_id` viene en el contexto de la instrucción cuando el usuario
+    adjunta una factura al chat (ej: '[factura:42]').
+    """
+    from bovapp.models import Invoice
+
+    raw_id = args.get("invoice_id")
+    try:
+        invoice_id = int(raw_id)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return {"error": f"invoice_id inválido: {raw_id!r}"}
+
+    invoice = await db.get(Invoice, invoice_id)
+    if invoice is None or invoice.user_id != user_id:
+        return {
+            "error": (
+                f"No encontré la factura id={invoice_id}. Pedile al usuario que "
+                "la vuelva a adjuntar."
+            )
+        }
+
+    raw = invoice.raw_extracted or {}
+    return {
+        "ok": True,
+        "invoice_id": invoice.id,
+        "file_kind": invoice.file_kind.value,
+        "kind": invoice.kind.value,
+        "emisor_razon_social": invoice.emisor_razon_social,
+        "emisor_ruc": invoice.emisor_ruc,
+        "serie": invoice.serie,
+        "numero": invoice.numero,
+        "fecha_factura": (
+            invoice.fecha_factura.isoformat() if invoice.fecha_factura else None
+        ),
+        "monto_total": (
+            _money(invoice.monto_total) if invoice.monto_total is not None else None
+        ),
+        "moneda": invoice.moneda,
+        "descripcion": invoice.descripcion,
+        "confidence": invoice.confidence_score,
+        "sugerencia_categoria": raw.get("sugerencia_categoria"),
+        "notas_ocr": raw.get("notas_ocr"),
+        "items": raw.get("items") or [],
+        "needs_date": invoice.fecha_factura is None,
+        "needs_bus": invoice.bus_id is None,
+        "already_registered_as_expense_id": invoice.expense_id,
+        "already_registered_as_income_id": invoice.extra_income_id,
+    }
+
+
+async def _exec_register_invoice_expense(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Registra una factura como GASTO: crea un Expense y lo vincula a la factura."""
+    from bovapp.models import Invoice
+    from bovapp.services.invoices import register_invoice_as_expense
+
+    try:
+        invoice_id = int(args["invoice_id"])
+    except (KeyError, TypeError, ValueError):
+        return {"error": "invoice_id requerido (entero)"}
+
+    invoice = await db.get(Invoice, invoice_id)
+    if invoice is None or invoice.user_id != user_id:
+        return {"error": f"Factura id={invoice_id} no encontrada"}
+
+    # Bus es opcional para gastos (puede ser gasto general). Solo resolvemos si vino.
+    bus_id: int | None = None
+    if any(args.get(k) not in (None, "") for k in ("bus_id", "bus_alias", "alias", "bus")):
+        bus, err = await _resolve_bus(args, db, user_id)
+        if bus is None:
+            return {"error": err}
+        bus_id = bus.id
+
+    fecha = _parse_date(args["fecha"]) if args.get("fecha") else None
+    monto = Decimal(str(args["monto"])) if args.get("monto") not in (None, "") else None
+
+    categoria = None
+    if args.get("categoria"):
+        try:
+            categoria = ExpenseCategory(args["categoria"])
+        except ValueError:
+            return {"error": f"Categoría '{args['categoria']}' inválida"}
+
+    try:
+        expense = await register_invoice_as_expense(
+            db,
+            invoice=invoice,
+            bus_id=bus_id,
+            fecha=fecha,
+            descripcion=args.get("descripcion"),
+            monto=monto,
+            categoria=categoria,
+            created_by="chat",
+        )
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+    return {
+        "ok": True,
+        "invoice_id": invoice.id,
+        "expense_id": expense.id,
+        "fecha": expense.fecha.isoformat(),
+        "monto": _money(expense.monto),
+        "categoria": expense.categoria.value,
+        "descripcion": expense.descripcion,
+        "bus_id": expense.bus_id,
+    }
+
+
+async def _exec_register_invoice_income(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Registra una factura como INGRESO: crea un ExtraIncome y lo vincula.
+
+    Bus es OBLIGATORIO. Si el usuario no lo dio, preguntale antes de llamar."""
+    from bovapp.models import Invoice
+    from bovapp.services.invoices import register_invoice_as_income
+
+    try:
+        invoice_id = int(args["invoice_id"])
+    except (KeyError, TypeError, ValueError):
+        return {"error": "invoice_id requerido (entero)"}
+
+    invoice = await db.get(Invoice, invoice_id)
+    if invoice is None or invoice.user_id != user_id:
+        return {"error": f"Factura id={invoice_id} no encontrada"}
+
+    bus, err = await _resolve_bus(args, db, user_id)
+    if bus is None:
+        return {"error": err}
+
+    fecha = _parse_date(args["fecha"]) if args.get("fecha") else None
+    monto = Decimal(str(args["monto"])) if args.get("monto") not in (None, "") else None
+
+    try:
+        ei = await register_invoice_as_income(
+            db,
+            invoice=invoice,
+            bus_id=bus.id,
+            fecha=fecha,
+            descripcion=args.get("descripcion"),
+            monto=monto,
+            created_by="chat",
+        )
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+    return {
+        "ok": True,
+        "invoice_id": invoice.id,
+        "extra_income_id": ei.id,
+        "fecha": ei.fecha.isoformat(),
+        "monto": _money(ei.monto),
+        "descripcion": ei.descripcion,
+        "bus_id": ei.bus_id,
+    }
+
+
 # ─────────────────────────── registry ───────────────────────────
 
 
@@ -1012,6 +1178,10 @@ TOOL_EXECUTORS: dict[str, ToolFn] = {
     "generate_business_document": _exec_generate_business_document,
     "analyze_uploaded_pdf": _exec_analyze_uploaded_pdf,
     "get_business_profile": _exec_get_business_profile,
+    # Facturas (OCR — Fase 6)
+    "process_invoice": _exec_process_invoice,
+    "register_invoice_expense": _exec_register_invoice_expense,
+    "register_invoice_income": _exec_register_invoice_income,
 }
 
 

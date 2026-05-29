@@ -6,7 +6,7 @@ import { useChat } from "@/lib/useChat";
 import { useTts } from "@/lib/useTts";
 import { useStt } from "@/lib/useStt";
 import ConversationList from "@/components/chat/ConversationList";
-import ChatInput from "@/components/chat/ChatInput";
+import ChatInput, { type InputAttachment } from "@/components/chat/ChatInput";
 import MessageBubble from "@/components/chat/MessageBubble";
 import PendingTurn from "@/components/chat/PendingTurn";
 
@@ -110,7 +110,7 @@ export default function ChatPage() {
   // Wrapper de sendMessage que corta audio y graba al enviar
   const handleSendMessage = (
     content: string,
-    attachments?: { file_id: string; name: string }[]
+    attachments?: InputAttachment[]
   ) => {
     stopTts();
     if (stt.status !== "idle") stt.stop();
@@ -118,11 +118,15 @@ export default function ChatPage() {
     stt.reset();
     chat.sendMessage(
       content,
-      attachments?.map((a) => ({
-        file_id: a.file_id,
-        kind: "pdf",
-        display_name: a.name,
-      })),
+      attachments?.map((a) =>
+        a.kind === "factura"
+          ? {
+              invoice_id: a.invoice_id,
+              kind: "factura" as const,
+              display_name: a.name,
+            }
+          : { file_id: a.file_id, kind: "pdf" as const, display_name: a.name }
+      ),
       { ttsEnabled: !muted },
     );
     setInputText("");

@@ -5,6 +5,7 @@ from bovapp.models.conversation import Conversation, Message, MessageRole
 from bovapp.models.daily_record import DailyRecord
 from bovapp.models.expense import Expense, ExpenseCategory
 from bovapp.models.extra_income import ExtraIncome
+from bovapp.models.invoice import Invoice, InvoiceFileKind, InvoiceKind
 from bovapp.models.monthly_note import MonthlyNote
 from bovapp.models.tarifa import Tarifa
 from bovapp.models.user import User
@@ -19,6 +20,9 @@ __all__ = [
     "Expense",
     "ExpenseCategory",
     "ExtraIncome",
+    "Invoice",
+    "InvoiceFileKind",
+    "InvoiceKind",
     "MonthlyNote",
     "Conversation",
     "Message",

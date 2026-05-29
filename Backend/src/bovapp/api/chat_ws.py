@@ -8,7 +8,8 @@ Cliente → Servidor (JSON):
     "conversation_id": int | null,
     "content": str,
     "attachments": [                      # opcional
-      {"file_id": str, "kind": "pdf"}     # kind por ahora solo "pdf"
+      {"file_id": str, "kind": "pdf"},    # archivo temporal (PDF/DOCX/XLSX/XML)
+      {"invoice_id": int, "kind": "factura"}  # factura ya subida a /api/invoices
     ],
     "tts_enabled": bool                   # opcional, default true. Cuando false,
                                            # el server NO llama a ElevenLabs (no
@@ -85,6 +86,20 @@ async def chat_ws(ws: WebSocket) -> None:
                 for item in raw_attachments:
                     if not isinstance(item, dict):
                         continue
+                    # Facturas: el frontend las sube a /api/invoices (persistente,
+                    # con OCR) y manda `invoice_id` acá. Se procesan con process_invoice.
+                    inv_id = item.get("invoice_id")
+                    if inv_id is not None:
+                        try:
+                            inv_id_int = int(inv_id)
+                        except (TypeError, ValueError):
+                            continue
+                        attachments.append({
+                            "invoice_id": str(inv_id_int),
+                            "kind": "factura",
+                        })
+                        continue
+                    # Archivos temporales (PDF/DOCX/PPTX/XLSX/XML): `file_id`.
                     fid = item.get("file_id")
                     if not isinstance(fid, str) or not fid:
                         continue

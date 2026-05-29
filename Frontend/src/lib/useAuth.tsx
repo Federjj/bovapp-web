@@ -19,7 +19,16 @@ import {
 } from "react";
 import { api } from "@/lib/api";
 import { setCsrfToken, setOnUnauthorized } from "@/lib/authState";
-import type { AuthUser, LoginRequest } from "@/lib/types";
+import type { AuthUser, LoginRequest, LoginResponse } from "@/lib/types";
+
+// Dedup del /auth/refresh inicial: React StrictMode invoca el effect de mount DOS
+// veces en dev, lo que disparaba dos /refresh concurrentes que rotaban el CSRF y
+// dejaban cookie/singleton desincronizados. Compartimos UNA sola promesa por carga.
+let _initialRefresh: Promise<LoginResponse> | null = null;
+function initialRefreshOnce(): Promise<LoginResponse> {
+  if (!_initialRefresh) _initialRefresh = api.authRefresh();
+  return _initialRefresh;
+}
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -71,8 +80,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (async () => {
       try {
         // /auth/refresh nos devuelve un nuevo csrf_token + user. Si no hay
-        // refresh cookie válida tira 401 y entramos al catch.
-        const res = await api.authRefresh();
+        // refresh cookie válida tira 401 y entramos al catch. Dedup vía
+        // initialRefreshOnce() para que StrictMode no dispare dos refresh.
+        const res = await initialRefreshOnce();
         if (cancelled) return;
         setCsrfToken(res.csrf_token);
         setUser(res.user);

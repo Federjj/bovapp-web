@@ -5,6 +5,7 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  Receipt,
   SendHorizontal,
   Square,
   X,
@@ -14,35 +15,46 @@ import type { UploadInfo } from "@/lib/types";
 
 export type RecordingStatus = "idle" | "connecting" | "listening" | "finalizing" | "error";
 
-/** Adjunto local del input (archivo ya subido al backend, listo para enviar con el mensaje).
- *  Soporta PDF, DOCX, PPTX, XLSX/XLSM y XML — el `file_type` lo usa la UI para mostrar
- *  el icono correcto y la unidad de páginas (página/slide/hoja/etc.). */
+/** Adjunto local del input (ya subido al backend, listo para enviar con el mensaje).
+ *  - `document`: PDF/DOCX/PPTX/XLSX/XML → upload temporal, viaja con `file_id`.
+ *  - `factura`: imagen/PDF/XML de comprobante → /api/invoices, viaja con `invoice_id`. */
 export interface InputAttachment {
-  file_id: string;
+  kind: "document" | "factura";
+  file_id?: string;
+  invoice_id?: number;
   name: string;
-  pages: number;
   size_bytes: number;
-  file_type?: "pdf" | "docx" | "pptx" | "xlsx" | "xml";
+  pages?: number;
+  file_type?: "pdf" | "docx" | "pptx" | "xlsx" | "xml" | "image";
 }
 
-/** Texto resumen "{N} páginas/slides/hojas" según el tipo de archivo.
- *  Para DOCX y XML no tiene sentido contar "páginas" (la extracción no las
- *  preserva), así que mostramos solo el tipo. */
+/** Clave estable para React (file_id para docs, inv-<id> para facturas). */
+function _attachmentKey(a: InputAttachment): string {
+  return a.kind === "factura" ? `inv-${a.invoice_id}` : (a.file_id ?? a.name);
+}
+
+/** Texto resumen según el tipo de archivo. */
 function _formatAttachmentMeta(a: InputAttachment): string {
+  if (a.kind === "factura") return "factura / comprobante";
   switch (a.file_type) {
     case "pptx":
-      return `${a.pages} ${a.pages === 1 ? "slide" : "slides"}`;
+      return `${a.pages ?? 0} ${a.pages === 1 ? "slide" : "slides"}`;
     case "xlsx":
-      return `${a.pages} ${a.pages === 1 ? "hoja" : "hojas"}`;
+      return `${a.pages ?? 0} ${a.pages === 1 ? "hoja" : "hojas"}`;
     case "docx":
       return "documento Word";
     case "xml":
       return "archivo XML";
     case "pdf":
     default:
-      return `${a.pages} ${a.pages === 1 ? "página" : "páginas"}`;
+      return `${a.pages ?? 0} ${a.pages === 1 ? "página" : "páginas"}`;
   }
 }
+
+const MAX_INVOICE_BYTES = 15 * 1024 * 1024; // alineado con el backend (facturas)
+const FACTURA_INPUT_ACCEPT =
+  "image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,.pdf," +
+  "application/xml,text/xml,.xml";
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // alineado con el backend
 
@@ -95,6 +107,7 @@ export default function ChatInput({
 }) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const facturaRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<InputAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -129,7 +142,9 @@ export default function ChatInput({
     // Permitir enviar SOLO adjunto sin texto (ej: "esto es un PDF, decime qué dice")
     // pero el back requiere content no-vacío. Si solo hay adjunto y no hay texto,
     // metemos un texto por defecto.
-    const effective = t || (attachments.length > 0 ? "Mirá este archivo." : "");
+    const hasFactura = attachments.some((a) => a.kind === "factura");
+    const defaultText = hasFactura ? "Te paso esta factura." : "Mirá este archivo.";
+    const effective = t || (attachments.length > 0 ? defaultText : "");
     if (!effective || disabled || isRecording) return;
     onSend(effective, attachments);
     setAttachments([]);
@@ -172,6 +187,7 @@ export default function ChatInput({
       setAttachments((prev) => [
         ...prev,
         {
+          kind: "document",
           file_id: info.file_id,
           name: info.original_name,
           pages: info.pages,
@@ -187,11 +203,61 @@ export default function ChatInput({
     }
   };
 
+  const onFacturaPick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploadError(null);
+    if (file.size > MAX_INVOICE_BYTES) {
+      setUploadError(
+        `Archivo demasiado grande: ${(file.size / 1024 / 1024).toFixed(1)} MB (máx 15 MB)`
+      );
+      return;
+    }
+    setUploading(true);
+    try {
+      // Sube a /api/invoices (corre el OCR y crea un borrador). Sin force: si es
+      // el MISMO archivo que una factura ya archivada, avisamos y no adjuntamos.
+      const res = await api.uploadInvoice(file);
+      if (!res.invoice) {
+        const dupId = res.duplicate_of?.id;
+        setUploadError(
+          dupId
+            ? `Esa factura ya la subiste (#${dupId}). Mirala en el módulo Facturas.`
+            : "No se pudo procesar la factura."
+        );
+        return;
+      }
+      const inv = res.invoice;
+      setAttachments((prev) => [
+        ...prev,
+        {
+          kind: "factura",
+          invoice_id: inv.id,
+          name: inv.original_filename,
+          size_bytes: inv.file_size_bytes,
+          file_type: inv.file_kind,
+        },
+      ]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "No se pudo subir la factura";
+      setUploadError(msg);
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const removeAttachment = async (idx: number) => {
     const a = attachments[idx];
     setAttachments((prev) => prev.filter((_, i) => i !== idx));
-    // Borrado optimista en backend (no bloqueamos UX si falla)
-    if (a) api.deleteUpload(a.file_id).catch(() => {});
+    if (!a) return;
+    // Borrado optimista en backend (no bloqueamos UX si falla). Para facturas
+    // borramos el borrador; para documentos, el upload temporal.
+    if (a.kind === "factura" && a.invoice_id != null) {
+      api.deleteInvoice(a.invoice_id).catch(() => {});
+    } else if (a.file_id) {
+      api.deleteUpload(a.file_id).catch(() => {});
+    }
   };
 
   const showPartial = isRecording && partialText.length > 0;
@@ -207,10 +273,14 @@ export default function ChatInput({
           <div className="mb-2 flex flex-wrap gap-1.5">
             {attachments.map((a, i) => (
               <div
-                key={a.file_id}
+                key={_attachmentKey(a)}
                 className="inline-flex items-center gap-2 max-w-[300px] pl-2 pr-1 py-1 rounded-md bg-brand-50 border border-brand-200 text-brand"
               >
-                <FileText size={14} className="flex-none" />
+                {a.kind === "factura" ? (
+                  <Receipt size={14} className="flex-none" />
+                ) : (
+                  <FileText size={14} className="flex-none" />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="text-[12px] font-semibold truncate">{a.name}</div>
                   <div className="text-[10px] text-brand/70 leading-none">
@@ -249,7 +319,14 @@ export default function ChatInput({
             onChange={onFilePick}
             className="hidden"
           />
-          {/* Botón adjuntar — ahora activo */}
+          <input
+            ref={facturaRef}
+            type="file"
+            accept={FACTURA_INPUT_ACCEPT}
+            onChange={onFacturaPick}
+            className="hidden"
+          />
+          {/* Adjuntar documento (para leer) */}
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
@@ -267,6 +344,21 @@ export default function ChatInput({
             ) : (
               <Paperclip size={18} />
             )}
+          </button>
+          {/* Adjuntar factura/boleta (foto, PDF o XML) → OCR */}
+          <button
+            type="button"
+            onClick={() => facturaRef.current?.click()}
+            disabled={uploading || disabled}
+            title={
+              uploading
+                ? "Subiendo…"
+                : "Subir una factura/boleta (foto, PDF o XML) para registrarla"
+            }
+            className="w-9 h-9 grid place-items-center rounded-md text-fg-2 hover:bg-bg hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            aria-label="Subir factura"
+          >
+            <Receipt size={18} />
           </button>
 
           {/* Wrapper relativo para overlay del partial */}

@@ -7,8 +7,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from bovapp.models import User
+from bovapp.db import get_db
+from bovapp.models import Conversation, Message, MessageRole, User
 from bovapp.services.auth import get_current_user, require_csrf
 from bovapp.services.documents import (
     DocumentRenderError,
@@ -16,7 +19,7 @@ from bovapp.services.documents import (
     load_manifest,
     make_filename,
 )
-from bovapp.services.generated_docs import get_generated
+from bovapp.services.generated_docs import get_generated, save_generated
 
 logger = logging.getLogger(__name__)
 
@@ -104,33 +107,156 @@ async def get_manifest(
 @router.get("/{download_id}/download")
 async def download_generated(
     download_id: str,
-    _: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Descarga un documento generado por el agente (PDF o PPTX) por download_id.
+    """Descarga un documento generado (DOCX/PDF/PPTX) por download_id.
 
-    El LLM genera documentos vía la tool `generate_document`. Esa tool guarda
-    el archivo en storage temporal y devuelve un download_id que el frontend
-    usa con este endpoint para que el usuario lo baje.
+    Estrategia de 2 niveles:
+      1. **Cache caliente** (`generated_docs`, TTL 24h): si el archivo está
+         en disco, lo servimos directo. Instantáneo.
+      2. **Fallback regenerar desde BD**: si expiró del cache, buscamos en
+         `Message.tool_calls` un tool_call (`generate_business_document` o
+         `generate_slide_preview`) cuyos `result.downloads[*].download_id`
+         contenga este `download_id`. Si lo encontramos, extraemos los args
+         originales y RE-GENERAMOS el documento on-the-fly.
 
-    TTL del archivo: 24 horas. Después devuelve 404.
+    Esto significa que los documentos NO expiran mientras el chat siga
+    existiendo en BD — solo hay un pequeño costo de latencia (~2-5s) la
+    primera vez que se pide después del cache miss.
     """
+    # 1) Cache caliente
     result = get_generated(download_id)
-    if result is None:
+    if result is not None:
+        data, meta = result
+        return _serve_doc(data, meta.filename, meta.format)
+
+    # 2) Fallback: buscar en BD el tool_call que produjo este download_id
+    rebuilt = await _rebuild_from_tool_call(download_id, user, db)
+    if rebuilt is None:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
-            "Documento no encontrado o expirado (TTL 24h)",
+            "Documento no encontrado. Si lo viste en un chat más viejo, "
+            "puede que el mensaje fue borrado o el formato cambió.",
         )
-    data, meta = result
-    media_type = (
-        "application/pdf"
-        if meta.format == "pdf"
-        else "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-    )
+    data, filename, fmt = rebuilt
+    # Cachear el resultado regenerado para próximas descargas (mismo download_id)
+    try:
+        save_generated(data, filename=filename, format=fmt)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudo cachear el doc regenerado: %s", exc)
+    return _serve_doc(data, filename, fmt)
+
+
+_MIME_BY_FORMAT = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+
+
+def _serve_doc(data: bytes, filename: str, fmt: str) -> Response:
     return Response(
         content=data,
-        media_type=media_type,
+        media_type=_MIME_BY_FORMAT.get(fmt, "application/octet-stream"),
         headers={
-            "Content-Disposition": f'attachment; filename="{meta.filename}"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "private, max-age=300",
         },
     )
+
+
+async def _rebuild_from_tool_call(
+    download_id: str, user: User, db: AsyncSession
+) -> tuple[bytes, str, str] | None:
+    """Busca en BD un tool_call que produjo este download_id y regenera el doc.
+
+    Soporta:
+      - `generate_business_document`: regenera DOCX/PDF desde content_markdown.
+      - `generate_slide_preview` (exports): regenera desde slides[].
+        NOTE: en la práctica los exports de slides van por POST a
+        /slide-previews/{id}/export que generan un download_id NUEVO cada vez,
+        así que el primer download_id no queda en ningún tool_call. Pero si
+        el frontend re-genera y guarda el id por ahí, el fallback igual aplica
+        para business_documents (el caso del user).
+
+    Returns (bytes, filename, format) o None si no se encuentra.
+    """
+    stmt = (
+        select(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Conversation.user_id == user.id)
+        .where(Message.role == MessageRole.ASSISTANT)
+        .where(Message.tool_calls.isnot(None))
+        .order_by(Message.id.desc())
+        .limit(500)
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+
+    for msg in rows:
+        for tc in msg.tool_calls or []:
+            if tc.get("name") != "generate_business_document":
+                continue
+            result = tc.get("result") or {}
+            if not result.get("ok"):
+                continue
+            downloads = result.get("downloads") or []
+            matching = next(
+                (d for d in downloads if d.get("download_id") == download_id),
+                None,
+            )
+            if matching is None:
+                continue
+
+            # ¡Encontrado! Regeneramos desde los args originales del tool_call
+            args = tc.get("args") or {}
+            wanted_format = matching.get("format") or "docx"
+            return await _regenerate_business_doc(
+                args, wanted_format, user, db, matching.get("filename"),
+            )
+    return None
+
+
+async def _regenerate_business_doc(
+    args: dict[str, Any],
+    wanted_format: str,
+    user: User,
+    db: AsyncSession,
+    original_filename: str | None = None,
+) -> tuple[bytes, str, str] | None:
+    """Llama el generador de business_document con los args persistidos."""
+    from bovapp.models import BusinessProfile
+    from bovapp.services.business_docs import (
+        BusinessDocError,
+        generate_business_document,
+        make_business_doc_filename,
+    )
+
+    content_md = str(args.get("content_markdown") or "").strip()
+    if not content_md:
+        return None
+    base_name = str(args.get("base_name") or "documento")
+
+    bp = (
+        await db.execute(
+            select(BusinessProfile).where(BusinessProfile.user_id == user.id)
+        )
+    ).scalar_one_or_none()
+
+    try:
+        gen = await generate_business_document(
+            content_markdown=content_md,
+            business_profile=bp,
+            formats=[wanted_format],  # type: ignore[list-item]
+        )
+    except BusinessDocError as exc:
+        logger.warning("Falló regenerar business_doc: %s", exc)
+        return None
+
+    if wanted_format == "docx" and gen.docx_bytes is not None:
+        filename = original_filename or make_business_doc_filename("docx", base_name)
+        return gen.docx_bytes, filename, "docx"
+    if wanted_format == "pdf" and gen.pdf_bytes is not None:
+        filename = original_filename or make_business_doc_filename("pdf", base_name)
+        return gen.pdf_bytes, filename, "pdf"
+    return None

@@ -279,16 +279,50 @@ def _extract_text_xml(content: bytes) -> tuple[list[str], int]:
 
     Para facturas SUNAT (UBL) y similares, esto da al LLM toda la estructura
     + valores. No es tan limpio como un parser específico pero es genérico.
+
+    Tolerancia a edge cases comunes:
+      - BOM al inicio (UTF-8 con BOM, UTF-16)
+      - encodings declarados raros (latin-1, ISO-8859-1, Windows-1252)
+      - XML mal-formados con CDATA, namespaces complicados
+      - Archivos sin XML declaration
     """
-    try:
-        text_decoded = content.decode("utf-8")
-    except UnicodeDecodeError:
-        text_decoded = content.decode("latin-1", errors="replace")
+    # Detectar y limpiar BOM
+    if content.startswith(b"\xef\xbb\xbf"):
+        content = content[3:]  # UTF-8 BOM
+    elif content.startswith(b"\xff\xfe") or content.startswith(b"\xfe\xff"):
+        # UTF-16 BOM (LE/BE)
+        try:
+            text_decoded = content.decode("utf-16")
+        except UnicodeDecodeError:
+            text_decoded = content.decode("utf-8", errors="replace")
+    else:
+        text_decoded = None
+
+    if text_decoded is None:
+        # Probar varios encodings comunes en orden
+        for enc in ("utf-8", "latin-1", "cp1252", "iso-8859-1"):
+            try:
+                text_decoded = content.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        else:
+            # Fallback final con replace
+            text_decoded = content.decode("utf-8", errors="replace")
+
+    # Limpiar BOM textual si quedó del decode
+    if text_decoded.startswith("﻿"):
+        text_decoded = text_decoded[1:]
 
     try:
         root = ET.fromstring(text_decoded)
     except ET.ParseError as exc:
-        raise UploadError(f"XML inválido: {exc}") from exc
+        # Fallback: si el parser estricto falla, devolvemos el texto crudo
+        # (sin árbol) — al menos el LLM tiene algo que leer.
+        logger.warning("XML parse falló, devolviendo texto crudo: %s", exc)
+        if len(text_decoded) > 50_000:
+            text_decoded = text_decoded[:50_000] + "\n\n[... truncado a 50KB]"
+        return [text_decoded], 1
 
     lines: list[str] = []
 

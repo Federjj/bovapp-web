@@ -19,12 +19,20 @@ import type {
   DashboardYearOverYear,
   Expense,
   ExpenseCreate,
+  ExpenseUpdate,
   ExtraIncome,
   ExtraIncomeCreate,
+  ExtraIncomeUpdate,
   ExportPreviewResponse,
+  Invoice,
+  InvoiceListFilters,
+  InvoiceUpdate,
+  InvoiceUploadResult,
   LoginRequest,
   LoginResponse,
   MonthlyNoteUpsert,
+  RegisterInvoiceAsExpense,
+  RegisterInvoiceAsIncome,
   RegisterRequest,
   SlidePreviewMeta,
   TarifaChangeRequest,
@@ -116,10 +124,19 @@ export const api = {
 
   createExpense: (payload: ExpenseCreate) =>
     http<Expense>("/expenses", { method: "POST", body: JSON.stringify(payload) }),
+  getExpense: (id: number) => http<Expense>(`/expenses/${id}`),
+  updateExpense: (id: number, payload: ExpenseUpdate) =>
+    http<Expense>(`/expenses/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteExpense: (id: number) => http<void>(`/expenses/${id}`, { method: "DELETE" }),
 
   createExtraIncome: (payload: ExtraIncomeCreate) =>
     http<ExtraIncome>("/extra-incomes", { method: "POST", body: JSON.stringify(payload) }),
+  getExtraIncome: (id: number) => http<ExtraIncome>(`/extra-incomes/${id}`),
+  updateExtraIncome: (id: number, payload: ExtraIncomeUpdate) =>
+    http<ExtraIncome>(`/extra-incomes/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   deleteExtraIncome: (id: number) =>
     http<void>(`/extra-incomes/${id}`, { method: "DELETE" }),
 
@@ -236,6 +253,15 @@ export const api = {
    *  devuelve text/html, así que se carga directo en el iframe con cookies. */
   slidePreviewSlideUrl: (previewId: string, index: number): string =>
     `${API_BASE}/slide-previews/${previewId}/slides/${index}`,
+  /** URL persistente para descargar el preview como PDF/PPTX. El backend
+   *  regenera siempre desde el spec del preview (que vive en BD vía
+   *  Message.tool_calls), así que esta URL NUNCA expira mientras la
+   *  conversación siga existiendo. */
+  slidePreviewDownloadUrl: (previewId: string, format: "pdf" | "pptx"): string =>
+    `${API_BASE}/slide-previews/${previewId}/download/${format}`,
+  /** (Legacy) POST que devuelve un download_id temporal de 24h. Lo dejamos
+   *  por compat pero ahora preferimos `slidePreviewDownloadUrl` que es
+   *  persistente y sirve directo. */
   exportSlidePreview: (
     previewId: string,
     format: "pdf" | "pptx",
@@ -245,6 +271,51 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ format, pptx_mode: pptxMode }),
     }),
+
+  // ─── Facturas / OCR (Fase 6) ───
+  listInvoices: (f: InvoiceListFilters = {}) => {
+    const p = new URLSearchParams();
+    if (f.kind) p.set("kind", f.kind);
+    if (f.bus_id != null) p.set("bus_id", String(f.bus_id));
+    if (f.emisor_ruc) p.set("emisor_ruc", f.emisor_ruc);
+    if (f.subida_desde) p.set("subida_desde", f.subida_desde);
+    if (f.subida_hasta) p.set("subida_hasta", f.subida_hasta);
+    if (f.fecha_desde) p.set("fecha_desde", f.fecha_desde);
+    if (f.fecha_hasta) p.set("fecha_hasta", f.fecha_hasta);
+    if (f.monto_min) p.set("monto_min", f.monto_min);
+    if (f.monto_max) p.set("monto_max", f.monto_max);
+    const qs = p.toString();
+    return http<Invoice[]>(`/invoices${qs ? `?${qs}` : ""}`);
+  },
+  getInvoice: (id: number) => http<Invoice>(`/invoices/${id}`),
+  getInvoiceDuplicates: (id: number) =>
+    http<Invoice[]>(`/invoices/${id}/duplicates`),
+  uploadInvoice: (file: File, force = false): Promise<InvoiceUploadResult> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return httpForm<InvoiceUploadResult>(
+      `/invoices${force ? "?force=true" : ""}`,
+      fd
+    );
+  },
+  updateInvoice: (id: number, payload: InvoiceUpdate) =>
+    http<Invoice>(`/invoices/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  registerInvoiceAsExpense: (id: number, payload: RegisterInvoiceAsExpense) =>
+    http<Invoice>(`/invoices/${id}/register-as-expense`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  registerInvoiceAsIncome: (id: number, payload: RegisterInvoiceAsIncome) =>
+    http<Invoice>(`/invoices/${id}/register-as-income`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteInvoice: (id: number, deleteLinked = false) =>
+    http<void>(`/invoices/${id}${deleteLinked ? "?delete_linked=true" : ""}`, {
+      method: "DELETE",
+    }),
+  /** URL absoluta del archivo original (img src / iframe). Sirve con cookies. */
+  invoiceFileUrl: (id: number) => `${API_BASE}/invoices/${id}/file`,
 
   // ─── Auth (Fase 7) ───
   authLogin: (payload: LoginRequest) =>

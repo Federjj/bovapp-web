@@ -484,4 +484,117 @@ TOOLS: list[dict] = [
             },
         },
     },
+    # ─────────── Facturas (OCR — Fase 6) ───────────
+    {
+        "type": "function",
+        "function": {
+            "name": "process_invoice",
+            "description": (
+                "Lee los datos de una FACTURA/COMPROBANTE que el usuario adjuntó "
+                "al chat (foto, PDF o XML). El OCR ya corrió al subirla, así que "
+                "esta tool solo DEVUELVE los datos extraídos: emisor, RUC, serie, "
+                "número, fecha, monto, moneda, descripción, items, si es gasto o "
+                "ingreso, la categoría sugerida y notas del OCR. "
+                "El `invoice_id` viene en la instrucción cuando el usuario adjunta "
+                "una factura (ej: '[factura:42]'). "
+                "FLUJO OBLIGATORIO después de llamarla: NO registres nada todavía. "
+                "Mostrale al usuario un resumen de lo extraído y preguntale qué "
+                "hacer con 3 opciones: (1) Registrar como gasto, (2) Solo guardar "
+                "la factura sin registrar, (3) algo personalizado. "
+                "Fijate en los flags `needs_date` (si falta la fecha, pedila con "
+                "opciones 'Introducir fecha' / 'Guardar sin fecha') y `needs_bus`. "
+                "Si `already_registered_as_expense_id` o `_income_id` no es null, "
+                "la factura YA fue registrada — avisale al usuario, no dupliques."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "invoice_id": {
+                        "type": "integer",
+                        "description": (
+                            "ID de la factura subida. Viene en la instrucción como "
+                            "'[factura:N]'."
+                        ),
+                    },
+                },
+                "required": ["invoice_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "register_invoice_expense",
+            "description": (
+                "Registra una factura como GASTO: crea el Expense en la BD y lo "
+                "vincula a la factura. Llamala SOLO cuando el usuario eligió "
+                "explícitamente 'Registrar como gasto' (después de process_invoice). "
+                "Los campos que no pases se toman de la factura (fecha, monto, "
+                "descripción, categoría sugerida). "
+                "`bus_id`/`bus_alias` es OPCIONAL (puede ser un gasto general del "
+                "negocio). Si la factura no tenía fecha y el usuario eligió "
+                "'Guardar sin fecha', no pases `fecha` — se usa la fecha de subida."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "invoice_id": {"type": "integer"},
+                    "bus_id": {
+                        "type": ["integer", "null"],
+                        "description": "Opcional. null/omitido = gasto general.",
+                    },
+                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id."},
+                    "fecha": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Opcional. Si se omite, usa la fecha de la factura o la de subida.",
+                    },
+                    "descripcion": {"type": "string", "description": "Opcional override."},
+                    "monto": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": "Opcional. Si se omite, usa el monto detectado.",
+                    },
+                    "categoria": {
+                        "type": "string",
+                        "enum": EXPENSE_CATEGORIES,
+                        "description": "Opcional. Si se omite, usa la sugerencia del OCR.",
+                    },
+                },
+                "required": ["invoice_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "register_invoice_income",
+            "description": (
+                "Registra una factura como INGRESO (venta): crea el ExtraIncome y "
+                "lo vincula a la factura. Llamala SOLO cuando el usuario confirmó "
+                "registrar como ingreso. A diferencia del gasto, el bus es "
+                "OBLIGATORIO: si no lo sabés, preguntale con botones antes de llamar."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "invoice_id": {"type": "integer"},
+                    "bus_id": {"type": "integer"},
+                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id."},
+                    "fecha": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Opcional. Si se omite, usa la fecha de la factura o la de subida.",
+                    },
+                    "descripcion": {"type": "string", "description": "Opcional override."},
+                    "monto": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": "Opcional. Si se omite, usa el monto detectado.",
+                    },
+                },
+                "required": ["invoice_id"],
+            },
+        },
+    },
 ]

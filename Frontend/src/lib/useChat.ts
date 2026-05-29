@@ -48,10 +48,13 @@ export interface UseChatReturn {
   clearError: () => void;
 }
 
-/** Adjunto que el usuario manda con un mensaje (PDF por ahora). */
+/** Adjunto que el usuario manda con un mensaje.
+ *  - Documento (PDF/DOCX/…): viaja con `file_id` (upload temporal).
+ *  - Factura: viaja con `invoice_id` (ya subida a /api/invoices) + kind="factura". */
 export interface ChatAttachment {
-  file_id: string;
-  kind?: "pdf";
+  file_id?: string;
+  invoice_id?: number;
+  kind?: "pdf" | "factura";
   /** Solo UI: nombre original para mostrar en el bubble del usuario. No se manda al server. */
   display_name?: string;
 }
@@ -207,7 +210,14 @@ export function useChat(): UseChatReturn {
       // y solo se usa para UI local (no se persiste así en BD).
       const optimisticAttachments = (attachments ?? []).map((a) => ({
         name: "__attachment__",
-        args: { file_id: a.file_id, kind: a.kind ?? "pdf", display_name: a.display_name },
+        args:
+          a.invoice_id != null
+            ? {
+                invoice_id: a.invoice_id,
+                kind: "factura",
+                display_name: a.display_name,
+              }
+            : { file_id: a.file_id, kind: a.kind ?? "pdf", display_name: a.display_name },
         result: {},
       }));
       const optimisticUserMsg: ChatMessage = {
@@ -235,10 +245,11 @@ export function useChat(): UseChatReturn {
         content: trimmed,
       };
       if (attachments && attachments.length > 0) {
-        payload.attachments = attachments.map((a) => ({
-          file_id: a.file_id,
-          kind: a.kind ?? "pdf",
-        }));
+        payload.attachments = attachments.map((a) =>
+          a.invoice_id != null
+            ? { invoice_id: a.invoice_id, kind: "factura" }
+            : { file_id: a.file_id, kind: a.kind ?? "pdf" }
+        );
       }
       // Solo pedimos TTS si el usuario tiene la voz activada — así el backend
       // no quema créditos de ElevenLabs sintetizando audio que nadie va a oír.

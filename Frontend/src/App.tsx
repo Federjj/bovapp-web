@@ -6,6 +6,7 @@ import BusinessProfilePage from "@/pages/BusinessProfilePage";
 import CalendarPage from "@/pages/CalendarPage";
 import ChatPage from "@/pages/ChatPage";
 import DashboardPage from "@/pages/DashboardPage";
+import InvoicesPage from "@/pages/InvoicesPage";
 import LoginPage from "@/pages/LoginPage";
 import { AuthProvider } from "@/lib/useAuth";
 
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/calendar" replace />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/invoices" element={<InvoicesPage />} />
           <Route path="/buses" element={<BusesPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/business" element={<BusinessProfilePage />} />

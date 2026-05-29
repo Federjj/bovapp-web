@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
-import { Bot, Download, FileSpreadsheet, FileText, User } from "lucide-react";
+import { Bot, Download, FileSpreadsheet, FileText, Receipt, User } from "lucide-react";
 import type { ChatMessage } from "@/lib/types";
+import InvoiceChatCard from "./InvoiceChatCard";
 import SlidePreviewCard from "./SlidePreviewCard";
 import ToolCallCard from "./ToolCallCard";
 
@@ -104,6 +105,38 @@ function getToolCallSlidePreviews(message: ChatMessage): DetectedSlidePreview[] 
   return out;
 }
 
+interface DetectedInvoice {
+  invoiceId: number;
+  sugerenciaCategoria?: string | null;
+  notasOcr?: string | null;
+}
+
+/** Detecta tool_calls de `process_invoice`: cada uno renderiza una InvoiceChatCard
+ *  con el resumen del comprobante + botones de acción (registrar / solo guardar). */
+function getToolCallInvoices(message: ChatMessage): DetectedInvoice[] {
+  if (!message.tool_calls) return [];
+  const out: DetectedInvoice[] = [];
+  const seen = new Set<number>();
+  for (const tc of message.tool_calls) {
+    if (tc.name !== "process_invoice") continue;
+    const result = (tc.result ?? {}) as {
+      ok?: boolean;
+      invoice_id?: number;
+      sugerencia_categoria?: string | null;
+      notas_ocr?: string | null;
+    };
+    if (!result.ok || result.invoice_id == null) continue;
+    if (seen.has(result.invoice_id)) continue;
+    seen.add(result.invoice_id);
+    out.push({
+      invoiceId: result.invoice_id,
+      sugerenciaCategoria: result.sugerencia_categoria,
+      notasOcr: result.notas_ocr,
+    });
+  }
+  return out;
+}
+
 /** Fallback: descargas detectadas en el texto. Solo aplica para mensajes viejos
  *  generados antes del refactor que NO tenían `tool_calls` poblado correctamente. */
 function detectDownloadsFromText(content: string): DetectedDownload[] {
@@ -135,17 +168,29 @@ function cleanContent(content: string): string | null {
 /** Lee los attachments del usuario que metimos como "tool_calls" especiales en el
  *  optimistic update (ver useChat.ts > sendMessage). */
 function readUserAttachments(message: ChatMessage): Array<{
-  file_id: string;
+  kind?: string;
+  file_id?: string;
+  invoice_id?: number;
   display_name?: string;
 }> {
   if (!message.tool_calls) return [];
   return message.tool_calls
     .filter((tc) => tc.name === "__attachment__")
-    .map((tc) => ({
-      file_id: (tc.args as { file_id?: string }).file_id ?? "",
-      display_name: (tc.args as { display_name?: string }).display_name,
-    }))
-    .filter((a) => a.file_id);
+    .map((tc) => {
+      const args = tc.args as {
+        file_id?: string;
+        invoice_id?: number;
+        kind?: string;
+        display_name?: string;
+      };
+      return {
+        kind: args.kind,
+        file_id: args.file_id,
+        invoice_id: args.invoice_id,
+        display_name: args.display_name,
+      };
+    })
+    .filter((a) => a.file_id || a.invoice_id != null);
 }
 
 export default function MessageBubble({
@@ -171,6 +216,7 @@ export default function MessageBubble({
       : [];
   const downloads = [...downloadsFromTools, ...downloadsFromText];
   const slidePreviews = isAssistant ? getToolCallSlidePreviews(message) : [];
+  const invoiceCards = isAssistant ? getToolCallInvoices(message) : [];
   // Siempre limpiamos URLs y links alucinados del texto cuando es del assistant,
   // incluso si no detectamos descarga (por si el LLM alucinó `[aquí](sandbox:)`
   // sin url real, eso queda feo en pantalla).
@@ -191,7 +237,11 @@ export default function MessageBubble({
             tc.name !== "__attachment__" &&
             tc.name !== "generate_slide_preview" &&
             tc.name !== "generate_document" &&
-            tc.name !== "generate_business_document",
+            tc.name !== "generate_business_document" &&
+            // Las tools de facturas ya se renderizan como InvoiceChatCard.
+            tc.name !== "process_invoice" &&
+            tc.name !== "register_invoice_expense" &&
+            tc.name !== "register_invoice_income",
         )
       : [];
 
@@ -214,17 +264,24 @@ export default function MessageBubble({
         {/* Adjuntos del usuario (chips arriba del bubble) */}
         {userAttachments.length > 0 && (
           <div className="flex flex-wrap gap-1.5 justify-end">
-            {userAttachments.map((a) => (
-              <div
-                key={a.file_id}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-brand-50 border border-brand-200 text-brand text-[12px] font-semibold max-w-[260px]"
-              >
-                <FileText size={12} className="flex-none" />
-                <span className="truncate">
-                  {a.display_name ?? "documento.pdf"}
-                </span>
-              </div>
-            ))}
+            {userAttachments.map((a) => {
+              const isFactura = a.kind === "factura";
+              return (
+                <div
+                  key={a.file_id ?? `inv-${a.invoice_id}`}
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-brand-50 border border-brand-200 text-brand text-[12px] font-semibold max-w-[260px]"
+                >
+                  {isFactura ? (
+                    <Receipt size={12} className="flex-none" />
+                  ) : (
+                    <FileText size={12} className="flex-none" />
+                  )}
+                  <span className="truncate">
+                    {a.display_name ?? (isFactura ? "factura" : "documento.pdf")}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -259,6 +316,20 @@ export default function MessageBubble({
                 previewId={p.previewId}
                 baseName={p.baseName}
                 onRequestEdit={(prompt) => onRequestSlideEdit?.(prompt)}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Tarjetas de factura (cuando Sia procesó un comprobante) */}
+        {invoiceCards.length > 0 && (
+          <div className="flex flex-col gap-3">
+            {invoiceCards.map((inv) => (
+              <InvoiceChatCard
+                key={inv.invoiceId}
+                invoiceId={inv.invoiceId}
+                sugerenciaCategoria={inv.sugerenciaCategoria}
+                notasOcr={inv.notasOcr}
               />
             ))}
           </div>

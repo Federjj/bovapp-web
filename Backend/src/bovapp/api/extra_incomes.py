@@ -83,7 +83,18 @@ async def update_extra_income(
     extra = await db.get(ExtraIncome, extra_id)
     if extra is None or extra.user_id != current_user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ingreso extra no encontrado")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    # El bus de un ingreso es obligatorio: no permitimos ponerlo en null y, si
+    # se cambia, validamos que pertenezca al usuario.
+    if "bus_id" in data:
+        if data["bus_id"] is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "El ingreso extra requiere un bus"
+            )
+        bus = await db.get(Bus, data["bus_id"])
+        if bus is None or bus.user_id != current_user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Bus no encontrado")
+    for field, value in data.items():
         setattr(extra, field, value)
     await db.commit()
     await db.refresh(extra)

@@ -17,6 +17,7 @@ class ExtraIncomeCreate(ExtraIncomeBase):
 
 
 class ExtraIncomeUpdate(BaseModel):
+    bus_id: int | None = None
     fecha: date | None = None
     descripcion: str | None = Field(None, min_length=1)
     monto: Decimal | None = Field(None, gt=0, max_digits=10, decimal_places=2)

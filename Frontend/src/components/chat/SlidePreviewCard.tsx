@@ -113,12 +113,15 @@ export default function SlidePreviewCard({
     setMenuOpen(false);
     setDownloadingFmt(format);
     try {
-      const res = await api.exportSlidePreview(previewId, format);
-      // Disparar la descarga abriendo la URL de generated_docs en una pestaña.
-      // Si pasó muy rápido el progreso del modal, le damos un mini delay para
-      // que el spinner no parpadee feo al cerrarse.
-      const url = `/api/documents/${res.download_id}/download`;
+      // Abrir la URL persistente directa. El backend regenera el doc
+      // on-the-fly cada vez que se pide (~2-5s) y sirve los bytes al
+      // browser. Como NO usa download_id temporal, esta URL nunca expira
+      // — el preview se reconstruye desde Message.tool_calls en BD.
+      const url = api.slidePreviewDownloadUrl(previewId, format);
       window.open(url, "_blank", "noopener,noreferrer");
+      // Pequeño delay para que el modal de progreso no parpadee al cerrarse,
+      // ya que la descarga real toma unos segundos en el backend (Playwright/PPTX).
+      await new Promise((r) => setTimeout(r, 1200));
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Error al generar";
       setError(`No se pudo generar el ${format.toUpperCase()}: ${msg}`);
