@@ -8,18 +8,18 @@ import {
   Receipt,
   SendHorizontal,
   Square,
-  Upload,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice, UploadInfo } from "@/lib/types";
-import { useFileDrop } from "@/lib/useFileDrop";
 import { Button, IconButton } from "@/components/ui";
 import InvoiceDuplicateDialog from "@/components/invoices/InvoiceDuplicateDialog";
 
 /** Sugerencia automática de tipo según el archivo: imágenes → factura,
  * docs ofimáticos → adjunto, PDF/XML → neutral (el usuario elige). */
-function suggestAttachmentKind(file: File): "factura" | "document" | "neutral" {
+export function suggestAttachmentKind(
+  file: File
+): "factura" | "document" | "neutral" {
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (
     file.type.startsWith("image/") ||
@@ -125,6 +125,10 @@ export default function ChatInput({
   /** Cualquier cambio de este número fuerza un focus + scroll al textarea
    *  (lo usa el botón "Modificar" de SlidePreviewCard para hacer foco rápido). */
   focusSignal,
+  /** Archivo soltado en el área del chat (drag&drop desde la página). Cuando
+   *  cambia a un File no-null se abre el modal "¿Cómo lo adjuntamos?". */
+  externalDroppedFile,
+  onDroppedFileHandled,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -135,6 +139,8 @@ export default function ChatInput({
   onStartRecording: () => void;
   onStopRecording: () => void;
   focusSignal?: number;
+  externalDroppedFile?: File | null;
+  onDroppedFileHandled?: () => void;
 }) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -147,9 +153,16 @@ export default function ChatInput({
   // subir igual / cancelar).
   const [dupFile, setDupFile] = useState<File | null>(null);
   const [dupExisting, setDupExisting] = useState<Invoice | null>(null);
-  // Drag & drop: archivo soltado pendiente de elegir tipo (adjunto / factura).
+  // Drag & drop: el padre (ChatPage) detecta el drop sobre cualquier parte del
+  // chat y nos pasa el File. Acá lo recibimos y mostramos el modal de tipo.
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
-  const { over: dragOver, handlers: dropHandlers } = useFileDrop(setDroppedFile);
+  useEffect(() => {
+    if (externalDroppedFile) setDroppedFile(externalDroppedFile);
+  }, [externalDroppedFile]);
+  const clearDroppedFile = () => {
+    setDroppedFile(null);
+    onDroppedFileHandled?.();
+  };
 
   const isRecording =
     recordingStatus === "listening" ||
@@ -316,21 +329,7 @@ export default function ChatInput({
     (!!value.trim() || hasAttachments) && !disabled && !isRecording && !uploading;
 
   return (
-    <div
-      className="border-t border-line bg-bg px-5 py-3 relative"
-      {...dropHandlers}
-    >
-      {dragOver && (
-        <div className="absolute inset-1 z-10 rounded-[16px] border-2 border-dashed border-brand bg-brand-50/90 flex flex-col items-center justify-center pointer-events-none">
-          <Upload size={28} className="text-brand mb-1" />
-          <span className="text-sm font-bold text-brand">
-            Soltá el archivo para adjuntarlo
-          </span>
-          <span className="text-xs text-fg-3 mt-0.5">
-            Te voy a preguntar si es factura o documento
-          </span>
-        </div>
-      )}
+    <div className="border-t border-line bg-bg px-5 py-3">
       <div className="max-w-[900px] mx-auto">
         {/* Chips de attachments */}
         {(hasAttachments || uploadError) && (
@@ -536,15 +535,15 @@ export default function ChatInput({
           file={droppedFile}
           onPickFactura={() => {
             const f = droppedFile;
-            setDroppedFile(null);
+            clearDroppedFile();
             uploadAndAttach(f, false);
           }}
           onPickDocument={() => {
             const f = droppedFile;
-            setDroppedFile(null);
+            clearDroppedFile();
             uploadAndAttachDocument(f);
           }}
-          onCancel={() => setDroppedFile(null)}
+          onCancel={clearDroppedFile}
         />
       )}
     </div>

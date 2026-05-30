@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Sparkles, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
+import {
+  AlertCircle,
+  Sparkles,
+  Upload,
+  Volume2,
+  VolumeX,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { useChat } from "@/lib/useChat";
 import { useTts } from "@/lib/useTts";
 import { useStt } from "@/lib/useStt";
+import { useFileDrop } from "@/lib/useFileDrop";
 import ConversationList from "@/components/chat/ConversationList";
 import ChatInput, { type InputAttachment } from "@/components/chat/ChatInput";
 import MessageBubble from "@/components/chat/MessageBubble";
@@ -144,6 +153,11 @@ export default function ChatPage() {
     stt.stop();
   };
 
+  // Drag & drop a TODA la columna del chat: el archivo soltado se pasa al
+  // ChatInput, que muestra el modal "¿Cómo lo adjuntamos?" (factura/documento).
+  const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const { over: dragOver, handlers: dropHandlers } = useFileDrop(setDroppedFile);
+
   return (
     <div className="flex-1 flex overflow-hidden">
       <ConversationList
@@ -152,7 +166,21 @@ export default function ChatPage() {
         onNew={handleNewConversation}
       />
 
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div
+        className="flex-1 flex flex-col overflow-hidden relative"
+        {...dropHandlers}
+      >
+        {dragOver && (
+          <div className="absolute inset-2 z-30 rounded-[16px] border-2 border-dashed border-brand bg-brand-50/90 flex flex-col items-center justify-center pointer-events-none">
+            <Upload size={36} className="text-brand mb-2" />
+            <span className="text-base font-bold text-brand">
+              Soltá el archivo para adjuntarlo
+            </span>
+            <span className="text-sm text-fg-3 mt-1">
+              Te voy a preguntar si es factura o documento
+            </span>
+          </div>
+        )}
         {/* Header del chat */}
         <div className="flex items-center justify-between px-6 py-3 border-b border-line bg-bg">
           <div className="flex items-center gap-2.5">
@@ -264,6 +292,8 @@ export default function ChatPage() {
           onStartRecording={handleStartRecording}
           onStopRecording={handleStopRecording}
           focusSignal={focusSignal}
+          externalDroppedFile={droppedFile}
+          onDroppedFileHandled={() => setDroppedFile(null)}
         />
       </div>
     </div>

@@ -498,6 +498,13 @@ TOOLS: list[dict] = [
                 "una descripción visual en `full_text` (transcribe texto, lee gráficos, "
                 "describe escenas). Para imágenes podés pasar `query` con una pregunta "
                 "específica (ej. 'extraé el RUC y monto', 'qué dice la firma', etc.).\n"
+                "  - PDF ESCANEADO: si el PDF no tiene texto extraíble (es solo imagen, "
+                "típico de actas/contratos firmados), la tool AUTOMÁTICAMENTE rasteriza "
+                "las páginas y las pasa a GPT-4o Vision, devolviendo descripciones en "
+                "`full_text` con separadores '=== Página N ==='. El response trae el flag "
+                "`used_vision: true`. NO le digas al usuario que no podés leer un PDF "
+                "escaneado — la tool lo maneja sola. Solo si la descripción de Vision "
+                "viene vacía o irrelevante, ahí sí avisale.\n"
                 "Usá esta tool cuando el usuario te pida adaptar/leer/extraer info "
                 "de un archivo adjunto."
             ),

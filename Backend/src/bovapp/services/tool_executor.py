@@ -1206,6 +1206,46 @@ _IMAGE_MIME_BY_EXT = {
     "bmp": "image/bmp",
 }
 
+# Si un PDF tiene <50 chars de texto total tras la extracción de PyMuPDF, lo
+# consideramos "escaneado" (imagen) y caemos a Vision página por página.
+_PDF_TEXT_VISION_THRESHOLD = 50
+# Tope de páginas a procesar con Vision por PDF (acota el costo).
+_PDF_VISION_MAX_PAGES = 5
+
+
+async def _describe_pdf_pages_with_vision(
+    content: bytes, query: str | None = None
+) -> list[str]:
+    """Rasteriza un PDF escaneado y pasa cada página a GPT-4o Vision. Limita a
+    las primeras `_PDF_VISION_MAX_PAGES` para acotar costo."""
+    import fitz  # PyMuPDF
+
+    try:
+        pdf = fitz.open(stream=content, filetype="pdf")
+    except Exception as exc:  # noqa: BLE001
+        return [f"[No pude abrir el PDF para Vision: {exc}]"]
+
+    descriptions: list[str] = []
+    try:
+        total = len(pdf)
+        for i in range(min(total, _PDF_VISION_MAX_PAGES)):
+            page = pdf.load_page(i)
+            pix = page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
+            img_bytes = pix.tobytes("png")
+            desc = await _describe_image_with_vision(
+                img_bytes, "image/png", query=query
+            )
+            descriptions.append(f"=== Página {i + 1} ===\n{desc}")
+        if total > _PDF_VISION_MAX_PAGES:
+            descriptions.append(
+                f"[Omití las páginas {_PDF_VISION_MAX_PAGES + 1}–{total} para "
+                "acotar costos. Si necesitás analizar páginas específicas, pedile "
+                "al usuario que las indique y volvé a llamar la tool con `page=N`.]"
+            )
+        return descriptions
+    finally:
+        pdf.close()
+
 
 async def _exec_analyze_uploaded_pdf(
     args: dict, db: AsyncSession, user_id: UUID
@@ -1252,6 +1292,29 @@ async def _exec_analyze_uploaded_pdf(
             "full_text": description
             or "[No se pudo analizar la imagen.]",
         }
+
+    # PDFs escaneados: si PyMuPDF no extrajo texto utilizable, rasterizamos
+    # las páginas y las pasamos a GPT-4o Vision.
+    if meta.file_type == "pdf":
+        total_text = sum(len((p or "").strip()) for p in meta.pages_text)
+        if total_text < _PDF_TEXT_VISION_THRESHOLD:
+            result = get_file_bytes(file_id)
+            if result is None:
+                return {"error": "No pude leer los bytes del PDF."}
+            content, _ = result
+            query = args.get("query")
+            descriptions = await _describe_pdf_pages_with_vision(
+                content, query=str(query) if query else None
+            )
+            return {
+                "ok": True,
+                "file_id": meta.file_id,
+                "file_type": "pdf",
+                "original_name": meta.original_name,
+                "total_pages": meta.pages,
+                "full_text": "\n\n".join(descriptions),
+                "used_vision": True,
+            }
 
     page = args.get("page")
     if page is not None:
