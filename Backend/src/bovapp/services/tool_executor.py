@@ -1490,6 +1490,26 @@ async def _exec_analyze_uploaded_pdf(
     }
 
 
+async def _exec_ask_report_format(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Tool de "side effect cero" cuyo único propósito es DISPARAR la tarjeta
+    de elección de formato en el frontend. El agente la llama cuando el usuario
+    pidió un "reporte/informe" sin especificar formato. La tarjeta muestra 3
+    botones (slides / documento formal / ambos) que envían un mensaje
+    automáticamente para que Sia proceda con el formato elegido.
+
+    El agente DEBE cerrar el turno con un texto breve (ej. "¿Cómo lo querés?")
+    después de llamar esta tool — la tarjeta misma es la pregunta visual."""
+    _ = db, user_id  # no toca BD
+    topic = str(args.get("topic") or "").strip() or "el reporte"
+    return {
+        "ok": True,
+        "kind": "format_choice",
+        "topic": topic[:200],
+    }
+
+
 # ─────────────────────── tools: facturas (OCR) ───────────────────────
 
 
@@ -1708,6 +1728,7 @@ TOOL_EXECUTORS: dict[str, ToolFn] = {
     # porque la usa internamente el endpoint POST /api/slide-previews/{id}/export.
     "generate_slide_preview": _exec_generate_slide_preview,
     "generate_business_document": _exec_generate_business_document,
+    "ask_report_format": _exec_ask_report_format,
     "analyze_uploaded_pdf": _exec_analyze_uploaded_pdf,
     "get_business_profile": _exec_get_business_profile,
     # Facturas (OCR — Fase 6)

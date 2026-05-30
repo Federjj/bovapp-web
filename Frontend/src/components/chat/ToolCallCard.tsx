@@ -45,7 +45,7 @@ const META: Record<string, ToolMeta> = {
   generate_business_document: { icon: FileText, label: "Armó documento", tone: "write" },
   confirm_data_for_document: { icon: FileText, label: "Confirmando datos", tone: "read" },
   get_business_profile: { icon: BusIcon, label: "Leyó tu empresa", tone: "read" },
-  analyze_uploaded_pdf: { icon: FileText, label: "Leyó tu PDF", tone: "read" },
+  analyze_uploaded_pdf: { icon: FileText, label: "Leyó tu archivo", tone: "read" },
 };
 
 const FALLBACK: ToolMeta = { icon: Sparkles, label: "Acción", tone: "neutral" };

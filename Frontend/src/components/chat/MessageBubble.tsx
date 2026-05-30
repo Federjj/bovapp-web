@@ -3,6 +3,7 @@ import { Bot, Download, FileSpreadsheet, FileText, Receipt, User } from "lucide-
 import ReactMarkdown from "react-markdown";
 import type { ChatMessage } from "@/lib/types";
 import InvoiceChatCard from "./InvoiceChatCard";
+import ReportFormatCard from "./ReportFormatCard";
 import SlidePreviewCard from "./SlidePreviewCard";
 import ToolCallCard from "./ToolCallCard";
 
@@ -138,6 +139,24 @@ function getToolCallInvoices(message: ChatMessage): DetectedInvoice[] {
   return out;
 }
 
+/** Detecta tool_calls de `ask_report_format`: cada uno renderiza una tarjeta con
+ *  los 3 botones de elección de formato (slides / documento formal / ambos). */
+function getToolCallFormatChoices(message: ChatMessage): string[] {
+  if (!message.tool_calls) return [];
+  const out: string[] = [];
+  for (const tc of message.tool_calls) {
+    if (tc.name !== "ask_report_format") continue;
+    const result = (tc.result ?? {}) as {
+      ok?: boolean;
+      kind?: string;
+      topic?: string;
+    };
+    if (!result.ok || result.kind !== "format_choice") continue;
+    out.push(result.topic || "el reporte");
+  }
+  return out;
+}
+
 /** Fallback: descargas detectadas en el texto. Solo aplica para mensajes viejos
  *  generados antes del refactor que NO tenían `tool_calls` poblado correctamente. */
 function detectDownloadsFromText(content: string): DetectedDownload[] {
@@ -197,11 +216,15 @@ function readUserAttachments(message: ChatMessage): Array<{
 export default function MessageBubble({
   message,
   onRequestSlideEdit,
+  onSendMessage,
 }: {
   message: ChatMessage;
   /** Cuando el usuario aprieta "Modificar" en una SlidePreviewCard. El chat
    *  page lo usa para focusear el input y pre-llenarlo. */
   onRequestSlideEdit?: (prompt: string) => void;
+  /** Para tarjetas con quick-actions que envían un mensaje al chat (ej. los
+   *  3 botones de elección de formato de reporte). */
+  onSendMessage?: (text: string) => void;
 }) {
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
@@ -218,6 +241,7 @@ export default function MessageBubble({
   const downloads = [...downloadsFromTools, ...downloadsFromText];
   const slidePreviews = isAssistant ? getToolCallSlidePreviews(message) : [];
   const invoiceCards = isAssistant ? getToolCallInvoices(message) : [];
+  const formatChoices = isAssistant ? getToolCallFormatChoices(message) : [];
   // Siempre limpiamos URLs y links alucinados del texto cuando es del assistant,
   // incluso si no detectamos descarga (por si el LLM alucinó `[aquí](sandbox:)`
   // sin url real, eso queda feo en pantalla).
@@ -242,7 +266,9 @@ export default function MessageBubble({
             // Las tools de facturas ya se renderizan como InvoiceChatCard.
             tc.name !== "process_invoice" &&
             tc.name !== "register_invoice_expense" &&
-            tc.name !== "register_invoice_income",
+            tc.name !== "register_invoice_income" &&
+            // La elección de formato se renderiza como ReportFormatCard.
+            tc.name !== "ask_report_format",
         )
       : [];
 
@@ -370,6 +396,21 @@ export default function MessageBubble({
                 invoiceId={inv.invoiceId}
                 sugerenciaCategoria={inv.sugerenciaCategoria}
                 notasOcr={inv.notasOcr}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Tarjeta de elección de formato (cuando Sia pidió aclaración: slides
+            / documento formal / ambos). Se deshabilita si ya hay tool_calls
+            posteriores en el mensaje, asumiendo que ya se decidió. */}
+        {formatChoices.length > 0 && (
+          <div className="flex flex-col gap-3">
+            {formatChoices.map((topic, i) => (
+              <ReportFormatCard
+                key={`${topic}-${i}`}
+                topic={topic}
+                onChoose={(text) => onSendMessage?.(text)}
               />
             ))}
           </div>

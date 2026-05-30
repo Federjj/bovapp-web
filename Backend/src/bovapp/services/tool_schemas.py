@@ -328,6 +328,43 @@ TOOLS: list[dict] = [
             },
         },
     },
+    # ─────────── Elección de formato de reporte (slides / doc formal / ambos) ───────────
+    {
+        "type": "function",
+        "function": {
+            "name": "ask_report_format",
+            "description": (
+                "Le pregunta AL USUARIO qué formato quiere para un reporte (Slides / "
+                "Documento formal con membrete / Ambos) mostrando una tarjeta con 3 "
+                "botones en el chat. Llamala SOLO cuando el pedido es ambiguo:\n"
+                "  - Ambiguo (LLAMÁ): 'hazme un reporte', 'armame un informe', "
+                "'quiero un reporte de mayo', 'hazme un reporte de la flota'\n"
+                "  - NO ambiguo, formato claro → NO llames esta tool, andá directo:\n"
+                "    · 'presentación', 'pptx', 'slides', 'carrusel' → "
+                "`generate_slide_preview` directo\n"
+                "    · 'informe formal', 'documento con membrete', 'reporte para SUNAT/"
+                "banco', 'carta', 'contrato', 'cotización' → "
+                "`generate_business_document` directo\n"
+                "Después de llamar esta tool, cerrá el turno con UN texto MUY BREVE "
+                "(ej. '¿Cómo lo querés?' / 'Decime cómo lo prefieres.'). La tarjeta "
+                "que aparece debajo es la pregunta visual."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "topic": {
+                        "type": "string",
+                        "description": (
+                            "Descripción breve del reporte (ej. 'reporte de mayo del k1r', "
+                            "'reporte de la flota del mes en curso'). Se muestra como "
+                            "título de la tarjeta."
+                        ),
+                    },
+                },
+                "required": ["topic"],
+            },
+        },
+    },
     # ─────────── Generación de documentos de negocio (DOCX + PDF) ───────────
     {
         "type": "function",

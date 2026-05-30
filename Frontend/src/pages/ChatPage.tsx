@@ -256,6 +256,7 @@ export default function ChatPage() {
                 key={m.id}
                 message={m}
                 onRequestSlideEdit={handleRequestSlideEdit}
+                onSendMessage={(text) => handleSendMessage(text, [])}
               />
             ))}
             {chat.isAwaitingResponse && (

@@ -36,7 +36,7 @@ class IntentResult:
     tokens_completion: int = 0
 
 
-_FALLBACK_ACK = "Dale, lo reviso."
+_FALLBACK_ACK = "Pensando…"
 
 
 async def classify_intent(
