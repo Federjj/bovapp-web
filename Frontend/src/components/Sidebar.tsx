@@ -4,6 +4,7 @@ import {
   BarChart3,
   Building2,
   CalendarDays,
+  Coins,
   Sparkles,
   FileText,
   Receipt,
@@ -19,6 +20,7 @@ type NavItem = { to: string; label: string; Icon: LucideIcon };
 const items: NavItem[] = [
   { to: "/dashboard", label: "Resumen", Icon: BarChart3 },
   { to: "/calendar", label: "Calendario", Icon: CalendarDays },
+  { to: "/gastos", label: "Gastos", Icon: Coins },
   { to: "/invoices", label: "Facturas", Icon: Receipt },
   { to: "/chat", label: "Asistente", Icon: Sparkles },
   { to: "/documents", label: "Documentos", Icon: FileText },

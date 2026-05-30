@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { FileCode2, FileText, ImageIcon, type LucideIcon } from "lucide-react";
 import type { ExpenseCategory, InvoiceFileKind, InvoiceKind } from "@/lib/types";
+import { formatSoles } from "@/lib/format";
 
 export const INPUT_CLS =
   "w-full px-3 py-2 rounded-md border border-line-2 bg-bg text-sm text-fg-1 focus:outline-none focus:border-brand";
@@ -102,4 +103,69 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Etiqueta humana para una factura: serie-número si está, sino `#id`. */
+export function invoiceLabel(invoice: {
+  id: number;
+  serie?: string | null;
+  numero?: string | null;
+}): string {
+  if (invoice.serie && invoice.numero) return `${invoice.serie}-${invoice.numero}`;
+  return `#${invoice.id}`;
+}
+
+/** Etiqueta humana para un gasto/ingreso: "Gasto del 25 abr (S/ 304)". */
+export function movementLabel(
+  kind: "gasto" | "ingreso",
+  fecha: string,
+  monto?: string | number | null
+): string {
+  const dateStr = formatDate(fecha);
+  const word = kind === "gasto" ? "Gasto" : "Ingreso";
+  if (monto != null && monto !== "") {
+    return `${word} del ${dateStr} (${formatSoles(monto, { prefix: true })})`;
+  }
+  return `${word} del ${dateStr}`;
+}
+
+/** Reparto equitativo en centavos (la suma da exactamente el total). */
+export function equalSplit(
+  total: number,
+  busIds: number[]
+): Record<number, string> {
+  const out: Record<number, string> = {};
+  const n = busIds.length;
+  if (n === 0 || !Number.isFinite(total) || total <= 0) {
+    busIds.forEach((id) => (out[id] = "0"));
+    return out;
+  }
+  const cents = Math.round(total * 100);
+  const base = Math.floor(cents / n);
+  const rem = cents - base * n;
+  busIds.forEach((id, i) => {
+    out[id] = ((base + (i < rem ? 1 : 0)) / 100).toFixed(2);
+  });
+  return out;
+}
+
+/** Al editar la parte de un bus, redistribuye el remanente equitativamente
+ * entre los demás (así la suma siempre queda igual al total y el usuario no
+ * tiene que calcular). El bus editado guarda el valor raw que el usuario tipeó. */
+export function rebalanceShares(
+  prev: Record<number, string>,
+  editedId: number,
+  newVal: string,
+  total: number,
+  busIds: number[]
+): Record<number, string> {
+  const editedNum = Math.max(0, Number(newVal) || 0);
+  const others = busIds.filter((id) => id !== editedId);
+  if (others.length === 0) {
+    return { ...prev, [editedId]: newVal };
+  }
+  const remaining = Math.max(0, total - editedNum);
+  const distributed = equalSplit(remaining, others);
+  // El editado conserva el string raw (permite "0.5" mientras escriben).
+  return { ...prev, ...distributed, [editedId]: newVal };
 }

@@ -21,6 +21,7 @@ import re
 import zipfile
 from collections import defaultdict
 from copy import copy
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -31,7 +32,26 @@ from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, MonthlyNote, Tarifa
+from bovapp.models import (
+    Bus,
+    DailyRecord,
+    Expense,
+    ExpenseBus,
+    ExtraIncome,
+    MonthlyNote,
+    Tarifa,
+)
+
+
+@dataclass(slots=True)
+class _ExpenseRow:
+    """Gasto unificado para el reporte: para gastos UN_BUS el monto es el entero,
+    para gastos compartidos es la PARTE de este bus (monto_parte). Así el reporte
+    refleja correctamente lo que le toca al bus."""
+
+    fecha: date
+    descripcion: str
+    monto: Decimal
 
 TEMPLATE_PATH = (
     Path(__file__).resolve().parent.parent.parent.parent / "templates" / "reporte_template.xlsm"
@@ -114,16 +134,36 @@ async def generate_year_report(
         .order_by(Tarifa.fecha_inicio.desc())
     )).scalars().all())
 
-    expenses = list((await db.execute(
+    # Gastos UN_BUS de este bus (monto entero).
+    un_bus_expenses = list((await db.execute(
         select(Expense)
         .where(Expense.bus_id == bus_id)
         .where(Expense.fecha >= desde)
         .where(Expense.fecha <= hasta)
         .order_by(Expense.fecha, Expense.id)
     )).scalars().all())
-    expenses_by_date: dict[date, list[Expense]] = defaultdict(list)
-    for e in expenses:
-        expenses_by_date[e.fecha].append(e)
+
+    # Gastos COMPARTIDOS que tocan a este bus (usamos la PARTE del bus, no el
+    # monto total — así el reporte por bus refleja lo que efectivamente "le toca").
+    shared_rows = (await db.execute(
+        select(Expense, ExpenseBus.monto_parte)
+        .join(ExpenseBus, ExpenseBus.expense_id == Expense.id)
+        .where(ExpenseBus.bus_id == bus_id)
+        .where(Expense.fecha >= desde)
+        .where(Expense.fecha <= hasta)
+        .order_by(Expense.fecha, Expense.id)
+    )).all()
+
+    expense_rows: list[_ExpenseRow] = [
+        _ExpenseRow(e.fecha, e.descripcion, e.monto) for e in un_bus_expenses
+    ]
+    for e, parte in shared_rows:
+        expense_rows.append(_ExpenseRow(e.fecha, e.descripcion, parte))
+    expense_rows.sort(key=lambda r: r.fecha)
+
+    expenses_by_date: dict[date, list[_ExpenseRow]] = defaultdict(list)
+    for r in expense_rows:
+        expenses_by_date[r.fecha].append(r)
 
     extras = list((await db.execute(
         select(ExtraIncome)
@@ -186,7 +226,7 @@ def _fill_month(
     month: int,
     records_by_date: dict[date, DailyRecord],
     tarifas: list[Tarifa],
-    expenses_by_date: dict[date, list[Expense]],
+    expenses_by_date: dict[date, list[_ExpenseRow]],
     extras_by_date: dict[date, list[ExtraIncome]],
     monthly_note: str | None,
     green_fill,

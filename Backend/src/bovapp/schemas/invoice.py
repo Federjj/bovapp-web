@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from bovapp.models.expense import ExpenseCategory
+from bovapp.models.expense import ExpenseCategory, ExpenseScope
 from bovapp.models.invoice import InvoiceFileKind, InvoiceKind
 
 
@@ -47,6 +47,10 @@ class InvoiceRead(BaseModel):
     guardada: bool = False
     created_at: datetime
     updated_at: datetime
+    # Fecha del gasto/ingreso vinculado (la del calendario). Solo se popula en
+    # vistas que la necesitan (ej. listado de posibles duplicados); None por
+    # defecto. No coincide siempre con `fecha_factura`.
+    linked_movement_fecha: date | None = None
 
 
 class InvoiceUploadResult(BaseModel):
@@ -79,6 +83,16 @@ class InvoiceUploadResult(BaseModel):
     possible_duplicates: list[InvoiceRead] = []
 
 
+class InvoiceAttachResult(BaseModel):
+    """Resultado de adjuntar una factura a un gasto/ingreso existente (calendario).
+
+    Si el archivo es idéntico (hash) a una factura ya guardada y no se forzó,
+    `invoice` viene null y `duplicate_of` trae la existente para avisar."""
+
+    invoice: InvoiceRead | None = None
+    duplicate_of: InvoiceRead | None = None
+
+
 class InvoiceUpdate(BaseModel):
     """Edición manual de campos de la factura (módulo Facturas / preview editable).
 
@@ -99,16 +113,28 @@ class InvoiceUpdate(BaseModel):
     guardada: bool | None = None
 
 
+class ExpenseBusShareInput(BaseModel):
+    """Parte de un bus en un gasto compartido (reparto)."""
+
+    bus_id: int
+    monto_parte: Decimal = Field(..., gt=0, max_digits=10, decimal_places=2)
+
+
 class RegisterAsExpenseRequest(BaseModel):
     """Datos para crear el Expense vinculado a una factura.
 
-    Todos opcionales: si se omiten, se usan los datos extraídos de la factura."""
+    Todos opcionales: si se omiten, se usan los datos extraídos de la factura.
+
+    Para gastos compartidos: `scope` = varios_buses / todos_los_buses y `buses`
+    con el reparto (la suma de las partes debe dar el monto)."""
 
     bus_id: int | None = None
     fecha: date | None = None
     descripcion: str | None = Field(None, min_length=1)
     monto: Decimal | None = Field(None, gt=0, max_digits=10, decimal_places=2)
     categoria: ExpenseCategory | None = None
+    scope: ExpenseScope | None = None
+    buses: list[ExpenseBusShareInput] | None = None
 
 
 class RegisterAsIncomeRequest(BaseModel):

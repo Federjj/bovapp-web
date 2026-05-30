@@ -1,27 +1,77 @@
-import { CheckCircle2, Download, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Receipt,
+  X,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice } from "@/lib/types";
 import { Amount, IconButton } from "@/components/ui";
-import { FILE_KIND_ICON, KindBadge, formatBytes, formatDate } from "./shared";
+import MovementQuickViewModal from "./MovementQuickViewModal";
+import {
+  FILE_KIND_ICON,
+  KindBadge,
+  formatBytes,
+  formatDate,
+  invoiceLabel,
+} from "./shared";
 
 /** Visor de SOLO LECTURA de una factura. Se usa apilado encima del detalle
  * (z más alto) para comparar un posible duplicado sin perder el borrador que
- * se está editando debajo. */
+ * se está editando debajo.
+ *
+ * Si la factura tiene posibles duplicados en la BD (mismo archivo o
+ * RUC+serie+número) muestra un aviso arriba; al cliquearlos se navega entre
+ * ellos dentro del mismo visor. */
 export default function InvoicePreviewModal({
-  invoice,
+  invoice: invoiceProp,
   onClose,
+  zClass = "z-[60]",
 }: {
   invoice: Invoice;
   onClose: () => void;
+  /** Para apilar por encima de otros modales (ej. z-[80] dentro del editor). */
+  zClass?: string;
 }) {
+  // Estado interno: permite navegar entre duplicados sin cerrar el modal.
+  const [invoice, setInvoice] = useState<Invoice>(invoiceProp);
+  useEffect(() => {
+    setInvoice(invoiceProp);
+  }, [invoiceProp]);
+
+  const dupesQuery = useQuery({
+    queryKey: ["invoice-dupes", invoice.id],
+    queryFn: () => api.getInvoiceDuplicates(invoice.id),
+    staleTime: 0,
+  });
+  const dupes = dupesQuery.data ?? [];
+
+  // Indicador visual: estamos viendo una factura DISTINTA a la que abrió el
+  // modal (el usuario navegó a un duplicado).
+  const isShowingDup = invoice.id !== invoiceProp.id;
+  // Quick-view del movimiento vinculado al clickear el chip "Registrada".
+  const [viewMovement, setViewMovement] = useState<
+    { kind: "gasto" | "ingreso"; id: number } | null
+  >(null);
+  const linkedMovementId = invoice.expense_id ?? invoice.extra_income_id ?? null;
   const FileIcon = FILE_KIND_ICON[invoice.file_kind];
   const fileUrl = api.invoiceFileUrl(invoice.id);
-  const linkedLabel =
+  const linkedKind: "gasto" | "ingreso" | null =
     invoice.expense_id != null
-      ? `gasto #${invoice.expense_id}`
+      ? "gasto"
       : invoice.extra_income_id != null
-        ? `ingreso #${invoice.extra_income_id}`
+        ? "ingreso"
         : null;
+  const linkedTitle =
+    invoice.expense_id != null
+      ? `Gasto #${invoice.expense_id}`
+      : invoice.extra_income_id != null
+        ? `Ingreso #${invoice.extra_income_id}`
+        : "";
 
   const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div className="flex items-center justify-between gap-3 py-1.5 border-b border-line last:border-0">
@@ -33,19 +83,46 @@ export default function InvoicePreviewModal({
   );
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+    <div className={`fixed inset-0 ${zClass} flex items-center justify-center p-4`}>
       <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[820px] max-w-[95vw] max-h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line flex-none">
+      <div
+        className={`relative w-[820px] max-w-[95vw] max-h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden ${
+          isShowingDup ? "ring-2 ring-warn/60" : ""
+        }`}
+      >
+        <div
+          className={`flex items-center justify-between px-6 py-4 border-b border-line flex-none ${
+            isShowingDup ? "bg-warn-bg/60" : ""
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <FileIcon size={18} className="text-fg-3 flex-none" />
-            <h3 className="m-0 text-base font-bold truncate">
-              Factura #{invoice.id} ·{" "}
+            <h3
+              className="m-0 text-base font-bold truncate"
+              title={`Factura #${invoice.id}`}
+            >
+              Factura {invoiceLabel(invoice)} ·{" "}
               {invoice.emisor_razon_social || invoice.original_filename}
             </h3>
           </div>
           <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
         </div>
+
+        {isShowingDup && (
+          <div className="px-6 py-2.5 bg-warn-bg/40 border-b border-warn/40 flex items-center justify-between gap-3 flex-none">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-warn uppercase tracking-[0.05em]">
+              <AlertTriangle size={13} />
+              Viendo duplicada
+            </span>
+            <button
+              onClick={() => setInvoice(invoiceProp)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline"
+            >
+              <ArrowLeft size={13} />
+              Volver a factura {invoiceLabel(invoiceProp)}
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 overflow-auto grid grid-cols-1 lg:grid-cols-2">
           {/* Preview */}
@@ -88,13 +165,62 @@ export default function InvoicePreviewModal({
 
           {/* Datos (solo lectura) */}
           <div className="p-5 flex flex-col gap-1">
+            {dupes.length > 0 && (
+              <div className="bg-warn-bg border border-warn/40 rounded-md p-3 mb-2 flex flex-col gap-1.5">
+                <div className="flex items-start gap-2 text-xs text-fg-2">
+                  <AlertTriangle
+                    size={13}
+                    className="text-warn flex-none mt-0.5"
+                  />
+                  <span>
+                    {dupes.length === 1
+                      ? "Esta factura tiene un posible duplicado en la BD:"
+                      : `Esta factura tiene ${dupes.length} posibles duplicados en la BD:`}
+                  </span>
+                </div>
+                {dupes.map((d) => {
+                  const reg =
+                    d.expense_id != null || d.extra_income_id != null;
+                  const kind =
+                    d.expense_id != null
+                      ? "gasto"
+                      : d.extra_income_id != null
+                        ? "ingreso"
+                        : null;
+                  const status = reg
+                    ? kind && d.linked_movement_fecha
+                      ? `registrada como ${kind} del ${formatDate(d.linked_movement_fecha)}`
+                      : `registrada como ${kind ?? "movimiento"}`
+                    : "sin vincular";
+                  return (
+                    <button
+                      key={d.id}
+                      onClick={() => setInvoice(d)}
+                      className="text-left inline-flex items-start gap-2 text-xs text-brand hover:underline font-semibold"
+                      title={`Cambiar el visor a la factura #${d.id}`}
+                    >
+                      <Receipt size={12} className="mt-0.5 flex-none" />
+                      <span>
+                        Ver factura {invoiceLabel(d)} — {status}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="flex items-center justify-between mb-1">
               <KindBadge kind={invoice.kind} />
-              {linkedLabel && (
-                <span className="inline-flex items-center gap-1 text-xs text-worked-strong font-semibold">
+              {linkedKind && linkedMovementId != null && (
+                <button
+                  onClick={() =>
+                    setViewMovement({ kind: linkedKind, id: linkedMovementId })
+                  }
+                  title={`Ver detalle del ${linkedTitle.toLowerCase()}`}
+                  className="inline-flex items-center gap-1 text-xs text-worked-strong font-semibold hover:underline"
+                >
                   <CheckCircle2 size={13} />
-                  Registrada ({linkedLabel})
-                </span>
+                  Registrada como {linkedKind}
+                </button>
               )}
             </div>
             <Row label="Emisor" value={invoice.emisor_razon_social} />
@@ -129,6 +255,14 @@ export default function InvoicePreviewModal({
           </div>
         </div>
       </div>
+      {viewMovement && (
+        <MovementQuickViewModal
+          kind={viewMovement.kind}
+          movementId={viewMovement.id}
+          zClass="z-[110]"
+          onClose={() => setViewMovement(null)}
+        />
+      )}
     </div>
   );
 }

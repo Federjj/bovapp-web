@@ -24,12 +24,20 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import get_db
-from bovapp.models import BusinessProfile, Invoice, InvoiceFileKind, InvoiceKind, User
+from bovapp.models import (
+    BusinessProfile,
+    Expense,
+    Invoice,
+    InvoiceFileKind,
+    InvoiceKind,
+    User,
+)
 from bovapp.schemas.invoice import (
+    InvoiceAttachResult,
     InvoiceRead,
     InvoiceUpdate,
     InvoiceUploadResult,
@@ -147,25 +155,92 @@ async def _get_owned_invoice(
 async def _find_semantic_duplicates(
     db: AsyncSession, invoice: Invoice
 ) -> list[Invoice]:
-    """Otras facturas del usuario con el MISMO emisor RUC + serie + número.
+    """Otras facturas del usuario que parecen la misma:
 
-    Solo aplica si los tres campos están presentes (las boletas sin serie/número
-    no se comparan entre sí, para evitar falsos positivos)."""
-    if not (invoice.emisor_ruc and invoice.serie and invoice.numero):
+      - mismo emisor RUC + serie + número (mismo comprobante), o
+      - mismo archivo EXACTO (file_sha256) — cubre el caso de que el OCR haya
+        leído el RUC distinto en dos escaneos del mismo papel.
+
+    Detecta tanto archivadas como borradores (excepto la factura actual). El
+    aviso es informativo; así no se pierde ningún caso."""
+    conds = []
+    if invoice.emisor_ruc and invoice.serie and invoice.numero:
+        conds.append(
+            and_(
+                Invoice.emisor_ruc == invoice.emisor_ruc,
+                Invoice.serie == invoice.serie,
+                Invoice.numero == invoice.numero,
+            )
+        )
+    if invoice.file_sha256:
+        conds.append(Invoice.file_sha256 == invoice.file_sha256)
+    if not conds:
         return []
     rows = (
         await db.execute(
             select(Invoice)
             .where(Invoice.user_id == invoice.user_id)
             .where(Invoice.id != invoice.id)
-            .where(Invoice.guardada.is_(True))  # solo archivadas, no borradores
-            .where(Invoice.emisor_ruc == invoice.emisor_ruc)
-            .where(Invoice.serie == invoice.serie)
-            .where(Invoice.numero == invoice.numero)
+            .where(or_(*conds))
             .order_by(Invoice.id.desc())
         )
     ).scalars().all()
     return list(rows)
+
+
+async def _enrich_invoices_with_linked_fecha(
+    db: AsyncSession, invoices: list[Invoice]
+) -> list[InvoiceRead]:
+    """Devuelve InvoiceRead poblando `linked_movement_fecha` con la fecha del
+    gasto/ingreso vinculado (la del calendario). Para los no vinculados, queda
+    null. Hace dos queries batch (una para expenses, otra para extra_incomes)."""
+    from bovapp.models import ExtraIncome
+
+    exp_ids = [i.expense_id for i in invoices if i.expense_id is not None]
+    inc_ids = [i.extra_income_id for i in invoices if i.extra_income_id is not None]
+    fecha_by_expense: dict[int, Any] = {}
+    fecha_by_income: dict[int, Any] = {}
+    if exp_ids:
+        rows = await db.execute(
+            select(Expense.id, Expense.fecha).where(Expense.id.in_(exp_ids))
+        )
+        fecha_by_expense = {eid: fecha for eid, fecha in rows.all()}
+    if inc_ids:
+        rows = await db.execute(
+            select(ExtraIncome.id, ExtraIncome.fecha).where(
+                ExtraIncome.id.in_(inc_ids)
+            )
+        )
+        fecha_by_income = {eid: fecha for eid, fecha in rows.all()}
+
+    out: list[InvoiceRead] = []
+    for inv in invoices:
+        read = InvoiceRead.model_validate(inv)
+        if inv.expense_id is not None:
+            read.linked_movement_fecha = fecha_by_expense.get(inv.expense_id)
+        elif inv.extra_income_id is not None:
+            read.linked_movement_fecha = fecha_by_income.get(inv.extra_income_id)
+        out.append(read)
+    return out
+
+
+async def _find_exact_duplicate(
+    db: AsyncSession, *, user_id, sha: str, exclude_id: int | None = None
+) -> Invoice | None:
+    """Factura ARCHIVADA con el mismo archivo exacto (hash). Para bloquear el
+    re-subir del mismo comprobante. `exclude_id` salta una factura (ej. la que
+    se está reemplazando)."""
+    stmt = (
+        select(Invoice)
+        .where(Invoice.user_id == user_id)
+        .where(Invoice.guardada.is_(True))
+        .where(Invoice.file_sha256 == sha)
+        .order_by(Invoice.id.desc())
+        .limit(1)
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(Invoice.id != exclude_id)
+    return (await db.execute(stmt)).scalar_one_or_none()
 
 
 # ──────────────────────── POST (upload + OCR) ────────────────────────
@@ -305,6 +380,361 @@ async def upload_invoice(
     )
 
 
+# ──────────────────────── Adjuntar factura a un gasto existente ────────────────────────
+
+
+@router.post(
+    "/attach-to-expense/{expense_id}",
+    response_model=InvoiceAttachResult,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def attach_invoice_to_expense(
+    expense_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    file: UploadFile = File(...),
+    force: bool = Query(False, description="Adjuntar aunque el archivo ya exista"),
+    replace: bool = Query(False, description="Reemplazar la factura ya vinculada"),
+    db: AsyncSession = Depends(get_db),
+) -> InvoiceAttachResult:
+    """Sube una factura y la vincula a un GASTO ya existente (Fase 9.3).
+
+    Caso de uso: el gasto se registró por voz/manual sin factura, y después el
+    usuario sube la foto del comprobante. Crea la Invoice (archivada, con OCR),
+    la vincula al gasto, y NO crea un gasto nuevo (evita duplicar el monto).
+
+    `replace=true` reemplaza la factura ya vinculada (borra la anterior).
+    Si el archivo es idéntico a otra factura guardada y `force=false`, no crea
+    nada: devuelve `duplicate_of` para que el frontend pregunte.
+    """
+    expense = await db.get(Expense, expense_id)
+    if expense is None or expense.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Gasto no encontrado")
+
+    # Un gasto tiene a lo sumo una factura.
+    existing = (
+        await db.execute(
+            select(Invoice).where(Invoice.expense_id == expense_id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing is not None and not replace:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Este gasto ya tiene una factura vinculada (#{existing.id}).",
+        )
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Archivo vacío")
+    if len(content) > INVOICE_MAX_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Archivo demasiado grande (máximo {INVOICE_MAX_BYTES // (1024 * 1024)} MB)",
+        )
+
+    mime = file.content_type or ""
+    filename = file.filename or "factura"
+    try:
+        file_kind = _file_kind_from_mime(mime, filename)
+    except InvoiceProcessingError as exc:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
+
+    effective_mime = mime or _DEFAULT_MIME[file_kind]
+    ext = Path(filename).suffix.lstrip(".").lower() or _DEFAULT_EXT[file_kind]
+    sha = hashlib.sha256(content).hexdigest()
+
+    # Dedupe exacto por hash (excluye la que vamos a reemplazar). Si hay una
+    # idéntica y no se forzó, avisamos sin tocar nada.
+    if not force:
+        dup = await _find_exact_duplicate(
+            db,
+            user_id=current_user.id,
+            sha=sha,
+            exclude_id=existing.id if existing is not None else None,
+        )
+        if dup is not None:
+            enriched = (await _enrich_invoices_with_linked_fecha(db, [dup]))[0]
+            return InvoiceAttachResult(duplicate_of=enriched)
+
+    # Si estamos reemplazando, borramos la factura anterior (fila + archivo).
+    if existing is not None:
+        if existing.file_path:
+            delete_invoice_file(existing.file_path)
+        await db.delete(existing)
+        await db.flush()
+
+    # La factura nace ARCHIVADA y vinculada al gasto. Es un comprobante de gasto.
+    invoice = Invoice(
+        user_id=current_user.id,
+        file_path="",
+        file_mime=effective_mime[:80],
+        file_kind=InvoiceFileKind(file_kind),
+        file_size_bytes=len(content),
+        original_filename=filename[:255],
+        file_sha256=sha,
+        kind=InvoiceKind.GASTO,
+        moneda="PEN",
+        guardada=True,
+        expense_id=expense.id,
+        bus_id=expense.bus_id,
+    )
+    db.add(invoice)
+    await db.flush()
+
+    rel_path = save_invoice_file(
+        user_id=str(current_user.id),
+        invoice_id=invoice.id,
+        content=content,
+        extension=ext,
+    )
+    invoice.file_path = rel_path
+
+    # OCR best-effort para archivar los datos del comprobante (no toca el gasto).
+    try:
+        extracted = await analyze_invoice(
+            content=content, mime=effective_mime, filename=filename
+        )
+        if extracted:
+            _apply_extracted_to_invoice(invoice, extracted)
+    except (InvoiceProcessingError, Exception) as exc:  # noqa: BLE001
+        logger.warning("OCR falló al adjuntar factura al gasto %s: %s", expense_id, exc)
+
+    # El comprobante pertenece a un gasto → siempre kind=gasto, vinculado y archivado.
+    invoice.kind = InvoiceKind.GASTO
+    invoice.expense_id = expense.id
+    invoice.guardada = True
+
+    await db.commit()
+    await db.refresh(invoice)
+    return InvoiceAttachResult(invoice=InvoiceRead.model_validate(invoice))
+
+
+@router.post(
+    "/attach-to-income/{income_id}",
+    response_model=InvoiceAttachResult,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def attach_invoice_to_income(
+    income_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    file: UploadFile = File(...),
+    force: bool = Query(False, description="Adjuntar aunque el archivo ya exista"),
+    replace: bool = Query(False, description="Reemplazar la factura ya vinculada"),
+    db: AsyncSession = Depends(get_db),
+) -> InvoiceAttachResult:
+    """Sube una factura y la vincula a un INGRESO extra ya existente (Fase 9.5).
+
+    `replace=true` reemplaza la factura ya vinculada; si el archivo es idéntico
+    a otra guardada y `force=false`, devuelve `duplicate_of` sin crear nada."""
+    from bovapp.models import ExtraIncome
+
+    income = await db.get(ExtraIncome, income_id)
+    if income is None or income.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ingreso no encontrado")
+
+    existing = (
+        await db.execute(
+            select(Invoice).where(Invoice.extra_income_id == income_id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing is not None and not replace:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Este ingreso ya tiene una factura vinculada (#{existing.id}).",
+        )
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Archivo vacío")
+    if len(content) > INVOICE_MAX_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Archivo demasiado grande (máximo {INVOICE_MAX_BYTES // (1024 * 1024)} MB)",
+        )
+
+    mime = file.content_type or ""
+    filename = file.filename or "factura"
+    try:
+        file_kind = _file_kind_from_mime(mime, filename)
+    except InvoiceProcessingError as exc:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(exc)) from exc
+
+    effective_mime = mime or _DEFAULT_MIME[file_kind]
+    ext = Path(filename).suffix.lstrip(".").lower() or _DEFAULT_EXT[file_kind]
+    sha = hashlib.sha256(content).hexdigest()
+
+    if not force:
+        dup = await _find_exact_duplicate(
+            db,
+            user_id=current_user.id,
+            sha=sha,
+            exclude_id=existing.id if existing is not None else None,
+        )
+        if dup is not None:
+            enriched = (await _enrich_invoices_with_linked_fecha(db, [dup]))[0]
+            return InvoiceAttachResult(duplicate_of=enriched)
+
+    if existing is not None:
+        if existing.file_path:
+            delete_invoice_file(existing.file_path)
+        await db.delete(existing)
+        await db.flush()
+
+    invoice = Invoice(
+        user_id=current_user.id,
+        file_path="",
+        file_mime=effective_mime[:80],
+        file_kind=InvoiceFileKind(file_kind),
+        file_size_bytes=len(content),
+        original_filename=filename[:255],
+        file_sha256=sha,
+        kind=InvoiceKind.INGRESO,
+        moneda="PEN",
+        guardada=True,
+        extra_income_id=income.id,
+        bus_id=income.bus_id,
+    )
+    db.add(invoice)
+    await db.flush()
+
+    rel_path = save_invoice_file(
+        user_id=str(current_user.id),
+        invoice_id=invoice.id,
+        content=content,
+        extension=ext,
+    )
+    invoice.file_path = rel_path
+
+    try:
+        extracted = await analyze_invoice(
+            content=content, mime=effective_mime, filename=filename
+        )
+        if extracted:
+            _apply_extracted_to_invoice(invoice, extracted)
+    except (InvoiceProcessingError, Exception) as exc:  # noqa: BLE001
+        logger.warning("OCR falló al adjuntar factura al ingreso %s: %s", income_id, exc)
+
+    invoice.kind = InvoiceKind.INGRESO
+    invoice.extra_income_id = income.id
+    invoice.guardada = True
+
+    await db.commit()
+    await db.refresh(invoice)
+    return InvoiceAttachResult(invoice=InvoiceRead.model_validate(invoice))
+
+
+# ──────────── Vincular una factura YA SUBIDA (sin registro) a un gasto/ingreso ────────────
+
+
+@router.post(
+    "/{invoice_id}/link-to-expense/{expense_id}",
+    response_model=InvoiceRead,
+    dependencies=[Depends(require_csrf)],
+)
+async def link_invoice_to_expense(
+    invoice_id: int,
+    expense_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    replace: bool = Query(
+        False, description="Reemplaza la factura ya vinculada al gasto (la borra)"
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> InvoiceRead:
+    """Vincula una factura ya existente (sin gasto/ingreso) a un gasto existente.
+
+    Caso de uso: el usuario intentó subir una factura desde el calendario y se
+    detectó que ya estaba en la BD pero sin vincular — en vez de subir un
+    duplicado, vinculamos la existente a este gasto.
+
+    Si el gasto YA tiene una factura vinculada y `replace=True`, borra la
+    anterior (fila + archivo) antes de vincular la nueva."""
+    invoice = await _get_owned_invoice(invoice_id, current_user, db)
+    if invoice.expense_id is not None or invoice.extra_income_id is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Esta factura ya está vinculada a un movimiento.",
+        )
+    expense = await db.get(Expense, expense_id)
+    if expense is None or expense.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Gasto no encontrado")
+    other = (
+        await db.execute(
+            select(Invoice).where(Invoice.expense_id == expense_id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if other is not None:
+        if not replace:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Este gasto ya tiene una factura vinculada (#{other.id}).",
+            )
+        # Reemplazar: borrar la anterior (fila + archivo) antes de vincular.
+        if other.file_path:
+            delete_invoice_file(other.file_path)
+        await db.delete(other)
+        await db.flush()
+    invoice.expense_id = expense.id
+    invoice.bus_id = expense.bus_id
+    invoice.kind = InvoiceKind.GASTO
+    invoice.guardada = True
+    await db.commit()
+    await db.refresh(invoice)
+    return InvoiceRead.model_validate(invoice)
+
+
+@router.post(
+    "/{invoice_id}/link-to-income/{income_id}",
+    response_model=InvoiceRead,
+    dependencies=[Depends(require_csrf)],
+)
+async def link_invoice_to_income(
+    invoice_id: int,
+    income_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    replace: bool = Query(
+        False, description="Reemplaza la factura ya vinculada al ingreso (la borra)"
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> InvoiceRead:
+    """Vincula una factura existente (sin movimiento) a un ingreso extra existente.
+
+    Si `replace=True` y el ingreso ya tiene factura, borra la anterior primero."""
+    from bovapp.models import ExtraIncome
+
+    invoice = await _get_owned_invoice(invoice_id, current_user, db)
+    if invoice.expense_id is not None or invoice.extra_income_id is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Esta factura ya está vinculada a un movimiento.",
+        )
+    income = await db.get(ExtraIncome, income_id)
+    if income is None or income.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ingreso no encontrado")
+    other = (
+        await db.execute(
+            select(Invoice).where(Invoice.extra_income_id == income_id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if other is not None:
+        if not replace:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Este ingreso ya tiene una factura vinculada (#{other.id}).",
+            )
+        if other.file_path:
+            delete_invoice_file(other.file_path)
+        await db.delete(other)
+        await db.flush()
+    invoice.extra_income_id = income.id
+    invoice.bus_id = income.bus_id
+    invoice.kind = InvoiceKind.INGRESO
+    invoice.guardada = True
+    await db.commit()
+    await db.refresh(invoice)
+    return InvoiceRead.model_validate(invoice)
+
+
 # ──────────────────────── GET (listado + detalle) ────────────────────────
 
 
@@ -320,6 +750,10 @@ async def list_invoices(
     fecha_hasta: date | None = Query(None, description="fecha_factura <= (YYYY-MM-DD)"),
     monto_min: Decimal | None = Query(None, ge=0),
     monto_max: Decimal | None = Query(None, ge=0),
+    unlinked: bool | None = Query(
+        None,
+        description="true=solo facturas sin vincular a un gasto/ingreso",
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> list[Invoice]:
     stmt = (
@@ -332,6 +766,17 @@ async def list_invoices(
         stmt = stmt.where(Invoice.kind == kind)
     if bus_id is not None:
         stmt = stmt.where(Invoice.bus_id == bus_id)
+    if unlinked is True:
+        stmt = stmt.where(Invoice.expense_id.is_(None)).where(
+            Invoice.extra_income_id.is_(None)
+        )
+    elif unlinked is False:
+        stmt = stmt.where(
+            or_(
+                Invoice.expense_id.is_not(None),
+                Invoice.extra_income_id.is_not(None),
+            )
+        )
     if emisor_ruc:
         stmt = stmt.where(Invoice.emisor_ruc == emisor_ruc)
     if subida_desde is not None:
@@ -350,6 +795,27 @@ async def list_invoices(
     return list(result.scalars().all())
 
 
+@router.get("/for-movement", response_model=InvoiceRead | None)
+async def get_invoice_for_movement(
+    current_user: Annotated[User, Depends(get_current_user)],
+    expense_id: int | None = Query(None),
+    extra_income_id: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> Invoice | None:
+    """Devuelve la factura vinculada a un gasto/ingreso (o null si no tiene)."""
+    if expense_id is None and extra_income_id is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Pasá expense_id o extra_income_id",
+        )
+    stmt = select(Invoice).where(Invoice.user_id == current_user.id)
+    if expense_id is not None:
+        stmt = stmt.where(Invoice.expense_id == expense_id)
+    else:
+        stmt = stmt.where(Invoice.extra_income_id == extra_income_id)
+    return (await db.execute(stmt.limit(1))).scalar_one_or_none()
+
+
 @router.get("/{invoice_id}", response_model=InvoiceRead)
 async def get_invoice(
     invoice_id: int,
@@ -364,13 +830,14 @@ async def get_invoice_duplicates(
     invoice_id: int,
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> list[Invoice]:
-    """Otras facturas con el mismo emisor RUC + serie + número (posible duplicado).
+) -> list[InvoiceRead]:
+    """Otras facturas que parecen la misma (RUC+serie+número o mismo archivo).
 
-    Se recalcula en vivo para que el aviso aparezca también al reabrir una
-    factura desde el listado (no solo justo después de subirla)."""
+    Cada InvoiceRead trae `linked_movement_fecha` con la fecha del gasto/ingreso
+    vinculado (null si no está registrada en el calendario)."""
     invoice = await _get_owned_invoice(invoice_id, current_user, db)
-    return await _find_semantic_duplicates(db, invoice)
+    dupes = await _find_semantic_duplicates(db, invoice)
+    return await _enrich_invoices_with_linked_fecha(db, dupes)
 
 
 @router.get("/{invoice_id}/file")
@@ -448,6 +915,9 @@ async def register_as_expense(
 ) -> Invoice:
     """Crea un Expense a partir de la factura y los vincula."""
     invoice = await _get_owned_invoice(invoice_id, current_user, db)
+    bus_shares = (
+        [(b.bus_id, b.monto_parte) for b in payload.buses] if payload.buses else None
+    )
     try:
         await register_invoice_as_expense(
             db,
@@ -457,6 +927,8 @@ async def register_as_expense(
             descripcion=payload.descripcion,
             monto=payload.monto,
             categoria=payload.categoria,
+            scope=payload.scope,
+            bus_shares=bus_shares,
             created_by="factura",
         )
     except ValueError as exc:

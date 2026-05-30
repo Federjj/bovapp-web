@@ -126,20 +126,55 @@ TOOLS: list[dict] = [
             "description": (
                 "Registra un gasto. Categoría detectada automáticamente o sugerida por "
                 "ti según la descripción ('llantas 400' → categoría=llantas, monto=400). "
-                "bus_id (o bus_alias) puede omitirse si es gasto general del negocio "
-                "(no atribuible a un bus en particular)."
+                "Usá `scope` para decidir a quién pertenece:\n"
+                "  - `un_bus`: gasto de UN bus específico (pasá bus_id o bus_alias).\n"
+                "  - `varios_buses`: factura compartida entre algunos buses (pasá "
+                "`bus_shares` con los buses; si no pasás `monto_parte` en cada item, "
+                "se reparte equitativo).\n"
+                "  - `todos_los_buses`: compartida entre TODA la flota (podés omitir "
+                "`bus_shares` y se reparte equitativo entre todos los buses).\n"
+                "  - `extracurricular`: gasto del negocio SIN bus (administrativo, "
+                "trámites, contador). No suma a la rentabilidad de ningún bus.\n"
+                "Si no pasás `scope`, se infiere: hay bus → un_bus, hay bus_shares → "
+                "varios_buses, no hay nada → extracurricular."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "scope": {
+                        "type": "string",
+                        "enum": ["un_bus", "varios_buses", "todos_los_buses", "extracurricular"],
+                        "description": "Alcance del gasto. Opcional; se infiere si no se pasa.",
+                    },
                     "bus_id": {
                         "type": ["integer", "null"],
-                        "description": "null si es gasto general",
+                        "description": "Solo para scope=un_bus.",
                     },
-                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id."},
+                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id (solo un_bus)."},
+                    "bus_shares": {
+                        "type": "array",
+                        "description": (
+                            "Para gastos compartidos (varios_buses / todos_los_buses). "
+                            "Cada item es {bus_id o bus_alias, monto_parte opcional}. "
+                            "Si los items NO traen monto_parte (o lo omitís en todos), "
+                            "se reparte equitativo entre los buses listados."
+                        ),
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "bus_id": {"type": "integer"},
+                                "bus_alias": {"type": "string"},
+                                "monto_parte": {"type": "number", "exclusiveMinimum": 0},
+                            },
+                        },
+                    },
                     "fecha": {"type": "string", "format": "date"},
                     "descripcion": {"type": "string"},
-                    "monto": {"type": "number", "exclusiveMinimum": 0},
+                    "monto": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": "Monto TOTAL de la factura/gasto (no la parte de un bus).",
+                    },
                     "categoria": {"type": "string", "enum": EXPENSE_CATEGORIES},
                 },
                 "required": ["fecha", "descripcion", "monto", "categoria"],
@@ -446,18 +481,23 @@ TOOLS: list[dict] = [
         "function": {
             "name": "analyze_uploaded_pdf",
             "description": (
-                "Lee el texto extraído de un archivo que el usuario adjuntó al chat. "
+                "Lee el contenido de un archivo que el usuario adjuntó al chat. "
                 "A pesar del nombre histórico ('pdf'), esta tool soporta TODOS los "
-                "formatos: PDF, DOCX (Word), PPTX (PowerPoint), XLSX/XLSM (Excel) y XML. "
+                "formatos: PDF, DOCX (Word), PPTX (PowerPoint), XLSX/XLSM (Excel), "
+                "XML y también IMÁGENES (JPG/PNG/WebP/HEIC). "
                 "El `file_id` viene en el contexto de la INSTRUCCIÓN cuando el usuario "
                 "sube un archivo (ej: '[adjunto:abc123...]' o '[adjunto_pdf:abc...]'). "
-                "El resultado incluye `file_type` para que sepas qué leíste, y `pages_text` "
-                "con el texto dividido según la estructura del archivo:\n"
+                "El resultado incluye `file_type` y `pages_text` con el contenido "
+                "dividido según la estructura del archivo:\n"
                 "  - PDF: una entry por página\n"
                 "  - DOCX: una entry global con todo el documento\n"
                 "  - PPTX: una entry por slide\n"
                 "  - XLSX: una entry por hoja (formato grilla CSV-like)\n"
                 "  - XML: una entry con el árbol formateado\n"
+                "  - IMAGE: el contenido se analiza con GPT-4o Vision y se devuelve "
+                "una descripción visual en `full_text` (transcribe texto, lee gráficos, "
+                "describe escenas). Para imágenes podés pasar `query` con una pregunta "
+                "específica (ej. 'extraé el RUC y monto', 'qué dice la firma', etc.).\n"
                 "Usá esta tool cuando el usuario te pida adaptar/leer/extraer info "
                 "de un archivo adjunto."
             ),
@@ -474,9 +514,16 @@ TOOLS: list[dict] = [
                         "type": ["integer", "null"],
                         "description": (
                             "Opcional (1-indexed). Para PDFs devuelve solo esa página, "
-                            "para PPTX solo ese slide, para XLSX solo esa hoja. Si es "
-                            "null o no lo pasás, devuelve TODO el contenido (recomendado "
-                            "para DOCX y XML que tienen una sola entry de todas formas)."
+                            "para PPTX solo ese slide, para XLSX solo esa hoja. No "
+                            "aplica a imágenes ni DOCX/XML."
+                        ),
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": (
+                            "Solo para imágenes: prompt específico de Vision (ej. "
+                            "'extraé el RUC y el monto', 'qué color tiene el bus'). "
+                            "Si lo omitís, devolveremos una descripción genérica."
                         ),
                     },
                 },
@@ -529,21 +576,43 @@ TOOLS: list[dict] = [
                 "Registra una factura como GASTO: crea el Expense en la BD y lo "
                 "vincula a la factura. Llamala SOLO cuando el usuario eligió "
                 "explícitamente 'Registrar como gasto' (después de process_invoice). "
-                "Los campos que no pases se toman de la factura (fecha, monto, "
-                "descripción, categoría sugerida). "
-                "`bus_id`/`bus_alias` es OPCIONAL (puede ser un gasto general del "
-                "negocio). Si la factura no tenía fecha y el usuario eligió "
-                "'Guardar sin fecha', no pases `fecha` — se usa la fecha de subida."
+                "Los campos que no pases se toman de la factura.\n"
+                "Soporta los mismos `scope` que `register_expense`:\n"
+                "  - `un_bus` (default si pasás bus_id/alias y no scope)\n"
+                "  - `varios_buses` con `bus_shares`\n"
+                "  - `todos_los_buses` (bus_shares opcional, default equitativo)\n"
+                "  - `extracurricular` (sin bus)\n"
+                "Si la factura no tenía fecha y el usuario eligió 'Guardar sin fecha', "
+                "no pases `fecha` — se usa la fecha de subida."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "invoice_id": {"type": "integer"},
+                    "scope": {
+                        "type": "string",
+                        "enum": ["un_bus", "varios_buses", "todos_los_buses", "extracurricular"],
+                    },
                     "bus_id": {
                         "type": ["integer", "null"],
-                        "description": "Opcional. null/omitido = gasto general.",
+                        "description": "Solo para scope=un_bus.",
                     },
-                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id."},
+                    "bus_alias": {"type": "string", "description": "Alternativa al bus_id (solo un_bus)."},
+                    "bus_shares": {
+                        "type": "array",
+                        "description": (
+                            "Para gastos compartidos. Igual que en register_expense: "
+                            "lista de {bus_id o bus_alias, monto_parte opcional}."
+                        ),
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "bus_id": {"type": "integer"},
+                                "bus_alias": {"type": "string"},
+                                "monto_parte": {"type": "number", "exclusiveMinimum": 0},
+                            },
+                        },
+                    },
                     "fecha": {
                         "type": "string",
                         "format": "date",

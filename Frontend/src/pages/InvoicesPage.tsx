@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Receipt, Upload } from "lucide-react";
+import { AlertTriangle, Loader2, Receipt, Upload, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice, InvoiceListFilters } from "@/lib/types";
+import { useFileDrop } from "@/lib/useFileDrop";
 import TopBar from "@/components/TopBar";
-import { Button } from "@/components/ui";
+import { Button, IconButton } from "@/components/ui";
 import InvoiceFilters from "@/components/invoices/InvoiceFilters";
 import InvoiceCard from "@/components/invoices/InvoiceCard";
 import InvoiceDetailModal from "@/components/invoices/InvoiceDetailModal";
@@ -30,6 +31,24 @@ interface DupState {
 
 const ACCEPT =
   "image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,.pdf,application/xml,text/xml,.xml";
+
+const FACTURA_EXTENSIONS = new Set([
+  "jpg", "jpeg", "png", "webp", "heic", "heif", "bmp", "gif", "pdf", "xml",
+]);
+
+/** Valida que un archivo sea aceptable como factura. Devuelve mensaje de error
+ * o null si está OK. Para drag&drop (que ignora el `accept` del input). */
+function validateFacturaFile(file: File): string | null {
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const isImage = file.type.startsWith("image/");
+  const isPdf = file.type === "application/pdf" || ext === "pdf";
+  const isXml = file.type === "application/xml" || file.type === "text/xml" || ext === "xml";
+  if (isImage || isPdf || isXml || FACTURA_EXTENSIONS.has(ext)) return null;
+  return (
+    `"${file.name}" no es un tipo aceptado. Para facturas se aceptan imágenes ` +
+    `(JPG, PNG, WebP, HEIC), PDF o XML SUNAT.`
+  );
+}
 
 export default function InvoicesPage() {
   const queryClient = useQueryClient();
@@ -85,6 +104,16 @@ export default function InvoicesPage() {
     e.target.value = "";
   };
 
+  // Drag & drop: cualquier archivo soltado sobre la página se sube como factura.
+  // Validamos client-side primero — si no es un tipo aceptado, modal en vez del
+  // error crudo del backend.
+  const [unsupported, setUnsupported] = useState<string | null>(null);
+  const { over: dragOver, handlers: dropHandlers } = useFileDrop((file) => {
+    const err = validateFacturaFile(file);
+    if (err) setUnsupported(err);
+    else uploadMutation.mutate({ file, force: false });
+  });
+
   const invoices = invoicesQuery.data ?? [];
   const hasActiveFilters = Object.values(filters).some(
     (v) => v !== null && v !== undefined && v !== ""
@@ -102,7 +131,17 @@ export default function InvoicesPage() {
   }, [invoices]);
 
   return (
-    <>
+    <div className="relative h-full flex flex-col" {...dropHandlers}>
+      {dragOver && (
+        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center">
+          <div className="bg-brand-50/95 border-2 border-dashed border-brand rounded-xl px-8 py-6 flex flex-col items-center gap-2 shadow-3">
+            <Upload size={32} className="text-brand" />
+            <span className="text-base font-bold text-brand">
+              Soltá para subir la factura
+            </span>
+          </div>
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"
@@ -233,17 +272,54 @@ export default function InvoicesPage() {
           onUploadAnyway={() =>
             uploadMutation.mutate({ file: dup.file, force: true })
           }
-          onViewExisting={() => {
-            setSelected({
-              invoice: dup.existing,
-              ocr: null,
-              possibleDuplicates: [],
-            });
-            setDup(null);
-          }}
           onCancel={() => setDup(null)}
         />
       )}
-    </>
+
+      {unsupported && (
+        <UnsupportedFileDialog
+          message={unsupported}
+          onClose={() => setUnsupported(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Modal informativo cuando el usuario arrastra un archivo no soportado. */
+function UnsupportedFileDialog({
+  message,
+  onClose,
+}: {
+  message: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
+      <div className="relative w-[460px] max-w-[95vw] bg-surface rounded-lg p-6 shadow-3">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2 text-warn">
+            <AlertTriangle size={20} />
+            <h3 className="m-0 text-lg font-bold text-fg-1">
+              Archivo no soportado
+            </h3>
+          </div>
+          <IconButton
+            icon={<X size={18} />}
+            onClick={onClose}
+            ariaLabel="Cerrar"
+          />
+        </div>
+        <p className="text-sm text-fg-2 mb-5">{message}</p>
+        <Button
+          variant="primary"
+          onClick={onClose}
+          className="w-full justify-center"
+        >
+          Entendido
+        </Button>
+      </div>
+    </div>
   );
 }

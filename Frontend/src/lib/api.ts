@@ -19,12 +19,15 @@ import type {
   DashboardYearOverYear,
   Expense,
   ExpenseCreate,
+  ExpenseListFilters,
+  ExpenseListItem,
   ExpenseUpdate,
   ExtraIncome,
   ExtraIncomeCreate,
   ExtraIncomeUpdate,
   ExportPreviewResponse,
   Invoice,
+  InvoiceAttachResult,
   InvoiceListFilters,
   InvoiceUpdate,
   InvoiceUploadResult,
@@ -122,6 +125,20 @@ export const api = {
   updateRecord: (id: number, payload: DailyRecordUpdate) =>
     http<DailyRecord>(`/records/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
 
+  listExpenses: (f: ExpenseListFilters = {}) => {
+    const p = new URLSearchParams();
+    if (f.scope) p.set("scope", f.scope);
+    if (f.bus_ids && f.bus_ids.length > 0) p.set("bus_ids", f.bus_ids.join(","));
+    if (f.categoria) p.set("categoria", f.categoria);
+    if (f.desde) p.set("desde", f.desde);
+    if (f.hasta) p.set("hasta", f.hasta);
+    if (f.monto_min) p.set("monto_min", f.monto_min);
+    if (f.monto_max) p.set("monto_max", f.monto_max);
+    if (f.con_factura != null) p.set("con_factura", String(f.con_factura));
+    if (f.q) p.set("q", f.q);
+    const qs = p.toString();
+    return http<ExpenseListItem[]>(`/expenses${qs ? `?${qs}` : ""}`);
+  },
   createExpense: (payload: ExpenseCreate) =>
     http<Expense>("/expenses", { method: "POST", body: JSON.stringify(payload) }),
   getExpense: (id: number) => http<Expense>(`/expenses/${id}`),
@@ -284,6 +301,7 @@ export const api = {
     if (f.fecha_hasta) p.set("fecha_hasta", f.fecha_hasta);
     if (f.monto_min) p.set("monto_min", f.monto_min);
     if (f.monto_max) p.set("monto_max", f.monto_max);
+    if (f.unlinked != null) p.set("unlinked", String(f.unlinked));
     const qs = p.toString();
     return http<Invoice[]>(`/invoices${qs ? `?${qs}` : ""}`);
   },
@@ -297,6 +315,73 @@ export const api = {
       `/invoices${force ? "?force=true" : ""}`,
       fd
     );
+  },
+  /** Sube una factura y la vincula a un GASTO existente (sin crear gasto nuevo).
+   * `force` sube aunque el archivo ya exista; `replace` reemplaza la vinculada. */
+  attachInvoiceToExpense: (
+    expenseId: number,
+    file: File,
+    opts: { force?: boolean; replace?: boolean } = {}
+  ): Promise<InvoiceAttachResult> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const q = new URLSearchParams();
+    if (opts.force) q.set("force", "true");
+    if (opts.replace) q.set("replace", "true");
+    const qs = q.toString();
+    return httpForm<InvoiceAttachResult>(
+      `/invoices/attach-to-expense/${expenseId}${qs ? `?${qs}` : ""}`,
+      fd
+    );
+  },
+  /** Sube una factura y la vincula a un INGRESO extra existente. */
+  attachInvoiceToIncome: (
+    incomeId: number,
+    file: File,
+    opts: { force?: boolean; replace?: boolean } = {}
+  ): Promise<InvoiceAttachResult> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const q = new URLSearchParams();
+    if (opts.force) q.set("force", "true");
+    if (opts.replace) q.set("replace", "true");
+    const qs = q.toString();
+    return httpForm<InvoiceAttachResult>(
+      `/invoices/attach-to-income/${incomeId}${qs ? `?${qs}` : ""}`,
+      fd
+    );
+  },
+  /** Vincula una factura ya existente (sin movimiento) a un gasto existente.
+   * `replace=true` borra la factura ya vinculada al gasto (si la hay) antes
+   * de vincular esta. */
+  linkInvoiceToExpense: (
+    invoiceId: number,
+    expenseId: number,
+    opts: { replace?: boolean } = {}
+  ) => {
+    const qs = opts.replace ? "?replace=true" : "";
+    return http<Invoice>(
+      `/invoices/${invoiceId}/link-to-expense/${expenseId}${qs}`,
+      { method: "POST" }
+    );
+  },
+  linkInvoiceToIncome: (
+    invoiceId: number,
+    incomeId: number,
+    opts: { replace?: boolean } = {}
+  ) => {
+    const qs = opts.replace ? "?replace=true" : "";
+    return http<Invoice>(
+      `/invoices/${invoiceId}/link-to-income/${incomeId}${qs}`,
+      { method: "POST" }
+    );
+  },
+  /** Factura vinculada a un gasto/ingreso (o null). */
+  getInvoiceForMovement: (params: { expenseId?: number; incomeId?: number }) => {
+    const p = new URLSearchParams();
+    if (params.expenseId != null) p.set("expense_id", String(params.expenseId));
+    if (params.incomeId != null) p.set("extra_income_id", String(params.incomeId));
+    return http<Invoice | null>(`/invoices/for-movement?${p.toString()}`);
   },
   updateInvoice: (id: number, payload: InvoiceUpdate) =>
     http<Invoice>(`/invoices/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),

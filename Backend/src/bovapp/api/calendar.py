@@ -9,7 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from bovapp.db import get_db
-from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, MonthlyNote, Tarifa, User
+from bovapp.models import (
+    Bus,
+    DailyRecord,
+    Expense,
+    ExpenseBus,
+    ExtraIncome,
+    MonthlyNote,
+    Tarifa,
+    User,
+)
 from bovapp.schemas.calendar import (
     CalendarDay,
     CalendarExpenseGroup,
@@ -66,6 +75,8 @@ async def get_calendar(
     )
     tarifas = list(tarifas_q.scalars().all())
 
+    # Gastos UN_BUS de este bus (monto entero). Los compartidos tienen bus_id null,
+    # así que este filtro ya los excluye.
     expenses_q = await db.execute(
         select(Expense)
         .where(Expense.user_id == current_user.id)
@@ -75,6 +86,19 @@ async def get_calendar(
         .order_by(Expense.fecha, Expense.id)
     )
     expenses = list(expenses_q.scalars().all())
+
+    # Gastos COMPARTIDOS que tocan a este bus: traemos el gasto + la parte que le
+    # corresponde (monto_parte) vía la tabla puente.
+    shared_q = await db.execute(
+        select(Expense, ExpenseBus.monto_parte)
+        .join(ExpenseBus, ExpenseBus.expense_id == Expense.id)
+        .where(Expense.user_id == current_user.id)
+        .where(ExpenseBus.bus_id == bus_id)
+        .where(Expense.fecha >= inicio)
+        .where(Expense.fecha <= fin)
+        .order_by(Expense.fecha, Expense.id)
+    )
+    shared_rows = shared_q.all()  # list[(Expense, Decimal monto_parte)]
 
     extras_q = await db.execute(
         select(ExtraIncome)
@@ -143,11 +167,40 @@ async def get_calendar(
         )
         bucket["total"] += e.monto
         bucket["count"] += 1
+    # Gastos compartidos: cuenta SOLO la parte de este bus (monto_parte).
+    for e, parte in shared_rows:
+        total_gastos += parte
+        bucket = by_cat.setdefault(
+            e.categoria, {"categoria": e.categoria, "total": Decimal("0"), "count": 0}
+        )
+        bucket["total"] += parte
+        bucket["count"] += 1
 
     expenses_by_category = [
         CalendarExpenseGroup(**v)
         for v in sorted(by_cat.values(), key=lambda x: x["total"], reverse=True)
     ]
+
+    # Lista de gastos para la respuesta: UN_BUS (monto entero) + compartidos
+    # (mostramos la PARTE de este bus + el total original de la factura).
+    expense_reads: list[ExpenseRead] = [
+        ExpenseRead.model_validate(e) for e in expenses
+    ]
+    for e, parte in shared_rows:
+        expense_reads.append(
+            ExpenseRead(
+                id=e.id,
+                bus_id=None,
+                fecha=e.fecha,
+                descripcion=e.descripcion,
+                monto=parte,
+                categoria=e.categoria,
+                created_by=e.created_by,
+                scope=e.scope,
+                monto_total_compartido=e.monto,
+            )
+        )
+    expense_reads.sort(key=lambda x: (x.fecha, x.id))
 
     extra_incomes_total = sum((ei.monto for ei in extra_incomes), Decimal("0"))
     ganancia_bruta_total = ingresos + extra_incomes_total
@@ -170,7 +223,7 @@ async def get_calendar(
         year=year,
         month=month,
         days=days,
-        expenses=[ExpenseRead.model_validate(e) for e in expenses],
+        expenses=expense_reads,
         expenses_by_category=expenses_by_category,
         extra_incomes=[ExtraIncomeRead.model_validate(ei) for ei in extra_incomes],
         totals=totals,

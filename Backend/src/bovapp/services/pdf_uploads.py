@@ -50,7 +50,7 @@ MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 
 # Tipos de archivo soportados. La tupla (mime, ext, label) la usamos para
 # validar uploads y para nombrar files en disco.
-FileType = Literal["pdf", "docx", "pptx", "xlsx", "xml"]
+FileType = Literal["pdf", "docx", "pptx", "xlsx", "xml", "image"]
 
 ALLOWED_MIMES: dict[str, FileType] = {
     "application/pdf": "pdf",
@@ -61,10 +61,18 @@ ALLOWED_MIMES: dict[str, FileType] = {
     "application/vnd.ms-excel": "xlsx",  # legacy .xls (lo tratamos igual)
     "text/xml": "xml",
     "application/xml": "xml",
+    # Imágenes: el contenido lo lee GPT-4o Vision desde la tool de análisis.
+    "image/jpeg": "image",
+    "image/png": "image",
+    "image/webp": "image",
+    "image/heic": "image",
+    "image/heif": "image",
+    "image/gif": "image",
+    "image/bmp": "image",
 }
 
 # Para que el endpoint te avise qué soporta cuando rechazas un tipo.
-SUPPORTED_LABEL = "PDF, DOCX, PPTX, XLSX/XLSM o XML"
+SUPPORTED_LABEL = "PDF, DOCX, PPTX, XLSX/XLSM, XML o imagen (JPG/PNG/WebP/HEIC)"
 
 # Para compat con código viejo que importa ALLOWED_MIME (singular)
 ALLOWED_MIME = "application/pdf"
@@ -76,6 +84,9 @@ _FILE_EXT: dict[FileType, str] = {
     "pptx": "pptx",
     "xlsx": "xlsx",
     "xml": "xml",
+    # Para imágenes guardamos siempre como .bin y el filename original lleva
+    # la extensión real — la tool de análisis usa el filename para el MIME.
+    "image": "bin",
 }
 
 
@@ -346,12 +357,24 @@ def _extract_text_xml(content: bytes) -> tuple[list[str], int]:
     return ["\n".join(lines)], 1
 
 
+def _extract_text_image(content: bytes) -> tuple[list[str], int]:
+    """Imágenes: no extraemos texto en el upload — el análisis real ocurre
+    cuando el LLM llama a la tool, que pasa los bytes a GPT-4o Vision. Guardamos
+    un placeholder informativo en `pages_text`."""
+    _ = content  # se persiste en disco; el LLM lo lee vía la tool
+    return (
+        ["[Imagen — el contenido se analiza con GPT-4o Vision al leer este archivo.]"],
+        1,
+    )
+
+
 _EXTRACTORS = {
     "pdf": _extract_text_pdf,
     "docx": _extract_text_docx,
     "pptx": _extract_text_pptx,
     "xlsx": _extract_text_xlsx,
     "xml": _extract_text_xml,
+    "image": _extract_text_image,
 }
 
 
@@ -398,6 +421,15 @@ def detect_file_type(
             "xlsm": "xlsx",
             "xls": "xlsx",
             "xml": "xml",
+            # Imágenes (con vision)
+            "jpg": "image",
+            "jpeg": "image",
+            "png": "image",
+            "webp": "image",
+            "heic": "image",
+            "heif": "image",
+            "gif": "image",
+            "bmp": "image",
         }
         if ext in ext_map:
             return ext_map[ext]

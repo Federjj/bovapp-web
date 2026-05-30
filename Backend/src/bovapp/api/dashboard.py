@@ -9,7 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import get_db
 from bovapp.models import Bus, DailyRecord, Expense, ExtraIncome, Tarifa, User
+from bovapp.models.expense import ExpenseScope
 from bovapp.services.auth import get_current_user
+from bovapp.services.expense_queries import (
+    shared_shares_by_bus,
+    shared_shares_by_category,
+    shared_shares_by_month,
+)
 from bovapp.schemas.dashboard import (
     CajaChicaBusBreakdown,
     DashboardBus,
@@ -126,14 +132,22 @@ async def get_dashboard(
         for row in (await db.execute(expenses_bus_stmt)).all()
     }
 
-    # Gastos generales (sin bus_id) — solo si no se filtra por bus_ids
+    # Sumar la PARTE de cada bus en gastos compartidos (Fase 9).
+    shares_bus = await shared_shares_by_bus(
+        db, user_id=current_user.id, desde=desde, hasta=hasta, bus_ids=parsed_bus_ids
+    )
+    for bid, amt in shares_bus.items():
+        expenses_by_bus[bid] = expenses_by_bus.get(bid, Decimal("0")) + amt
+
+    # Gastos generales = SOLO extracurriculares (sin bus). Los compartidos ya se
+    # distribuyeron por bus arriba. Solo cuenta si no se filtra por bus_ids.
     if parsed_bus_ids is None:
         general_q = await db.execute(
             select(func.coalesce(func.sum(Expense.monto), Decimal("0")))
             .where(Expense.user_id == current_user.id)
             .where(Expense.fecha >= desde)
             .where(Expense.fecha <= hasta)
-            .where(Expense.bus_id.is_(None))
+            .where(Expense.scope == ExpenseScope.EXTRACURRICULAR)
         )
         gastos_generales: Decimal = general_q.scalar_one() or Decimal("0")
     else:
@@ -152,12 +166,29 @@ async def get_dashboard(
     )
     if parsed_bus_ids is not None:
         cat_stmt = cat_stmt.where(Expense.bus_id.in_(parsed_bus_ids))
-    cat_stmt = cat_stmt.group_by(Expense.categoria).order_by(func.sum(Expense.monto).desc())
-    expenses_by_category = [
-        DashboardCategoryBreakdown(
-            categoria=row.categoria, total=Decimal(row.total), count=int(row.count)
+    cat_stmt = cat_stmt.group_by(Expense.categoria)
+    cat_dict: dict = {}
+    for row in (await db.execute(cat_stmt)).all():
+        cat_dict[row.categoria] = {"total": Decimal(row.total), "count": int(row.count)}
+    # Si se filtra por bus, sumar la parte de los gastos compartidos por categoría
+    # (sin filtro, el sum de todos los Expense.monto ya los contó una vez).
+    if parsed_bus_ids is not None:
+        cat_shares = await shared_shares_by_category(
+            db,
+            user_id=current_user.id,
+            desde=desde,
+            hasta=hasta,
+            bus_ids=parsed_bus_ids,
         )
-        for row in (await db.execute(cat_stmt)).all()
+        for cat, (total, count) in cat_shares.items():
+            bucket = cat_dict.setdefault(cat, {"total": Decimal("0"), "count": 0})
+            bucket["total"] += total
+            bucket["count"] += count
+    expenses_by_category = [
+        DashboardCategoryBreakdown(categoria=c, total=v["total"], count=v["count"])
+        for c, v in sorted(
+            cat_dict.items(), key=lambda kv: kv[1]["total"], reverse=True
+        )
     ]
 
     # Armar filas por bus
@@ -309,6 +340,13 @@ async def get_trend(
     exp_map = {
         (int(r.y), int(r.m)): Decimal(r.total) for r in (await db.execute(exp_stmt)).all()
     }
+    # Si se filtra por bus, sumar la parte mensual de los gastos compartidos.
+    if parsed_bus_ids is not None:
+        sh = await shared_shares_by_month(
+            db, user_id=current_user.id, desde=desde, hasta=hasta, bus_ids=parsed_bus_ids
+        )
+        for k, amt in sh.items():
+            exp_map[k] = exp_map.get(k, Decimal("0")) + amt
 
     # Ingresos extra por (year, month) — se suman a la ganancia bruta
     extras_stmt = (
@@ -423,6 +461,13 @@ async def _monthly_totals(
         (int(r.y), int(r.m)): Decimal(r.total)
         for r in (await db.execute(exp_stmt)).all()
     }
+    # Filtrado por bus: sumar la parte mensual de gastos compartidos (Fase 9).
+    if bus_ids is not None:
+        sh = await shared_shares_by_month(
+            db, user_id=user_id, desde=desde, hasta=hasta, bus_ids=bus_ids
+        )
+        for k, amt in sh.items():
+            exp_map[k] = exp_map.get(k, Decimal("0")) + amt
 
     extras_stmt = (
         select(
@@ -549,15 +594,22 @@ async def get_caja_chica(
         row.bus_id: Decimal(row.total)
         for row in (await db.execute(exp_bus_stmt)).all()
     }
+    # Sumar la parte de cada bus en gastos compartidos (Fase 9).
+    shares_bus = await shared_shares_by_bus(
+        db, user_id=current_user.id, desde=desde, hasta=hasta, bus_ids=parsed_bus_ids
+    )
+    for bid, amt in shares_bus.items():
+        by_bus[bid] = by_bus.get(bid, Decimal("0")) + amt
     total_por_bus = sum(by_bus.values(), Decimal("0"))
 
+    # Generales = solo extracurriculares (los compartidos ya van por bus).
     if parsed_bus_ids is None:
         general_q = await db.execute(
             select(func.coalesce(func.sum(Expense.monto), Decimal("0")))
             .where(Expense.user_id == current_user.id)
             .where(Expense.fecha >= desde)
             .where(Expense.fecha <= hasta)
-            .where(Expense.bus_id.is_(None))
+            .where(Expense.scope == ExpenseScope.EXTRACURRICULAR)
         )
         total_generales: Decimal = general_q.scalar_one() or Decimal("0")
     else:

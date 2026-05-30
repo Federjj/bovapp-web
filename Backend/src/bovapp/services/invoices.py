@@ -629,6 +629,8 @@ async def register_invoice_as_expense(
     descripcion: str | None = None,
     monto: Decimal | None = None,
     categoria=None,  # ExpenseCategory | None
+    scope=None,  # ExpenseScope | None
+    bus_shares: list[tuple[int, Decimal]] | None = None,
     created_by: str = "factura",
 ):
     """Crea un Expense a partir de la factura y los vincula.
@@ -638,20 +640,20 @@ async def register_invoice_as_expense(
       - descripcion: descripcion → "F001-123" → emisor → genérico
       - monto:       monto_total de la factura
       - categoria:   sugerencia del OCR → OTRO
+
+    `scope` + `bus_shares` (lista de (bus_id, monto_parte)) para gastos compartidos:
+      - varios_buses / todos_los_buses: bus_id null, reparto en `expense_buses`.
+        La suma de las partes debe dar el monto del gasto.
+      - un_bus: requiere bus_id.
+      - extracurricular: sin bus.
+    Si no se pasa `scope`, se deriva: un_bus si hay bus_id, sino extracurricular.
     """
-    from bovapp.models import Bus, Expense, InvoiceKind
+    from bovapp.models import Bus, Expense, ExpenseBus, ExpenseScope, InvoiceKind
 
     if invoice.expense_id is not None:
         raise ValueError(
             f"Esta factura ya está registrada como gasto (id={invoice.expense_id})."
         )
-
-    resolved_bus_id: int | None = None
-    if bus_id is not None:
-        bus = await db.get(Bus, bus_id)
-        if bus is None or bus.user_id != invoice.user_id:
-            raise ValueError(f"Bus id={bus_id} no encontrado o no pertenece al usuario.")
-        resolved_bus_id = bus.id
 
     final_fecha = fecha or invoice.fecha_factura or invoice.fecha_subida.date()
     final_desc = (
@@ -670,25 +672,69 @@ async def register_invoice_as_expense(
         raise ValueError(
             "La factura no tiene un monto detectado; especificá uno para registrar el gasto."
         )
+    final_monto = Decimal(str(final_monto))
     final_cat = categoria or _default_categoria_from_raw(invoice.raw_extracted)
+
+    # Determinar el scope.
+    final_scope = scope or (
+        ExpenseScope.UN_BUS if bus_id is not None else ExpenseScope.EXTRACURRICULAR
+    )
+    shared = final_scope in (ExpenseScope.VARIOS_BUSES, ExpenseScope.TODOS_LOS_BUSES)
+
+    resolved_bus_id: int | None = None
+    links: list[tuple[int, Decimal]] = []
+
+    if shared:
+        if not bus_shares:
+            raise ValueError("Un gasto compartido necesita el reparto entre buses.")
+        # Validar buses del usuario + sin duplicados.
+        seen: set[int] = set()
+        suma = Decimal("0")
+        for b_id, parte in bus_shares:
+            if b_id in seen:
+                raise ValueError(f"Bus id={b_id} repetido en el reparto.")
+            seen.add(b_id)
+            bus = await db.get(Bus, b_id)
+            if bus is None or bus.user_id != invoice.user_id:
+                raise ValueError(f"Bus id={b_id} no encontrado o no pertenece al usuario.")
+            parte_d = Decimal(str(parte))
+            if parte_d <= 0:
+                raise ValueError("Cada parte del reparto debe ser mayor a 0.")
+            suma += parte_d
+            links.append((b_id, parte_d))
+        if suma != final_monto:
+            raise ValueError(
+                f"El reparto (S/ {suma}) no coincide con el monto del gasto (S/ {final_monto})."
+            )
+    elif final_scope == ExpenseScope.UN_BUS:
+        if bus_id is None:
+            raise ValueError("Un gasto de un bus necesita el bus.")
+        bus = await db.get(Bus, bus_id)
+        if bus is None or bus.user_id != invoice.user_id:
+            raise ValueError(f"Bus id={bus_id} no encontrado o no pertenece al usuario.")
+        resolved_bus_id = bus.id
+    # extracurricular: sin bus, sin links.
 
     expense = Expense(
         user_id=invoice.user_id,
         bus_id=resolved_bus_id,
         fecha=final_fecha,
         descripcion=str(final_desc),
-        monto=Decimal(str(final_monto)),
+        monto=final_monto,
         categoria=final_cat,
+        scope=final_scope,
         created_by=created_by,
     )
     db.add(expense)
     await db.flush()  # asigna expense.id
 
+    for b_id, parte_d in links:
+        db.add(ExpenseBus(expense_id=expense.id, bus_id=b_id, monto_parte=parte_d))
+
     invoice.expense_id = expense.id
     invoice.kind = InvoiceKind.GASTO
     invoice.guardada = True  # registrar archiva la factura
-    if resolved_bus_id is not None:
-        invoice.bus_id = resolved_bus_id
+    invoice.bus_id = resolved_bus_id  # un_bus → ese bus; compartido/extra → null
 
     await db.commit()
     await db.refresh(expense)

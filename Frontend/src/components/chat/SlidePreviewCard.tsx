@@ -113,15 +113,25 @@ export default function SlidePreviewCard({
     setMenuOpen(false);
     setDownloadingFmt(format);
     try {
-      // Abrir la URL persistente directa. El backend regenera el doc
-      // on-the-fly cada vez que se pide (~2-5s) y sirve los bytes al
-      // browser. Como NO usa download_id temporal, esta URL nunca expira
-      // — el preview se reconstruye desde Message.tool_calls en BD.
+      // Descargar con fetch+blob para mantener el modal abierto durante toda
+      // la conversión (~5-10s PDF, ~3-5s PPTX) y disparar el "save dialog" del
+      // browser SIN abrir una pestaña en blanco. La URL persistente regenera
+      // el doc desde Message.tool_calls cada vez (no expira).
       const url = api.slidePreviewDownloadUrl(previewId, format);
-      window.open(url, "_blank", "noopener,noreferrer");
-      // Pequeño delay para que el modal de progreso no parpadee al cerrarse,
-      // ya que la descarga real toma unos segundos en el backend (Playwright/PPTX).
-      await new Promise((r) => setTimeout(r, 1200));
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) {
+        throw new Error(`${res.status} ${res.statusText}`);
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = `${baseName || meta.base_name}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // pequeño delay para evitar revocar antes de que el browser tome el blob
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Error al generar";
       setError(`No se pudo generar el ${format.toUpperCase()}: ${msg}`);

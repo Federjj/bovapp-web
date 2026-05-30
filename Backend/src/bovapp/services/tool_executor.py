@@ -28,7 +28,9 @@ from bovapp.models import (
     Bus,
     DailyRecord,
     Expense,
+    ExpenseBus,
     ExpenseCategory,
+    ExpenseScope,
     ExtraIncome,
     MonthlyNote,
     Tarifa,
@@ -110,6 +112,123 @@ async def _resolve_bus(
     )
 
 
+def _equal_split_cents(
+    total: Decimal, bus_ids: list[int]
+) -> list[tuple[int, Decimal]]:
+    """Reparte `total` entre los buses en centavos exactos (la suma da exactamente
+    `total`). Usa la misma lógica que el frontend (`equalSplit`)."""
+    n = len(bus_ids)
+    if n == 0:
+        return []
+    cents = int((total * 100).quantize(Decimal("1")))
+    base = cents // n
+    rem = cents - base * n
+    out: list[tuple[int, Decimal]] = []
+    for i, bid in enumerate(bus_ids):
+        c = base + (1 if i < rem else 0)
+        out.append((bid, (Decimal(c) / Decimal("100")).quantize(Decimal("0.01"))))
+    return out
+
+
+async def _resolve_bus_shares(
+    args: dict,
+    db: AsyncSession,
+    user_id: UUID,
+    monto: Decimal,
+    scope: ExpenseScope,
+) -> tuple[list[tuple[int, Decimal]] | None, str | None]:
+    """Resuelve la lista de (bus_id, monto_parte) para un gasto compartido.
+
+    Reglas:
+      - `todos_los_buses`: si no se pasa `bus_shares`, usa TODOS los buses del
+        user con reparto equitativo.
+      - `varios_buses`: `bus_shares` es requerido. Si NINGÚN item trae
+        `monto_parte` → reparte equitativo entre los listados. Si TODOS lo
+        traen → usa esos. Mezcla → error.
+      - Acepta `bus_id` o `bus_alias` en cada item de `bus_shares`.
+    """
+    if scope not in (ExpenseScope.VARIOS_BUSES, ExpenseScope.TODOS_LOS_BUSES):
+        return None, None
+
+    raw = args.get("bus_shares") or []
+
+    if scope == ExpenseScope.TODOS_LOS_BUSES and not raw:
+        user_buses = list(
+            (
+                await db.execute(
+                    select(Bus).where(Bus.user_id == user_id).order_by(Bus.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not user_buses:
+            return None, "El usuario no tiene buses para repartir."
+        return _equal_split_cents(monto, [b.id for b in user_buses]), None
+
+    if not raw:
+        return None, (
+            "Para scope='varios_buses' tenés que pasar `bus_shares` con la lista de "
+            "buses (con o sin monto_parte para reparto equitativo)."
+        )
+
+    resolved: list[tuple[int, Decimal | None]] = []
+    seen: set[int] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            return None, "Cada item de bus_shares debe ser un objeto."
+        bus, err = await _resolve_bus(item, db, user_id)
+        if bus is None:
+            return None, f"En bus_shares: {err}"
+        if bus.id in seen:
+            return None, f"Bus '{bus.alias}' está repetido en bus_shares."
+        seen.add(bus.id)
+        parte_raw = item.get("monto_parte")
+        if parte_raw in (None, ""):
+            parte: Decimal | None = None
+        else:
+            try:
+                parte = Decimal(str(parte_raw))
+            except Exception:
+                return None, f"monto_parte inválido para bus '{bus.alias}'."
+        resolved.append((bus.id, parte))
+
+    have_partes = [p is not None for _, p in resolved]
+    if all(have_partes):
+        return [(b, p) for b, p in resolved if p is not None], None
+    if not any(have_partes):
+        return _equal_split_cents(monto, [b for b, _ in resolved]), None
+    return None, (
+        "Pasá `monto_parte` en TODOS los items de bus_shares o en ninguno (para "
+        "reparto equitativo). No los mezclés."
+    )
+
+
+def _infer_scope(args: dict) -> ExpenseScope:
+    """Infiere el scope cuando el LLM no lo manda explícito."""
+    has_bus = any(
+        args.get(k) not in (None, "") for k in ("bus_id", "bus_alias", "alias", "bus")
+    )
+    has_shares = bool(args.get("bus_shares"))
+    if has_shares:
+        return ExpenseScope.VARIOS_BUSES
+    if has_bus:
+        return ExpenseScope.UN_BUS
+    return ExpenseScope.EXTRACURRICULAR
+
+
+def _parse_scope(args: dict) -> tuple[ExpenseScope | None, str | None]:
+    """Parsea el `scope` que vino del LLM (puede venir vacío → se infiere)."""
+    raw = args.get("scope")
+    if not raw:
+        return _infer_scope(args), None
+    try:
+        return ExpenseScope(str(raw).strip().lower()), None
+    except ValueError:
+        valid = ", ".join(s.value for s in ExpenseScope)
+        return None, f"scope '{raw}' inválido. Usá uno de: {valid}"
+
+
 async def _tarifa_vigente_de(
     db: AsyncSession, user_id: UUID, bus_id: int, dia: date
 ) -> Tarifa | None:
@@ -179,6 +298,17 @@ async def _exec_query_calendar(args: dict, db: AsyncSession, user_id: UUID) -> d
         .scalars()
         .all()
     )
+    # Gastos compartidos que tocan a este bus: la PARTE (monto_parte) que le toca.
+    shared_rows = (
+        await db.execute(
+            select(Expense, ExpenseBus.monto_parte)
+            .join(ExpenseBus, ExpenseBus.expense_id == Expense.id)
+            .where(Expense.user_id == user_id)
+            .where(ExpenseBus.bus_id == bus_id)
+            .where(Expense.fecha >= desde)
+            .where(Expense.fecha <= hasta)
+        )
+    ).all()
     extras = list(
         (
             await db.execute(
@@ -209,7 +339,9 @@ async def _exec_query_calendar(args: dict, db: AsyncSession, user_id: UUID) -> d
         Decimal("0"),
     )
     total_extras = sum((ei.monto for ei in extras), Decimal("0"))
-    total_gastos = sum((e.monto for e in expenses), Decimal("0"))
+    total_gastos = sum((e.monto for e in expenses), Decimal("0")) + sum(
+        (parte for _, parte in shared_rows), Decimal("0")
+    )
     bruta_total = bruta_tarifa + total_extras
     liquida = bruta_total - total_gastos
 
@@ -234,6 +366,18 @@ async def _exec_query_calendar(args: dict, db: AsyncSession, user_id: UUID) -> d
                 "categoria": e.categoria.value,
             }
             for e in expenses
+        ]
+        + [
+            {
+                "id": e.id,
+                "fecha": e.fecha.isoformat(),
+                "descripcion": e.descripcion,
+                "monto": _money(parte),
+                "categoria": e.categoria.value,
+                "compartido": True,
+                "monto_total_factura": _money(e.monto),
+            }
+            for e, parte in shared_rows
         ],
         "extra_incomes": [
             {
@@ -336,43 +480,111 @@ async def _exec_query_projection(args: dict, db: AsyncSession, user_id: UUID) ->
 
 
 async def _exec_register_expense(args: dict, db: AsyncSession, user_id: UUID) -> dict:
-    # bus_id es opcional (puede ser gasto general). Solo resolvemos si vino algo.
-    bus_id_resolved: int | None = None
-    has_bus_input = any(
-        args.get(k) not in (None, "")
-        for k in ("bus_id", "bus_alias", "alias", "bus")
-    )
-    if has_bus_input:
-        bus, err = await _resolve_bus(args, db, user_id)
-        if bus is None:
-            return {"error": err}
-        bus_id_resolved = bus.id
+    # Determinar alcance (explícito o inferido).
+    scope, err = _parse_scope(args)
+    if scope is None:
+        return {"error": err}
 
     try:
         categoria = ExpenseCategory(args["categoria"])
     except ValueError:
         return {"error": f"Categoría '{args['categoria']}' inválida"}
 
+    try:
+        monto = Decimal(str(args["monto"]))
+    except Exception:
+        return {"error": "monto inválido"}
+    fecha = _parse_date(args["fecha"])
+    descripcion = str(args["descripcion"])
+
+    # ─── un_bus / extracurricular: gasto directo ───
+    if scope == ExpenseScope.UN_BUS:
+        bus, err = await _resolve_bus(args, db, user_id)
+        if bus is None:
+            return {"error": err}
+        expense = Expense(
+            user_id=user_id,
+            bus_id=bus.id,
+            fecha=fecha,
+            descripcion=descripcion,
+            monto=monto,
+            categoria=categoria,
+            scope=ExpenseScope.UN_BUS,
+            created_by="chat",
+        )
+        db.add(expense)
+        await db.commit()
+        await db.refresh(expense)
+        return _expense_result(expense, [])
+
+    if scope == ExpenseScope.EXTRACURRICULAR:
+        expense = Expense(
+            user_id=user_id,
+            bus_id=None,
+            fecha=fecha,
+            descripcion=descripcion,
+            monto=monto,
+            categoria=categoria,
+            scope=ExpenseScope.EXTRACURRICULAR,
+            created_by="chat",
+        )
+        db.add(expense)
+        await db.commit()
+        await db.refresh(expense)
+        return _expense_result(expense, [])
+
+    # ─── varios_buses / todos_los_buses: con reparto ───
+    shares, err = await _resolve_bus_shares(args, db, user_id, monto, scope)
+    if shares is None:
+        return {"error": err or "no se pudo resolver el reparto"}
+    suma = sum((p for _, p in shares), Decimal("0"))
+    if suma != monto:
+        return {
+            "error": (
+                f"El reparto suma S/ {suma} pero el monto del gasto es S/ {monto}. "
+                "Ajustá las partes (o pasá los items sin monto_parte para reparto "
+                "equitativo)."
+            )
+        }
+
     expense = Expense(
         user_id=user_id,
-        bus_id=bus_id_resolved,
-        fecha=_parse_date(args["fecha"]),
-        descripcion=str(args["descripcion"]),
-        monto=Decimal(str(args["monto"])),
+        bus_id=None,
+        fecha=fecha,
+        descripcion=descripcion,
+        monto=monto,
         categoria=categoria,
+        scope=scope,
         created_by="chat",
     )
     db.add(expense)
+    await db.flush()  # asigna expense.id
+    for bid, parte in shares:
+        db.add(ExpenseBus(expense_id=expense.id, bus_id=bid, monto_parte=parte))
     await db.commit()
     await db.refresh(expense)
-    return {
+    return _expense_result(expense, shares)
+
+
+def _expense_result(
+    expense: Expense, shares: list[tuple[int, Decimal]]
+) -> dict:
+    """Resultado JSON estándar para devolverle al LLM tras registrar un gasto."""
+    out: dict[str, Any] = {
         "ok": True,
         "id": expense.id,
+        "scope": expense.scope.value,
         "fecha": expense.fecha.isoformat(),
         "monto": _money(expense.monto),
         "categoria": expense.categoria.value,
         "descripcion": expense.descripcion,
+        "bus_id": expense.bus_id,
     }
+    if shares:
+        out["buses"] = [
+            {"bus_id": bid, "monto_parte": _money(parte)} for bid, parte in shares
+        ]
+    return out
 
 
 async def _exec_register_extra_income(args: dict, db: AsyncSession, user_id: UUID) -> dict:
@@ -937,15 +1149,75 @@ async def _exec_get_business_profile(
     }
 
 
+async def _describe_image_with_vision(
+    content: bytes, mime: str, query: str | None = None
+) -> str:
+    """Pasa una imagen a GPT-4o Vision y devuelve una descripción detallada de
+    lo que ve. Si `query` viene, se usa como prompt; sino una descripción
+    genérica. Devuelve string vacío si Vision falla."""
+    import base64
+
+    from bovapp.config import get_settings
+    from bovapp.services.llm_clients import LLMError, openai_client
+
+    settings = get_settings()
+    model = getattr(settings, "openai_vision_model", None) or "gpt-4o"
+
+    user_prompt = (query or "").strip() or (
+        "Describí en detalle lo que ves en la imagen. Si hay texto, transcribilo "
+        "literalmente. Si es un gráfico, tabla o documento, extraé sus datos "
+        "principales. Sé preciso y conciso."
+    )
+    b64 = base64.b64encode(content).decode("ascii")
+    try:
+        response = await openai_client().chat(
+            model=model,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": user_prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:{mime};base64,{b64}",
+                                "detail": "high",
+                            },
+                        },
+                    ],
+                }
+            ],
+            temperature=0.2,
+            max_tokens=1500,
+        )
+    except LLMError as exc:
+        return f"[No pude analizar la imagen con Vision: {exc}]"
+    return (response["choices"][0]["message"].get("content") or "").strip()
+
+
+_IMAGE_MIME_BY_EXT = {
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+    "heic": "image/heic",
+    "heif": "image/heif",
+    "gif": "image/gif",
+    "bmp": "image/bmp",
+}
+
+
 async def _exec_analyze_uploaded_pdf(
     args: dict, db: AsyncSession, user_id: UUID
 ) -> dict:
-    """Devuelve el texto extraído del archivo que el usuario adjuntó.
+    """Devuelve el contenido del archivo que el usuario adjuntó.
 
-    Acepta PDF, DOCX, PPTX, XLSX/XLSM o XML — el `file_type` en el response le
-    avisa al LLM qué tipo es para que adapte su tratamiento del contenido.
+    Acepta PDF, DOCX, PPTX, XLSX/XLSM, XML o IMAGEN. Para imágenes (JPG/PNG/
+    WebP/HEIC/...) pasa los bytes a GPT-4o Vision y devuelve una descripción
+    visual en `full_text`. Opcional `query`: prompt específico de visión (solo
+    aplica a imágenes; ej. "extraé el RUC y el monto").
     """
-    from bovapp.services.pdf_uploads import get_metadata
+    from bovapp.services.pdf_uploads import get_file_bytes, get_metadata
 
     file_id = str(args.get("file_id") or "").strip()
     if not file_id:
@@ -958,6 +1230,29 @@ async def _exec_analyze_uploaded_pdf(
                 "TTL 1h). Pedile al usuario que vuelva a adjuntarlo."
             )
         }
+
+    # Imágenes: vision en vez de texto pre-extraído.
+    if meta.file_type == "image":
+        result = get_file_bytes(file_id)
+        if result is None:
+            return {"error": "No pude leer los bytes de la imagen."}
+        content, _ = result
+        ext = (meta.original_name.rsplit(".", 1)[-1] or "").lower()
+        mime = _IMAGE_MIME_BY_EXT.get(ext, "image/jpeg")
+        query = args.get("query")
+        description = await _describe_image_with_vision(
+            content, mime, query=str(query) if query else None
+        )
+        return {
+            "ok": True,
+            "file_id": meta.file_id,
+            "file_type": "image",
+            "original_name": meta.original_name,
+            "total_pages": 1,
+            "full_text": description
+            or "[No se pudo analizar la imagen.]",
+        }
+
     page = args.get("page")
     if page is not None:
         try:
@@ -1058,16 +1353,15 @@ async def _exec_register_invoice_expense(
     if invoice is None or invoice.user_id != user_id:
         return {"error": f"Factura id={invoice_id} no encontrada"}
 
-    # Bus es opcional para gastos (puede ser gasto general). Solo resolvemos si vino.
-    bus_id: int | None = None
-    if any(args.get(k) not in (None, "") for k in ("bus_id", "bus_alias", "alias", "bus")):
-        bus, err = await _resolve_bus(args, db, user_id)
-        if bus is None:
-            return {"error": err}
-        bus_id = bus.id
+    # Resolver alcance (explícito o inferido).
+    scope, err = _parse_scope(args)
+    if scope is None:
+        return {"error": err}
 
     fecha = _parse_date(args["fecha"]) if args.get("fecha") else None
     monto = Decimal(str(args["monto"])) if args.get("monto") not in (None, "") else None
+    # Para validar el reparto necesitamos saber el monto final (override o factura).
+    monto_final = monto if monto is not None else invoice.monto_total
 
     categoria = None
     if args.get("categoria"):
@@ -1075,6 +1369,25 @@ async def _exec_register_invoice_expense(
             categoria = ExpenseCategory(args["categoria"])
         except ValueError:
             return {"error": f"Categoría '{args['categoria']}' inválida"}
+
+    bus_id: int | None = None
+    bus_shares_list: list[tuple[int, Decimal]] | None = None
+
+    if scope == ExpenseScope.UN_BUS:
+        bus, err = await _resolve_bus(args, db, user_id)
+        if bus is None:
+            return {"error": err}
+        bus_id = bus.id
+    elif scope in (ExpenseScope.VARIOS_BUSES, ExpenseScope.TODOS_LOS_BUSES):
+        if monto_final is None:
+            return {"error": "No puedo repartir: no hay monto (ni en la factura ni override)."}
+        shares, err = await _resolve_bus_shares(
+            args, db, user_id, Decimal(str(monto_final)), scope
+        )
+        if shares is None:
+            return {"error": err or "no se pudo resolver el reparto"}
+        bus_shares_list = shares
+    # extracurricular: ni bus_id ni bus_shares
 
     try:
         expense = await register_invoice_as_expense(
@@ -1085,21 +1398,30 @@ async def _exec_register_invoice_expense(
             descripcion=args.get("descripcion"),
             monto=monto,
             categoria=categoria,
+            scope=scope,
+            bus_shares=bus_shares_list,
             created_by="chat",
         )
     except ValueError as exc:
         return {"error": str(exc)}
 
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "invoice_id": invoice.id,
         "expense_id": expense.id,
+        "scope": expense.scope.value,
         "fecha": expense.fecha.isoformat(),
         "monto": _money(expense.monto),
         "categoria": expense.categoria.value,
         "descripcion": expense.descripcion,
         "bus_id": expense.bus_id,
     }
+    if bus_shares_list:
+        out["buses"] = [
+            {"bus_id": bid, "monto_parte": _money(parte)}
+            for bid, parte in bus_shares_list
+        ]
+    return out
 
 
 async def _exec_register_invoice_income(

@@ -8,10 +8,27 @@ import {
   Receipt,
   SendHorizontal,
   Square,
+  Upload,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { UploadInfo } from "@/lib/types";
+import type { Invoice, UploadInfo } from "@/lib/types";
+import { useFileDrop } from "@/lib/useFileDrop";
+import { Button, IconButton } from "@/components/ui";
+import InvoiceDuplicateDialog from "@/components/invoices/InvoiceDuplicateDialog";
+
+/** Sugerencia automática de tipo según el archivo: imágenes → factura,
+ * docs ofimáticos → adjunto, PDF/XML → neutral (el usuario elige). */
+function suggestAttachmentKind(file: File): "factura" | "document" | "neutral" {
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  if (
+    file.type.startsWith("image/") ||
+    ["jpg", "jpeg", "png", "webp", "heic", "heif", "bmp", "gif"].includes(ext)
+  )
+    return "factura";
+  if (["docx", "pptx", "xlsx", "xlsm", "xls"].includes(ext)) return "document";
+  return "neutral";
+}
 
 export type RecordingStatus = "idle" | "connecting" | "listening" | "finalizing" | "error";
 
@@ -45,6 +62,8 @@ function _formatAttachmentMeta(a: InputAttachment): string {
       return "documento Word";
     case "xml":
       return "archivo XML";
+    case "image":
+      return "imagen";
     case "pdf":
     default:
       return `${a.pages ?? 0} ${a.pages === 1 ? "página" : "páginas"}`;
@@ -71,10 +90,22 @@ const ALLOWED_MIME_TYPES = new Set([
   "application/vnd.ms-excel",
   "text/xml",
   "application/xml",
+  // Imágenes: el backend usa GPT-4o Vision al leerlas.
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "image/gif",
+  "image/bmp",
 ]);
-const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "xml"]);
+const ALLOWED_EXTENSIONS = new Set([
+  "pdf", "docx", "pptx", "xlsx", "xlsm", "xls", "xml",
+  "jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp",
+]);
 const FILE_INPUT_ACCEPT =
-  ".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.xml,application/pdf," +
+  ".pdf,.docx,.pptx,.xlsx,.xlsm,.xls,.xml,image/*,.jpg,.jpeg,.png,.webp,.heic,.heif," +
+  "application/pdf," +
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document," +
   "application/vnd.openxmlformats-officedocument.presentationml.presentation," +
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet," +
@@ -111,6 +142,14 @@ export default function ChatInput({
   const [attachments, setAttachments] = useState<InputAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // Si al subir una factura se detecta duplicado exacto, guardamos el archivo
+  // pendiente + la existente para mostrar el diálogo (ver / usar la existente /
+  // subir igual / cancelar).
+  const [dupFile, setDupFile] = useState<File | null>(null);
+  const [dupExisting, setDupExisting] = useState<Invoice | null>(null);
+  // Drag & drop: archivo soltado pendiente de elegir tipo (adjunto / factura).
+  const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const { over: dragOver, handlers: dropHandlers } = useFileDrop(setDroppedFile);
 
   const isRecording =
     recordingStatus === "listening" ||
@@ -157,14 +196,9 @@ export default function ChatInput({
     }
   };
 
-  const onFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // permitir re-pick del mismo archivo
-    if (!file) return;
+  /** Sube un archivo como ADJUNTO (documento). Devuelve true si se adjuntó. */
+  const uploadAndAttachDocument = async (file: File): Promise<void> => {
     setUploadError(null);
-
-    // Validación client-side: por MIME o por extensión (algunos browsers/OS
-    // mandan content-type vacío o `application/octet-stream` para XLSM, XML).
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
     const isMimeOk = file.type ? ALLOWED_MIME_TYPES.has(file.type) : false;
     const isExtOk = ALLOWED_EXTENSIONS.has(ext);
@@ -180,7 +214,6 @@ export default function ChatInput({
       );
       return;
     }
-
     setUploading(true);
     try {
       const info: UploadInfo = await api.uploadPdf(file);
@@ -203,6 +236,53 @@ export default function ChatInput({
     }
   };
 
+  const onFilePick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // permitir re-pick del mismo archivo
+    if (file) await uploadAndAttachDocument(file);
+  };
+
+  /** Añade una factura ya subida al panel de adjuntos del chat. */
+  const attachInvoice = (inv: Invoice) => {
+    setAttachments((prev) => [
+      ...prev,
+      {
+        kind: "factura",
+        invoice_id: inv.id,
+        name: inv.original_filename,
+        size_bytes: inv.file_size_bytes,
+        file_type: inv.file_kind,
+      },
+    ]);
+  };
+
+  /** Sube una factura al backend. Si `force=true`, sube aunque exista una
+   * idéntica. Devuelve true si se adjuntó (o se abrió el diálogo de duplicado). */
+  const uploadAndAttach = async (file: File, force: boolean): Promise<void> => {
+    setUploading(true);
+    try {
+      const res = await api.uploadInvoice(file, force);
+      if (!res.invoice) {
+        // Duplicado exacto sin force → guardamos para el diálogo.
+        if (res.duplicate_of) {
+          setDupFile(file);
+          setDupExisting(res.duplicate_of);
+          return;
+        }
+        setUploadError("No se pudo procesar la factura.");
+        return;
+      }
+      attachInvoice(res.invoice);
+      setDupFile(null);
+      setDupExisting(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "No se pudo subir la factura";
+      setUploadError(msg);
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const onFacturaPick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -214,37 +294,7 @@ export default function ChatInput({
       );
       return;
     }
-    setUploading(true);
-    try {
-      // Sube a /api/invoices (corre el OCR y crea un borrador). Sin force: si es
-      // el MISMO archivo que una factura ya archivada, avisamos y no adjuntamos.
-      const res = await api.uploadInvoice(file);
-      if (!res.invoice) {
-        const dupId = res.duplicate_of?.id;
-        setUploadError(
-          dupId
-            ? `Esa factura ya la subiste (#${dupId}). Mirala en el módulo Facturas.`
-            : "No se pudo procesar la factura."
-        );
-        return;
-      }
-      const inv = res.invoice;
-      setAttachments((prev) => [
-        ...prev,
-        {
-          kind: "factura",
-          invoice_id: inv.id,
-          name: inv.original_filename,
-          size_bytes: inv.file_size_bytes,
-          file_type: inv.file_kind,
-        },
-      ]);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "No se pudo subir la factura";
-      setUploadError(msg);
-    } finally {
-      setUploading(false);
-    }
+    await uploadAndAttach(file, false);
   };
 
   const removeAttachment = async (idx: number) => {
@@ -266,7 +316,21 @@ export default function ChatInput({
     (!!value.trim() || hasAttachments) && !disabled && !isRecording && !uploading;
 
   return (
-    <div className="border-t border-line bg-bg px-5 py-3">
+    <div
+      className="border-t border-line bg-bg px-5 py-3 relative"
+      {...dropHandlers}
+    >
+      {dragOver && (
+        <div className="absolute inset-1 z-10 rounded-[16px] border-2 border-dashed border-brand bg-brand-50/90 flex flex-col items-center justify-center pointer-events-none">
+          <Upload size={28} className="text-brand mb-1" />
+          <span className="text-sm font-bold text-brand">
+            Soltá el archivo para adjuntarlo
+          </span>
+          <span className="text-xs text-fg-3 mt-0.5">
+            Te voy a preguntar si es factura o documento
+          </span>
+        </div>
+      )}
       <div className="max-w-[900px] mx-auto">
         {/* Chips de attachments */}
         {(hasAttachments || uploadError) && (
@@ -441,6 +505,136 @@ export default function ChatInput({
             ? "Tocá el botón rojo para detener la grabación · podés editar antes de enviar"
             : "Enter para enviar · Shift+Enter para nueva línea · adjuntá un archivo (PDF, DOCX, PPTX, XLSX o XML) con el clip · Mic para hablar"}
         </div>
+      </div>
+
+      {dupExisting && dupFile && (
+        <InvoiceDuplicateDialog
+          existing={dupExisting}
+          uploading={uploading}
+          onUploadAnyway={() => {
+            const f = dupFile;
+            setDupFile(null);
+            setDupExisting(null);
+            uploadAndAttach(f, true);
+          }}
+          // "Usar la existente" en el chat = adjuntar la que ya estaba en la BD,
+          // así Sia la lee directamente sin subir un duplicado.
+          onUseExisting={() => {
+            attachInvoice(dupExisting);
+            setDupFile(null);
+            setDupExisting(null);
+          }}
+          onCancel={() => {
+            setDupFile(null);
+            setDupExisting(null);
+          }}
+        />
+      )}
+
+      {droppedFile && (
+        <AttachmentKindDialog
+          file={droppedFile}
+          onPickFactura={() => {
+            const f = droppedFile;
+            setDroppedFile(null);
+            uploadAndAttach(f, false);
+          }}
+          onPickDocument={() => {
+            const f = droppedFile;
+            setDroppedFile(null);
+            uploadAndAttachDocument(f);
+          }}
+          onCancel={() => setDroppedFile(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Modal que aparece al hacer drop de un archivo en el chat: pregunta si va
+ * como factura o como documento adjunto, con el más probable resaltado según
+ * la extensión. */
+function AttachmentKindDialog({
+  file,
+  onPickFactura,
+  onPickDocument,
+  onCancel,
+}: {
+  file: File;
+  onPickFactura: () => void;
+  onPickDocument: () => void;
+  onCancel: () => void;
+}) {
+  const suggested = suggestAttachmentKind(file);
+  const sizeStr = `${(file.size / 1024 / 1024).toFixed(1)} MB`;
+  const Option = ({
+    icon,
+    title,
+    desc,
+    highlighted,
+    onClick,
+  }: {
+    icon: React.ReactNode;
+    title: string;
+    desc: string;
+    highlighted: boolean;
+    onClick: () => void;
+  }) => (
+    <button
+      onClick={onClick}
+      className={`flex items-start gap-3 p-4 rounded-lg border-2 text-left transition-colors ${
+        highlighted
+          ? "border-brand bg-brand-50"
+          : "border-line bg-bg hover:border-brand-200 hover:bg-surface-2"
+      }`}
+    >
+      <div className={highlighted ? "text-brand" : "text-fg-3"}>{icon}</div>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-bold text-fg-1">{title}</div>
+        <div className="text-xs text-fg-3 mt-0.5">{desc}</div>
+      </div>
+    </button>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <div onClick={onCancel} className="absolute inset-0 bg-ink/55" />
+      <div className="relative w-[460px] max-w-[95vw] bg-surface rounded-lg p-6 shadow-3">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="m-0 text-lg font-bold">¿Cómo lo adjuntamos?</h3>
+          <IconButton
+            icon={<X size={18} />}
+            onClick={onCancel}
+            ariaLabel="Cerrar"
+          />
+        </div>
+        <p className="text-sm text-fg-2 mb-2 truncate" title={file.name}>
+          <strong>{file.name}</strong>
+        </p>
+        <p className="text-xs text-fg-3 mb-4">{sizeStr}</p>
+        <div className="flex flex-col gap-2.5 mb-4">
+          <Option
+            icon={<Receipt size={22} />}
+            title="Como factura"
+            desc="Sia corre OCR y te ofrece registrarla como gasto/ingreso."
+            highlighted={suggested === "factura"}
+            onClick={onPickFactura}
+          />
+          <Option
+            icon={<FileText size={22} />}
+            title="Como documento"
+            desc="Sia lee el contenido y responde según lo que le pidas."
+            highlighted={suggested === "document"}
+            onClick={onPickDocument}
+          />
+        </div>
+        <Button
+          variant="secondary"
+          onClick={onCancel}
+          className="w-full justify-center"
+        >
+          Cancelar
+        </Button>
       </div>
     </div>
   );

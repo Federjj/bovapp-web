@@ -19,6 +19,7 @@ import type {
 } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
 import { Amount, Button, IconButton } from "@/components/ui";
+import EditMovementModal from "@/components/invoices/EditMovementModal";
 
 const CATEGORIES: { value: ExpenseCategory; label: string }[] = [
   { value: "combustible", label: "Combustible" },
@@ -48,6 +49,11 @@ export default function DayDetail({
 
   const calendarKey = ["calendar", data.bus_id, data.year, data.month];
   const invalidate = () => queryClient.invalidateQueries({ queryKey: calendarKey });
+
+  // Movimiento (gasto/ingreso) abierto para editar en el modal.
+  const [editMovement, setEditMovement] = useState<
+    { kind: "gasto" | "ingreso"; id: number } | null
+  >(null);
 
   const createRecord = useMutation({
     mutationFn: (trabajado: boolean) =>
@@ -199,7 +205,8 @@ export default function DayDetail({
             {dayExpenses.map((e) => (
               <li
                 key={e.id}
-                className="flex items-center justify-between p-3 bg-bg rounded-md border border-line gap-2"
+                onClick={() => setEditMovement({ kind: "gasto", id: e.id })}
+                className="flex items-center justify-between p-3 bg-bg rounded-md border border-line gap-2 cursor-pointer hover:border-brand-200 transition-colors"
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-fg-1 truncate">
@@ -213,7 +220,10 @@ export default function DayDetail({
                   -{formatSoles(e.monto, { prefix: false })}
                 </span>
                 <button
-                  onClick={() => deleteExpense.mutate(e.id)}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    deleteExpense.mutate(e.id);
+                  }}
                   disabled={deleteExpense.isPending}
                   className="w-8 h-8 grid place-items-center rounded border border-line bg-surface hover:bg-not-worked-bg text-fg-3 hover:text-not-worked-strong transition-colors disabled:opacity-40"
                   aria-label="Borrar gasto"
@@ -253,7 +263,8 @@ export default function DayDetail({
             {dayExtras.map((ei) => (
               <li
                 key={ei.id}
-                className="flex items-center justify-between p-3 bg-worked-bg/40 rounded-md border border-worked-bg gap-2"
+                onClick={() => setEditMovement({ kind: "ingreso", id: ei.id })}
+                className="flex items-center justify-between p-3 bg-worked-bg/40 rounded-md border border-worked-bg gap-2 cursor-pointer hover:border-worked transition-colors"
               >
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold text-fg-1 truncate">
@@ -264,7 +275,10 @@ export default function DayDetail({
                   +{formatSoles(ei.monto, { prefix: false })}
                 </span>
                 <button
-                  onClick={() => deleteExtra.mutate(ei.id)}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    deleteExtra.mutate(ei.id);
+                  }}
                   disabled={deleteExtra.isPending}
                   className="w-8 h-8 grid place-items-center rounded border border-line bg-surface hover:bg-not-worked-bg text-fg-3 hover:text-not-worked-strong transition-colors disabled:opacity-40"
                   aria-label="Borrar ingreso extra"
@@ -319,6 +333,19 @@ export default function DayDetail({
           </>
         )}
       </div>
+
+      {editMovement && (
+        <EditMovementModal
+          kind={editMovement.kind}
+          movementId={editMovement.id}
+          showFactura
+          onClose={() => setEditMovement(null)}
+          onUnlinked={() => {
+            invalidate();
+            setEditMovement(null);
+          }}
+        />
+      )}
     </aside>
   );
 }

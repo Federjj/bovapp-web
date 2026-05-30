@@ -186,10 +186,25 @@ async def download_upload(
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "xml": "application/xml",
+        # Para imágenes derivamos el MIME real del filename original.
+        "image": "image/jpeg",
     }
+    media = mime_by_type.get(file_type, "application/octet-stream")
+    if file_type == "image":
+        ext = (meta.original_name.rsplit(".", 1)[-1] or "").lower()
+        media = {
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "png": "image/png",
+            "webp": "image/webp",
+            "heic": "image/heic",
+            "heif": "image/heif",
+            "gif": "image/gif",
+            "bmp": "image/bmp",
+        }.get(ext, "image/jpeg")
     return Response(
         content=data,
-        media_type=mime_by_type.get(file_type, "application/octet-stream"),
+        media_type=media,
         headers={
             "Content-Disposition": f'inline; filename="{meta.original_name}"',
             "Cache-Control": "private, max-age=300",

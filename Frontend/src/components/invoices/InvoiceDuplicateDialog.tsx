@@ -1,27 +1,39 @@
-import { AlertTriangle, Eye, Upload, X } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, Eye, Link2, Upload, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice } from "@/lib/types";
 import { Amount, Button, IconButton } from "@/components/ui";
+import InvoicePreviewModal from "./InvoicePreviewModal";
 import { FILE_KIND_ICON, KindBadge, formatDate } from "./shared";
 
-/** Aviso de duplicado EXACTO (mismo archivo). Deja ver la existente, subir
- * igual (force), o cancelar. */
+/** Aviso de duplicado EXACTO (mismo archivo). Deja ver la existente (en un visor
+ * apilado, sin perder el diálogo), subir igual (force), o cancelar.
+ *
+ * Si la existente NO está vinculada a un movimiento y se pasa `onUseExisting`,
+ * además ofrece vincular la existente en vez de subir un duplicado nuevo. */
 export default function InvoiceDuplicateDialog({
   existing,
   uploading,
   onUploadAnyway,
-  onViewExisting,
+  onUseExisting,
   onCancel,
 }: {
   existing: Invoice;
   uploading: boolean;
   onUploadAnyway: () => void;
-  onViewExisting: () => void;
+  /** Solo aplicable si `existing` no está vinculada a ningún movimiento. */
+  onUseExisting?: () => void;
   onCancel: () => void;
 }) {
+  const [showExisting, setShowExisting] = useState(false);
   const FileIcon = FILE_KIND_ICON[existing.file_kind];
   const title =
     existing.emisor_razon_social || existing.original_filename || "Comprobante";
+
+  const isLinked =
+    existing.expense_id != null || existing.extra_income_id != null;
+  const canUseExisting = !isLinked && !!onUseExisting;
+  const movementLabel = existing.expense_id != null ? "gasto" : "ingreso";
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
@@ -36,8 +48,26 @@ export default function InvoiceDuplicateDialog({
         </div>
 
         <p className="text-sm text-fg-2 mb-4">
-          Este archivo es <strong>idéntico</strong> a una factura que ya subiste.
-          ¿Querés subirla igual o ver la que ya tenés?
+          {isLinked ? (
+            <>
+              Este archivo ya está en tu base de datos, registrado como{" "}
+              <strong>{movementLabel}</strong>
+              {existing.linked_movement_fecha && (
+                <>
+                  {" "}
+                  del día{" "}
+                  <strong>{formatDate(existing.linked_movement_fecha)}</strong>
+                </>
+              )}
+              .
+            </>
+          ) : (
+            <>
+              Este archivo ya está en tu base de datos, pero{" "}
+              <strong>no está vinculado a ningún gasto o ingreso</strong>.
+              {canUseExisting && " Podés usar la existente o subir igual la nueva."}
+            </>
+          )}
         </p>
 
         {/* Preview de la existente */}
@@ -80,11 +110,22 @@ export default function InvoiceDuplicateDialog({
           <Button
             variant="secondary"
             icon={<Eye size={15} />}
-            onClick={onViewExisting}
+            onClick={() => setShowExisting(true)}
             className="justify-center"
           >
             Ver la que ya tengo
           </Button>
+          {canUseExisting && (
+            <Button
+              variant="primary"
+              icon={<Link2 size={15} />}
+              onClick={onUseExisting}
+              disabled={uploading}
+              className="justify-center"
+            >
+              {uploading ? "Vinculando…" : "Usar la existente"}
+            </Button>
+          )}
           <div className="flex gap-2">
             <Button
               variant="secondary"
@@ -94,7 +135,7 @@ export default function InvoiceDuplicateDialog({
               Cancelar
             </Button>
             <Button
-              variant="primary"
+              variant="secondary"
               icon={<Upload size={15} />}
               onClick={onUploadAnyway}
               disabled={uploading}
@@ -105,6 +146,14 @@ export default function InvoiceDuplicateDialog({
           </div>
         </div>
       </div>
+
+      {/* Visor apilado de la factura existente — al cerrarlo se vuelve al diálogo. */}
+      {showExisting && (
+        <InvoicePreviewModal
+          invoice={existing}
+          onClose={() => setShowExisting(false)}
+        />
+      )}
     </div>
   );
 }

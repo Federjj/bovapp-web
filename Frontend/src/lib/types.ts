@@ -35,6 +35,12 @@ export interface Expense {
   monto: string;
   categoria: ExpenseCategory;
   created_by: string;
+  /** Alcance del gasto (un bus / compartido / extracurricular). */
+  scope?: ExpenseScope;
+  /** En el calendario de un bus: monto original de la factura repartida. */
+  monto_total_compartido?: string | null;
+  /** Reparto por bus (solo en gastos compartidos, vía getExpense). */
+  buses?: ExpenseBusShare[];
 }
 
 export interface ExtraIncome {
@@ -350,6 +356,10 @@ export interface ExpenseUpdate {
   descripcion?: string;
   monto?: string;
   categoria?: ExpenseCategory;
+  /** Cambiar el alcance del gasto. */
+  scope?: ExpenseScope;
+  /** Reparto por bus al editar un gasto compartido (suma == monto). */
+  buses?: { bus_id: number; monto_parte: string }[];
 }
 
 export interface ExtraIncomeUpdate {
@@ -357,6 +367,46 @@ export interface ExtraIncomeUpdate {
   fecha?: string;
   descripcion?: string;
   monto?: string;
+}
+
+// ─── Módulo Gastos (Fase 9.2) ───
+
+export type ExpenseScope =
+  | "un_bus"
+  | "varios_buses"
+  | "todos_los_buses"
+  | "extracurricular";
+
+export interface ExpenseBusShare {
+  bus_id: number;
+  alias: string | null;
+  monto_parte: string;
+}
+
+export interface ExpenseListItem {
+  id: number;
+  fecha: string;
+  descripcion: string;
+  monto: string;
+  categoria: ExpenseCategory;
+  scope: ExpenseScope;
+  created_by: string;
+  bus_id: number | null;
+  bus_alias: string | null;
+  buses: ExpenseBusShare[];
+  invoice_id: number | null;
+}
+
+export interface ExpenseListFilters {
+  scope?: ExpenseScope | null;
+  bus_ids?: number[] | null;
+  categoria?: ExpenseCategory | null;
+  desde?: string | null;
+  hasta?: string | null;
+  monto_min?: string | null;
+  monto_max?: string | null;
+  con_factura?: boolean | null;
+  q?: string | null;
 }
 
 // ─── BusinessProfile (datos del usuario/empresa) ───
@@ -397,7 +447,7 @@ export type BusinessProfileUpdate = Partial<
 
 // ─── Uploads de archivos adjuntados al chat (PDF/DOCX/PPTX/XLSX/XML) ───
 
-export type AttachmentFileType = "pdf" | "docx" | "pptx" | "xlsx" | "xml";
+export type AttachmentFileType = "pdf" | "docx" | "pptx" | "xlsx" | "xml" | "image";
 
 export interface UploadInfo {
   file_id: string;
@@ -440,6 +490,9 @@ export interface Invoice {
   guardada: boolean;
   created_at: string;
   updated_at: string;
+  /** Fecha del gasto/ingreso vinculado (la del calendario). Solo se popula en
+   * vistas que la necesitan (ej. listado de posibles duplicados). */
+  linked_movement_fecha?: string | null;
 }
 
 export interface InvoiceExtractedItem {
@@ -470,6 +523,14 @@ export interface InvoiceUploadResult {
   possible_duplicates: Invoice[];
 }
 
+/** Respuesta de adjuntar una factura a un gasto/ingreso existente (calendario
+ * y módulo Gastos). Si el archivo ya existe y no se forzó, `invoice` viene null
+ * y `duplicate_of` trae la existente para avisar. */
+export interface InvoiceAttachResult {
+  invoice: Invoice | null;
+  duplicate_of: Invoice | null;
+}
+
 export interface InvoiceUpdate {
   kind?: InvoiceKind;
   emisor_razon_social?: string | null;
@@ -491,6 +552,8 @@ export interface RegisterInvoiceAsExpense {
   descripcion?: string | null;
   monto?: string | null;
   categoria?: ExpenseCategory | null;
+  scope?: ExpenseScope | null;
+  buses?: { bus_id: number; monto_parte: string }[] | null;
 }
 
 export interface RegisterInvoiceAsIncome {
@@ -510,6 +573,8 @@ export interface InvoiceListFilters {
   fecha_hasta?: string | null;
   monto_min?: string | null;
   monto_max?: string | null;
+  /** true = solo facturas sin vincular a un gasto/ingreso. */
+  unlinked?: boolean | null;
 }
 
 // ─── Auth (Fase 7) ───
