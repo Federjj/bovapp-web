@@ -231,20 +231,18 @@ export default function DocumentDetailModal({
   );
 }
 
-/** Extensiones cuyo texto extraído mostramos como preview porque el browser
- * no puede renderizarlos nativamente. */
-const TEXT_PREVIEW_EXTS = new Set([
-  "docx",
-  "doc",
-  "pptx",
-  "ppt",
-  "xlsx",
-  "xls",
-  "xlsm",
-  "csv",
-  "xml",
-  "txt",
+/** Extensiones Office que convertimos a PDF con LibreOffice para preview.
+ * Coinciden con `PDF_CONVERTIBLE_EXTS` del backend
+ * (`services/document_previews.py`). */
+const PDF_CONVERTIBLE_EXTS = new Set([
+  "docx", "doc", "odt", "rtf",
+  "xlsx", "xls", "xlsm", "ods", "csv",
+  "pptx", "ppt", "odp",
 ]);
+
+/** Extensiones donde el texto extraído ya alcanza como preview (no hay nada
+ * visual que renderizar). */
+const TEXT_PREVIEW_EXTS = new Set(["xml", "txt", "json"]);
 
 function DocumentPreview({
   documentId,
@@ -279,6 +277,9 @@ function DocumentPreview({
       />
     );
   }
+  if (PDF_CONVERTIBLE_EXTS.has(ext)) {
+    return <ConvertedPdfPreview documentId={documentId} extension={ext} name={name} />;
+  }
   if (TEXT_PREVIEW_EXTS.has(ext)) {
     return <TextPreview documentId={documentId} extension={ext} />;
   }
@@ -292,6 +293,83 @@ function DocumentPreview({
         Descargá o abrí en una pestaña nueva.
       </div>
     </div>
+  );
+}
+
+/** Preview de DOCX/XLSX/PPTX/etc — el backend convierte a PDF con LibreOffice.
+ *
+ * Estrategia:
+ *   1. `useQuery` hace un GET al endpoint para verificar que devuelva 200 OK
+ *      (dispara la conversión si no estaba cacheada). El cuerpo se descarta —
+ *      solo nos importa el status code.
+ *   2. Si 200 → el iframe usa la URL del endpoint directamente. El browser
+ *      cachea la respuesta vía `Cache-Control: private, max-age=600` que
+ *      setea el backend, así que no hay doble round-trip real.
+ *   3. Si 4xx/5xx → fallback al `TextPreview`.
+ *
+ * Usamos URL del endpoint (no blob URL) para que react-query pueda cachear el
+ * "ok" entre aperturas sin que el iframe quede apuntando a un blob revocado. */
+function ConvertedPdfPreview({
+  documentId,
+  extension,
+  name,
+}: {
+  documentId: number;
+  extension: string;
+  name: string;
+}) {
+  const pdfUrl = api.documentPreviewPdfUrl(documentId);
+
+  const query = useQuery({
+    queryKey: ["library", "document", documentId, "preview-pdf"],
+    queryFn: async () => {
+      const res = await fetch(pdfUrl, { credentials: "include" });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      // Consumimos el body para que entre en la cache HTTP del browser; el
+      // iframe lo va a reusar sin pegarle al server.
+      await res.blob();
+      return true;
+    },
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+
+  if (query.isLoading || query.isPending) {
+    return (
+      <div className="text-sm text-fg-3 p-8 flex flex-col items-center gap-3">
+        <Loader2 size={24} className="animate-spin" />
+        <div className="text-center">
+          Generando vista previa…
+          <div className="text-[11px] text-fg-3 mt-1">
+            La primera vez puede tardar unos segundos.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (query.error) {
+    // Fallback: mostrar el texto extraído (al menos algo útil).
+    return (
+      <div className="w-full h-full flex flex-col gap-2">
+        <div className="text-[11px] text-warn px-3 py-1.5 bg-warn-bg rounded-md">
+          No pudimos generar la vista previa visual; mostramos el texto extraído.
+        </div>
+        <div className="flex-1 min-h-0">
+          <TextPreview documentId={documentId} extension={extension} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <iframe
+      src={`${pdfUrl}#view=FitH&toolbar=1`}
+      title={name}
+      className="w-full h-full min-h-[500px] bg-white rounded-md shadow-1"
+    />
   );
 }
 

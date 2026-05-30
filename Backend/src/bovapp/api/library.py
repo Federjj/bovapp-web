@@ -40,6 +40,12 @@ from bovapp.schemas.document import (
     FolderUpdate,
 )
 from bovapp.services.auth import get_current_user, require_csrf
+from bovapp.services.document_previews import (
+    delete_preview_pdf,
+    ensure_preview_pdf,
+    is_convertible,
+    schedule_preview_generation,
+)
 from bovapp.services.documents_storage import (
     DOCUMENT_MAX_BYTES,
     delete_document_file,
@@ -238,6 +244,13 @@ async def delete_folder(
                         logger.warning(
                             "Falló borrar archivo de documento %s: %s", d.id, exc
                         )
+                # Cleanup del preview PDF cacheado (si existe).
+                try:
+                    delete_preview_pdf(d.id, d.user_id)
+                except OSError as exc:
+                    logger.warning(
+                        "Falló borrar preview PDF de documento %s: %s", d.id, exc
+                    )
 
     await db.delete(folder)
     await db.commit()
@@ -459,10 +472,11 @@ async def get_document_text(
 ) -> dict:
     """Devuelve el texto extraído del documento al subirlo.
 
-    Pensado para previews de DOCX/XLSX/PPTX/XML/TXT que el browser no puede
-    previsualizar nativamente. El texto ya se extrae en el POST de upload
-    (Fase 10.1) — solo lo devolvemos cacheado. Para imágenes devuelve null
-    (Sia hará Vision on-demand en Fase 10.3)."""
+    Pensado para previews de XML/TXT que el browser no puede previsualizar
+    nativamente. Para DOCX/XLSX/PPTX preferimos `/preview.pdf` (LibreOffice).
+    El texto ya se extrae en el POST de upload (Fase 10.1) — solo lo devolvemos
+    cacheado. Para imágenes devuelve null (Sia hará Vision on-demand en
+    Fase 10.3)."""
     doc = await db.get(Document, document_id)
     if doc is None or doc.user_id != current_user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
@@ -470,6 +484,59 @@ async def get_document_text(
         "text": doc.extracted_text,
         "extension": doc.file_extension,
     }
+
+
+@router.get("/documents/{document_id}/preview.pdf")
+async def get_document_preview_pdf(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    """Devuelve un PDF generado con LibreOffice para preview de Office docs.
+
+    Soporta: DOCX, DOC, XLSX, XLS, CSV, PPTX, PPT, ODT, ODS, ODP, RTF.
+
+    El PDF se cachea en disco (`/app/data/document_previews/{user_id}/{id}.pdf`)
+    así la segunda apertura es instantánea. La primera apertura toma ~2-3s.
+    Devuelve 415 si la extensión no es convertible, 502 si la conversión falla
+    (archivo corrupto, timeout, etc.). En esos casos el frontend cae al
+    preview de texto extraído."""
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+
+    if not is_convertible(doc.file_extension):
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            f"No generamos preview para .{doc.file_extension}",
+        )
+
+    src_path = get_document_file_path(doc.file_path)
+    if not src_path.exists():
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Archivo no encontrado en disco"
+        )
+
+    pdf_path = await ensure_preview_pdf(
+        document_id=doc.id,
+        user_id=doc.user_id,
+        source_path=src_path,
+        extension=doc.file_extension,
+    )
+    if pdf_path is None:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "No se pudo generar el preview (archivo corrupto o no compatible)",
+        )
+
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'inline; filename="preview.pdf"',
+            "Cache-Control": "private, max-age=600",
+        },
+    )
 
 
 @router.post(
@@ -563,6 +630,16 @@ async def upload_document(
             .options(selectinload(Document.bus_links))
         )
     ).scalar_one()
+
+    # Pre-generar el preview PDF en background para Office docs. Así, cuando
+    # el usuario abra el modal, el preview ya estará listo (~2-3s ahorrados).
+    schedule_preview_generation(
+        document_id=doc.id,
+        user_id=doc.user_id,
+        source_path=get_document_file_path(doc.file_path),
+        extension=doc.file_extension,
+    )
+
     return await _document_to_read(db, current_user, doc)
 
 
@@ -675,6 +752,13 @@ async def delete_document(
             logger.warning(
                 "No pude borrar archivo del documento %s: %s", doc.id, exc
             )
+    # Cleanup del preview PDF cacheado (si existe).
+    try:
+        delete_preview_pdf(doc.id, doc.user_id)
+    except OSError as exc:
+        logger.warning(
+            "No pude borrar preview PDF del documento %s: %s", doc.id, exc
+        )
     await db.delete(doc)
     await db.commit()
 

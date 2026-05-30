@@ -490,11 +490,18 @@ export const api = {
    * `Content-Disposition: inline` para que el browser muestre, no descargue. */
   documentFileUrl: (id: number) => `${API_BASE}/library/documents/${id}/file`,
   /** Texto extraído del documento al subirlo (cache en BD). Pensado para
-   * previews de DOCX/XLSX/PPTX/XML que el browser no puede mostrar. */
+   * previews de XML/TXT que el browser no puede mostrar. Para DOCX/XLSX/PPTX
+   * usamos `documentPreviewPdfUrl` (LibreOffice → PDF, más fiel). */
   documentText: (id: number) =>
     http<{ text: string | null; extension: string }>(
       `/library/documents/${id}/text`
     ),
+  /** URL del PDF generado con LibreOffice para preview de Office docs
+   * (DOCX, XLSX, PPTX, etc.). El backend cachea el PDF — primera apertura
+   * tarda ~2-3s, después es instantáneo. Si la extensión no es convertible
+   * devuelve 415; si la conversión falla devuelve 502. */
+  documentPreviewPdfUrl: (id: number) =>
+    `${API_BASE}/library/documents/${id}/preview.pdf`,
 
   // ─── Auth (Fase 7) ───
   authLogin: (payload: LoginRequest) =>

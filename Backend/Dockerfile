@@ -21,8 +21,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     #   - writer: conversión DOCX→PDF (business documents Fase 6).
     #     SIN writer, soffice falla con "source file could not be loaded" al
     #     intentar abrir cualquier .docx — Impress solo entiende PPTX.
+    #   - calc: conversión XLSX/XLS/CSV/ODS → PDF para preview de documentos
+    #     del usuario (Fase 10.2.3). Sin calc tira el mismo "source file could
+    #     not be loaded" para spreadsheets.
     #   - core: comparte runtime entre módulos
-    libreoffice-impress libreoffice-writer libreoffice-core \
+    libreoffice-impress libreoffice-writer libreoffice-calc libreoffice-core \
     # Java runtime: algunos filtros de LibreOffice lo requieren (charts, fórmulas embebidas).
     # Sin Java tira warning "failed to launch javaldx" pero el filter explícito pptx:Impress
     # MS PowerPoint 2007 XML funciona igual. Por estabilidad lo incluimos.
