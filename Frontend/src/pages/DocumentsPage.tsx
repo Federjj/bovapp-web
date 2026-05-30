@@ -8,7 +8,14 @@
  */
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, FileText, Search, Upload, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  FileText,
+  Search,
+  Upload,
+  X,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import type {
   Bus,
@@ -21,6 +28,7 @@ import { useFileDrop } from "@/lib/useFileDrop";
 import TopBar from "@/components/TopBar";
 import { Button } from "@/components/ui";
 import FolderTree from "@/components/documents/FolderTree";
+import FolderCard from "@/components/documents/FolderCard";
 import DocumentCard from "@/components/documents/DocumentCard";
 import UploadDocumentModal from "@/components/documents/UploadDocumentModal";
 import DocumentDetailModal from "@/components/documents/DocumentDetailModal";
@@ -125,6 +133,29 @@ export default function DocumentsPage() {
     [folders, selectedFolderId]
   );
 
+  // Subcarpetas directas de la carpeta actual (o de la raíz).
+  const subFolders = useMemo(
+    () =>
+      folders
+        .filter((f) => (f.parent_folder_id ?? null) === selectedFolderId)
+        .sort((a, b) => a.name.localeCompare(b.name, "es")),
+    [folders, selectedFolderId]
+  );
+
+  // Conteo de subcarpetas por folder_id (para mostrar en FolderCard).
+  const childCountByFolderId = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const f of folders) {
+      if (f.parent_folder_id != null) {
+        counts.set(
+          f.parent_folder_id,
+          (counts.get(f.parent_folder_id) ?? 0) + 1
+        );
+      }
+    }
+    return counts;
+  }, [folders]);
+
   const hasActiveFilters =
     q.trim().length > 0 ||
     extension.trim().length > 0 ||
@@ -190,7 +221,26 @@ export default function DocumentsPage() {
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           {/* Breadcrumbs + búsqueda global */}
           <div className="flex items-center justify-between px-6 py-3 border-b border-line bg-surface">
-            <div className="flex items-center gap-1.5 text-sm min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-sm min-w-0 flex-1">
+              {/* Back: sube al folder padre (o a raíz). Deshabilitado si ya
+                  estás en raíz o estás en búsqueda global. */}
+              {(() => {
+                const canGoBack = !globalSearch && selectedFolderId !== null;
+                const parentId = selectedFolder?.parent_folder_id ?? null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFolderId(parentId)}
+                    disabled={!canGoBack}
+                    title={canGoBack ? "Volver a la carpeta anterior" : "Ya estás en la raíz"}
+                    className="flex-none w-7 h-7 grid place-items-center rounded-md text-fg-3 hover:bg-bg-deep hover:text-fg-1 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-fg-3 disabled:cursor-default transition-colors"
+                    aria-label="Volver"
+                  >
+                    <ArrowLeft size={16} />
+                  </button>
+                );
+              })()}
+
               {globalSearch ? (
                 <span className="text-fg-2 font-semibold">
                   Búsqueda global
@@ -198,24 +248,31 @@ export default function DocumentsPage() {
               ) : breadcrumbs.length === 0 ? (
                 <span className="text-fg-2 font-semibold">Raíz</span>
               ) : (
-                breadcrumbs.map((f, idx) => (
-                  <span key={f.id} className="flex items-center gap-1.5 min-w-0">
-                    {idx > 0 && (
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFolderId(null)}
+                    className="text-fg-3 hover:text-fg-1 truncate"
+                  >
+                    Raíz
+                  </button>
+                  {breadcrumbs.map((f, idx) => (
+                    <span key={f.id} className="flex items-center gap-1.5 min-w-0">
                       <ChevronRight size={12} className="text-fg-3 flex-none" />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFolderId(f.id)}
-                      className={`truncate ${
-                        idx === breadcrumbs.length - 1
-                          ? "text-fg-1 font-semibold"
-                          : "text-fg-3 hover:text-fg-1"
-                      }`}
-                    >
-                      {f.name}
-                    </button>
-                  </span>
-                ))
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFolderId(f.id)}
+                        className={`truncate ${
+                          idx === breadcrumbs.length - 1
+                            ? "text-fg-1 font-semibold"
+                            : "text-fg-3 hover:text-fg-1"
+                        }`}
+                      >
+                        {f.name}
+                      </button>
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
             <label className="flex items-center gap-2 text-xs text-fg-3 cursor-pointer">
@@ -316,33 +373,77 @@ export default function DocumentsPage() {
               </div>
             )}
 
-            {documentsQuery.isLoading ? (
-              <div className="bg-surface rounded-[16px] border border-line p-10 text-center text-fg-3">
-                Cargando documentos…
-              </div>
-            ) : documents.length === 0 ? (
-              <EmptyState
-                hasActiveFilters={hasActiveFilters}
-                folderName={selectedFolder?.name ?? null}
-                onUpload={() => setUploadModal({ open: true })}
-              />
-            ) : (
-              <>
-                <div className="text-sm text-fg-3 mb-3 px-1">
-                  {documents.length} documento{documents.length !== 1 ? "s" : ""}
+            {(() => {
+              if (documentsQuery.isLoading) {
+                return (
+                  <div className="bg-surface rounded-[16px] border border-line p-10 text-center text-fg-3">
+                    Cargando documentos…
+                  </div>
+                );
+              }
+
+              // Mostramos carpetas solo cuando estás navegando, no cuando estás
+              // filtrando o buscando global (ahí solo importan documentos).
+              const showFolders =
+                !hasActiveFilters && !globalSearch && subFolders.length > 0;
+
+              const isEmpty = documents.length === 0 && !showFolders;
+              if (isEmpty) {
+                return (
+                  <EmptyState
+                    hasActiveFilters={hasActiveFilters}
+                    folderName={selectedFolder?.name ?? null}
+                    onUpload={() => setUploadModal({ open: true })}
+                  />
+                );
+              }
+
+              return (
+                <div className="flex flex-col gap-6">
+                  {showFolders && (
+                    <section>
+                      <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3 px-1">
+                        Carpetas · {subFolders.length}
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {subFolders.map((f) => (
+                          <FolderCard
+                            key={f.id}
+                            folder={f}
+                            childCount={childCountByFolderId.get(f.id) ?? 0}
+                            onOpen={() => setSelectedFolderId(f.id)}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  <section>
+                    <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3 px-1">
+                      {documents.length === 0
+                        ? "Sin documentos en esta carpeta"
+                        : `Documentos · ${documents.length}`}
+                    </div>
+                    {documents.length === 0 ? (
+                      <div className="bg-surface rounded-[16px] border border-line p-6 text-center text-sm text-fg-3">
+                        Entrá a una subcarpeta o subí un archivo aquí.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {documents.map((d) => (
+                          <DocumentCard
+                            key={d.id}
+                            document={d}
+                            busesById={busesById}
+                            onClick={() => setSelected(d)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </section>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {documents.map((d) => (
-                    <DocumentCard
-                      key={d.id}
-                      document={d}
-                      busesById={busesById}
-                      onClick={() => setSelected(d)}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
+              );
+            })()}
           </div>
         </div>
       </div>
