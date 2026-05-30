@@ -171,6 +171,7 @@ export default function DocumentDetailModal({
               documentId={document.id}
               extension={document.file_extension}
               fileUrl={fileUrl}
+              updatedAt={document.updated_at}
               name={document.name}
             />
           </div>
@@ -248,19 +249,26 @@ function DocumentPreview({
   documentId,
   extension,
   fileUrl,
+  updatedAt,
   name,
 }: {
   documentId: number;
   extension: string;
   fileUrl: string;
+  /** ISO timestamp del documento. Lo usamos como cache-buster en las URLs
+   * para que cuando el doc se reemplaza (mismo id, archivo nuevo) las caches
+   * del navegador + react-query se invaliden automáticamente. */
+  updatedAt: string;
   name: string;
 }) {
   const ext = extension.toLowerCase();
+  // Cache-buster: query param que cambia cada vez que `updated_at` cambia.
+  const cacheBuster = `v=${encodeURIComponent(updatedAt)}`;
 
   if (isImageExtension(ext)) {
     return (
       <img
-        src={fileUrl}
+        src={`${fileUrl}?${cacheBuster}`}
         alt={name}
         className="max-w-full max-h-full object-contain bg-white rounded-md shadow-1"
       />
@@ -271,17 +279,26 @@ function DocumentPreview({
     // es same-origin (vite proxy).
     return (
       <iframe
-        src={`${fileUrl}#view=FitH&toolbar=1`}
+        src={`${fileUrl}?${cacheBuster}#view=FitH&toolbar=1`}
         title={name}
         className="w-full h-full min-h-[500px] bg-white rounded-md shadow-1"
       />
     );
   }
   if (PDF_CONVERTIBLE_EXTS.has(ext)) {
-    return <ConvertedPdfPreview documentId={documentId} extension={ext} name={name} />;
+    return (
+      <ConvertedPdfPreview
+        documentId={documentId}
+        extension={ext}
+        updatedAt={updatedAt}
+        name={name}
+      />
+    );
   }
   if (TEXT_PREVIEW_EXTS.has(ext)) {
-    return <TextPreview documentId={documentId} extension={ext} />;
+    return (
+      <TextPreview documentId={documentId} extension={ext} updatedAt={updatedAt} />
+    );
   }
 
   const { Icon, color } = iconForExtension(ext);
@@ -312,16 +329,21 @@ function DocumentPreview({
 function ConvertedPdfPreview({
   documentId,
   extension,
+  updatedAt,
   name,
 }: {
   documentId: number;
   extension: string;
+  /** Cache-buster: si el doc se reemplazó (mismo id, archivo nuevo) cambia
+   * y dispara refetch + reload del iframe. */
+  updatedAt: string;
   name: string;
 }) {
-  const pdfUrl = api.documentPreviewPdfUrl(documentId);
+  const base = api.documentPreviewPdfUrl(documentId);
+  const pdfUrl = `${base}?v=${encodeURIComponent(updatedAt)}`;
 
   const query = useQuery({
-    queryKey: ["library", "document", documentId, "preview-pdf"],
+    queryKey: ["library", "document", documentId, "preview-pdf", updatedAt],
     queryFn: async () => {
       const res = await fetch(pdfUrl, { credentials: "include" });
       if (!res.ok) {
@@ -358,7 +380,11 @@ function ConvertedPdfPreview({
           No pudimos generar la vista previa visual; mostramos el texto extraído.
         </div>
         <div className="flex-1 min-h-0">
-          <TextPreview documentId={documentId} extension={extension} />
+          <TextPreview
+            documentId={documentId}
+            extension={extension}
+            updatedAt={updatedAt}
+          />
         </div>
       </div>
     );
@@ -382,12 +408,15 @@ function ConvertedPdfPreview({
 function TextPreview({
   documentId,
   extension,
+  updatedAt,
 }: {
   documentId: number;
   extension: string;
+  /** Cache-buster: si cambia, react-query refetchea el texto extraído. */
+  updatedAt: string;
 }) {
   const textQuery = useQuery({
-    queryKey: ["library", "document", documentId, "text"],
+    queryKey: ["library", "document", documentId, "text", updatedAt],
     queryFn: () => api.documentText(documentId),
     staleTime: 60_000,
   });

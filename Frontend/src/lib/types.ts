@@ -696,6 +696,21 @@ export type UploadDocumentResult =
   | { kind: "ok"; document: LibraryDocument }
   | { kind: "conflict"; conflict: UploadNameConflict };
 
+/** Resumen del contenido de una carpeta — usado por el diálogo de
+ * confirmación antes de borrar (advertimos cuánto se va a borrar). */
+export interface FolderSummary {
+  folder_id: number;
+  name: string;
+  /** Hijas directas (no recursivo). */
+  direct_subfolders: number;
+  /** Documentos directos en esta carpeta. */
+  direct_documents: number;
+  /** Subcarpetas TOTALES en todo el subárbol. */
+  total_subfolders: number;
+  /** Documentos TOTALES en todo el subárbol (esta carpeta + descendientes). */
+  total_documents: number;
+}
+
 export interface DocumentListFilters {
   /** Si se pasa, filtra documentos en esta carpeta. */
   folder_id?: number | null;

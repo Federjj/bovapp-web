@@ -30,6 +30,7 @@ import type {
   ExportPreviewResponse,
   Folder,
   FolderCreate,
+  FolderSummary,
   FolderUpdate,
   Invoice,
   InvoiceAttachResult,
@@ -436,6 +437,10 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  /** Resumen del contenido de una carpeta (counts directos + recursivos).
+   * Útil para el diálogo de confirmación antes de borrar. */
+  getFolderSummary: (id: number) =>
+    http<FolderSummary>(`/library/folders/${id}/summary`),
   /** Borra una carpeta. `cascade=true` elimina hijos (carpetas y documentos);
    * sin cascade el backend responde 409 si la carpeta no está vacía. */
   deleteFolder: (id: number, cascade = false) =>

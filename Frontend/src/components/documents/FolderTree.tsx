@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Folder } from "@/lib/types";
+import DeleteFolderDialog from "./DeleteFolderDialog";
 
 interface TreeNode {
   folder: Folder;
@@ -59,6 +60,7 @@ export default function FolderTree({
   const [renaming, setRenaming] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Folder | null>(null);
 
   // Cuando seleccionás una carpeta, auto-expandimos su rama.
   useEffect(() => {
@@ -116,9 +118,11 @@ export default function FolderTree({
       api.deleteFolder(vars.id, vars.cascade),
     onSuccess: (_void, vars) => {
       if (selectedFolderId === vars.id) onSelect(null);
+      setPendingDelete(null);
       queryClient.invalidateQueries({ queryKey: ["library", "folders"] });
       queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
     },
+    onError: (e: Error) => setError(e.message),
   });
 
   const toggleExpand = (id: number) => {
@@ -165,11 +169,9 @@ export default function FolderTree({
   };
 
   const handleDelete = (folder: Folder) => {
-    const msg =
-      `¿Eliminar la carpeta "${folder.name}"?\n\n` +
-      `Si tiene documentos o subcarpetas, todo lo de adentro se borra también.`;
-    if (!window.confirm(msg)) return;
-    deleteMutation.mutate({ id: folder.id, cascade: true });
+    // Abrimos el diálogo de confirmación — el modal fetcha el summary del
+    // backend y advierte si la carpeta tiene contenido.
+    setPendingDelete(folder);
   };
 
   return (
@@ -259,6 +261,17 @@ export default function FolderTree({
           <div className="mx-3 my-2 text-xs text-not-worked-strong">{error}</div>
         )}
       </div>
+
+      {pendingDelete && (
+        <DeleteFolderDialog
+          folder={pendingDelete}
+          pending={deleteMutation.isPending}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() =>
+            deleteMutation.mutate({ id: pendingDelete.id, cascade: true })
+          }
+        />
+      )}
     </div>
   );
 }

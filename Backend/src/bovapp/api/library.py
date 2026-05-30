@@ -18,7 +18,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete as sa_delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -83,6 +83,80 @@ async def list_folders(
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def _find_folder_by_name(
+    *,
+    user_id,
+    parent_folder_id: int | None,
+    name: str,
+    db: AsyncSession,
+    exclude_id: int | None = None,
+) -> Folder | None:
+    """Busca una carpeta con `name` exacto bajo `parent_folder_id`. Si
+    `exclude_id` se pasa, lo excluye (útil para rename: comparar contra OTRAS
+    carpetas, no contra sí misma)."""
+    conditions = [
+        Folder.user_id == user_id,
+        Folder.name == name,
+    ]
+    if parent_folder_id is None:
+        conditions.append(Folder.parent_folder_id.is_(None))
+    else:
+        conditions.append(Folder.parent_folder_id == parent_folder_id)
+    if exclude_id is not None:
+        conditions.append(Folder.id != exclude_id)
+    return (
+        await db.execute(select(Folder).where(*conditions).limit(1))
+    ).scalar_one_or_none()
+
+
+async def _find_available_folder_name(
+    *,
+    user_id,
+    parent_folder_id: int | None,
+    base_name: str,
+    db: AsyncSession,
+    exclude_id: int | None = None,
+    max_iter: int = 200,
+) -> str:
+    """Auto-rename estilo Windows/Drive: si `base_name` está libre lo devuelve;
+    si no, prueba `base (1)`, `base (2)`, ... hasta encontrar uno disponible.
+    Si `base_name` ya termina en `(N)`, empieza desde `N+1` para evitar saltos
+    extraños."""
+    import re
+    match = re.match(r"^(.*) \((\d+)\)$", base_name)
+    if match:
+        root = match.group(1)
+        start = int(match.group(2)) + 1
+    else:
+        root = base_name
+        start = 1
+
+    if not match:
+        existing = await _find_folder_by_name(
+            user_id=user_id,
+            parent_folder_id=parent_folder_id,
+            name=root,
+            db=db,
+            exclude_id=exclude_id,
+        )
+        if existing is None:
+            return root
+
+    for i in range(start, start + max_iter):
+        candidate = f"{root} ({i})"
+        existing = await _find_folder_by_name(
+            user_id=user_id,
+            parent_folder_id=parent_folder_id,
+            name=candidate,
+            db=db,
+            exclude_id=exclude_id,
+        )
+        if existing is None:
+            return candidate
+    import time
+    return f"{root} ({int(time.time())})"
+
+
 @router.post(
     "/folders",
     response_model=FolderRead,
@@ -94,29 +168,33 @@ async def create_folder(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
 ) -> Folder:
-    """Crea una carpeta. `parent_folder_id` null = carpeta raíz."""
-    # Validar que el parent (si viene) sea del mismo usuario.
+    """Crea una carpeta. `parent_folder_id` null = carpeta raíz.
+
+    Auto-rename silencioso si el nombre choca con otra carpeta del mismo
+    parent: queda como "X", "X (1)", "X (2)"... (estilo Windows/Drive). Sin
+    409 — el frontend no necesita manejar conflicto."""
     if payload.parent_folder_id is not None:
         parent = await db.get(Folder, payload.parent_folder_id)
         if parent is None or parent.user_id != current_user.id:
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND, "Carpeta padre no encontrada"
             )
+
+    # Auto-rename silencioso
+    final_name = await _find_available_folder_name(
+        user_id=current_user.id,
+        parent_folder_id=payload.parent_folder_id,
+        base_name=payload.name.strip(),
+        db=db,
+    )
+
     folder = Folder(
         user_id=current_user.id,
-        name=payload.name.strip(),
+        name=final_name,
         parent_folder_id=payload.parent_folder_id,
     )
     db.add(folder)
-    try:
-        await db.commit()
-    except Exception as exc:  # noqa: BLE001
-        await db.rollback()
-        # Probable violación de UNIQUE(user, parent, name).
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Ya existe una carpeta con ese nombre en esta ubicación.",
-        ) from exc
+    await db.commit()
     await db.refresh(folder)
     return folder
 
@@ -141,14 +219,11 @@ async def update_folder(
 
     data = payload.model_dump(exclude_unset=True)
 
-    if "name" in data and data["name"]:
-        folder.name = data["name"].strip()
-
+    # Movemos primero (si aplica) porque el parent final determina dónde
+    # buscamos colisiones de nombre.
     if "parent_folder_id" in data:
         new_parent = data["parent_folder_id"]
         if new_parent is not None:
-            # Validar que el parent sea del mismo usuario y NO sea descendiente
-            # de la carpeta que estamos moviendo (evita ciclos).
             if new_parent == folder.id:
                 raise HTTPException(
                     status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -175,16 +250,83 @@ async def update_folder(
                     break
         folder.parent_folder_id = new_parent
 
+    # Auto-rename silencioso: si el nuevo nombre (o el nombre actual tras
+    # mover a otra carpeta) choca con otra carpeta del mismo parent, lo
+    # ajustamos a "X (1)", "X (2)"... Excluímos a la propia carpeta del check.
+    desired_name = (data.get("name") or folder.name).strip()
+    final_name = await _find_available_folder_name(
+        user_id=current_user.id,
+        parent_folder_id=folder.parent_folder_id,
+        base_name=desired_name,
+        db=db,
+        exclude_id=folder.id,
+    )
+    folder.name = final_name
+
     try:
         await db.commit()
     except Exception as exc:  # noqa: BLE001
         await db.rollback()
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Ya existe una carpeta con ese nombre en esa ubicación.",
+            "No se pudo guardar el cambio en la carpeta.",
         ) from exc
     await db.refresh(folder)
     return folder
+
+
+@router.get("/folders/{folder_id}/summary")
+async def get_folder_summary(
+    folder_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Resumen de qué hay dentro de una carpeta (recursivamente).
+
+    Pensado para el diálogo de confirmación antes de borrar: el frontend
+    necesita saber "esta carpeta tiene N documentos y M subcarpetas" para
+    advertir al usuario antes de la acción destructiva.
+    """
+    folder = await db.get(Folder, folder_id)
+    if folder is None or folder.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Carpeta no encontrada")
+
+    # Subcarpetas DIRECTAS (hijas inmediatas)
+    direct_subfolders = (
+        await db.execute(
+            select(func.count(Folder.id)).where(Folder.parent_folder_id == folder_id)
+        )
+    ).scalar_one()
+
+    # Documentos DIRECTOS (en esta carpeta solamente)
+    direct_documents = (
+        await db.execute(
+            select(func.count(Document.id)).where(Document.folder_id == folder_id)
+        )
+    ).scalar_one()
+
+    # Subcarpetas TOTALES (todo el subárbol)
+    descendant_folder_ids = await _collect_descendant_folder_ids(folder_id, db)
+    total_subfolders = len(descendant_folder_ids)
+
+    # Documentos TOTALES (todo el subárbol, incluyendo esta carpeta y descendientes)
+    all_folder_ids = descendant_folder_ids | {folder_id}
+    total_documents = (
+        await db.execute(
+            select(func.count(Document.id)).where(
+                Document.folder_id.in_(all_folder_ids)
+            )
+        )
+    ).scalar_one()
+
+    return {
+        "folder_id": folder_id,
+        "name": folder.name,
+        "direct_subfolders": direct_subfolders,
+        "direct_documents": direct_documents,
+        "total_subfolders": total_subfolders,
+        "total_documents": total_documents,
+    }
 
 
 @router.delete(
@@ -225,9 +367,18 @@ async def delete_folder(
                 "La carpeta no está vacía. Usá `cascade=true` para borrar el contenido.",
             )
     else:
-        # Cascade manual: borrar archivos de TODOS los documentos descendientes
-        # antes del DELETE para no dejarlos huérfanos en disco. El ON DELETE
-        # CASCADE de Postgres se encarga de borrar las filas.
+        # Cascade manual:
+        #   1. Recolectar IDs de todas las carpetas descendientes (incluyendo
+        #      la raíz que estamos borrando).
+        #   2. Listar los documentos contenidos en todas esas carpetas.
+        #   3. Borrar de disco los archivos físicos + previews cacheados.
+        #   4. Borrar BULK las filas de Document.
+        #      ⚠️ ESTO ES CRÍTICO: el FK Document.folder_id es ON DELETE SET
+        #      NULL, no CASCADE. Si solo borramos el Folder, los documentos
+        #      quedarían huérfanos en raíz (folder_id=null) en lugar de
+        #      eliminarse — bug histórico de Fase 10.1.
+        #   5. Borrar el Folder raíz. Las subcarpetas se van solas vía el
+        #      ON DELETE CASCADE de Folder.parent_folder_id.
         descendant_ids = await _collect_descendant_folder_ids(folder_id, db)
         descendant_ids.add(folder_id)
         if descendant_ids:
@@ -251,6 +402,15 @@ async def delete_folder(
                     logger.warning(
                         "Falló borrar preview PDF de documento %s: %s", d.id, exc
                     )
+            # Bulk delete de las filas de Document. Hacemos esto ANTES del
+            # delete del Folder para que el SET NULL del FK no convierta
+            # los folder_id en null (los queremos borrados, no huérfanos).
+            if docs:
+                await db.execute(
+                    sa_delete(Document).where(
+                        Document.folder_id.in_(descendant_ids)
+                    )
+                )
 
     await db.delete(folder)
     await db.commit()
