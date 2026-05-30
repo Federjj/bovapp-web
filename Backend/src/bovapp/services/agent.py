@@ -55,6 +55,8 @@ async def run_agent(
     on_tool_call: OnToolCall = None,
     current_user_id: UUID | None = None,
     slides_mode: bool = False,
+    *,
+    user_name: str = "el usuario",
 ) -> AgentResult:
     """Corre el loop del agente. Devuelve resultado con texto final + log de tools.
 
@@ -62,9 +64,15 @@ async def run_agent(
     fuerza al agent a usar `generate_slide_preview` (en lugar de la combo
     `confirm_data_for_document` + `generate_document`) cuando el pedido es
     de armar slides/reportes. Es el toggle "Slides" del frontend.
+    `user_name`: display_name del usuario para que Sia se dirija por nombre.
     """
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": agent_prompt(today, slides_mode=slides_mode)},
+        {
+            "role": "system",
+            "content": agent_prompt(
+                today, user_name=user_name, slides_mode=slides_mode
+            ),
+        },
         *_history_to_openai_msgs(history),
         {"role": "user", "content": instruction},
     ]

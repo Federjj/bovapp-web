@@ -21,7 +21,12 @@ class Settings(BaseSettings):
 
     # === Fase 4: IA ===
     openai_api_key: str = ""
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = "gpt-5.4-mini"
+    # Para modelos con reasoning (GPT-5 series, o-series, etc.). Si está vacío
+    # NO se manda el parámetro `reasoning_effort` — útil para modelos que no lo
+    # soportan (gpt-4o, gpt-4o-mini, etc.). Para activar reasoning poné uno de:
+    # "minimal" | "low" | "medium" | "high" | "xhigh".
+    openai_reasoning_effort: str = "high"
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-reasoner"
     elevenlabs_api_key: str = ""

@@ -1211,13 +1211,106 @@ _IMAGE_MIME_BY_EXT = {
 _PDF_TEXT_VISION_THRESHOLD = 50
 # Tope de páginas a procesar con Vision por PDF (acota el costo).
 _PDF_VISION_MAX_PAGES = 5
+# Safety cap para imágenes embebidas únicas (deduplicadas) en DOCX/PPTX/XLSX.
+# 50 es generoso — solo aplica si el archivo tiene más imágenes ÚNICAS.
+_EMBEDDED_IMAGES_SAFETY_CAP = 50
+
+
+def _guess_image_mime(blob: bytes) -> str:
+    """Detección MIME por magic bytes (suficiente para los formatos comunes)."""
+    if blob.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if blob.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if blob.startswith(b"GIF8"):
+        return "image/gif"
+    if blob[:4] == b"RIFF" and blob[8:12] == b"WEBP":
+        return "image/webp"
+    if blob[:2] == b"BM":
+        return "image/bmp"
+    return "image/png"
+
+
+def _location_label(file_type: str, page_idx: int) -> str:
+    if file_type == "pptx":
+        return f"slide {page_idx + 1}"
+    if file_type == "xlsx":
+        return f"hoja #{page_idx + 1}"
+    return "documento"
+
+
+async def _describe_embedded_images(
+    file_type: str, file_bytes: bytes, query: str | None
+) -> dict[int, list[str]]:
+    """Extrae imágenes embebidas de un DOCX/PPTX/XLSX y las describe con Vision.
+
+    Aplica dedup por hash (skip de logos repetidos en cada slide) y un safety
+    cap muy alto (50 únicas). Las llamadas a Vision se hacen EN PARALELO con
+    asyncio.gather para que un PPTX con 20 imágenes no tarde 20 × tiempo.
+    Devuelve un mapa {page_idx: [descripciones]}."""
+    import asyncio
+    import hashlib
+
+    from bovapp.services.pdf_uploads import (
+        extract_embedded_images_docx,
+        extract_embedded_images_pptx,
+        extract_embedded_images_xlsx,
+    )
+
+    extractor = {
+        "docx": extract_embedded_images_docx,
+        "pptx": extract_embedded_images_pptx,
+        "xlsx": extract_embedded_images_xlsx,
+    }.get(file_type)
+    if extractor is None:
+        return {}
+    try:
+        items = extractor(file_bytes)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No pude extraer imágenes embebidas de %s: %s", file_type, exc)
+        return {}
+    if not items:
+        return {}
+
+    # 1) Dedup por hash y armar la lista de las únicas (con su page_idx).
+    seen_hashes: set[str] = set()
+    unique_items: list[tuple[int, bytes]] = []
+    for page_idx, blob in items:
+        sha = hashlib.sha256(blob).hexdigest()
+        if sha in seen_hashes:
+            continue
+        seen_hashes.add(sha)
+        unique_items.append((page_idx, blob))
+        if len(unique_items) >= _EMBEDDED_IMAGES_SAFETY_CAP:
+            break
+
+    # 2) Lanzar TODAS las llamadas a Vision en paralelo.
+    async def describe_one(blob: bytes) -> str:
+        try:
+            return await _describe_image_with_vision(
+                blob, _guess_image_mime(blob), query=query
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Vision falló para una imagen embebida: %s", exc)
+            return ""
+
+    results = await asyncio.gather(*(describe_one(b) for _, b in unique_items))
+
+    # 3) Agrupar por page_idx, conservando solo descripciones no vacías.
+    descriptions: dict[int, list[str]] = {}
+    for (page_idx, _), desc in zip(unique_items, results):
+        if desc:
+            descriptions.setdefault(page_idx, []).append(desc)
+    return descriptions
 
 
 async def _describe_pdf_pages_with_vision(
     content: bytes, query: str | None = None
 ) -> list[str]:
-    """Rasteriza un PDF escaneado y pasa cada página a GPT-4o Vision. Limita a
-    las primeras `_PDF_VISION_MAX_PAGES` para acotar costo."""
+    """Rasteriza un PDF escaneado y pasa cada página a GPT-4o Vision EN PARALELO.
+    Limita a las primeras `_PDF_VISION_MAX_PAGES` para acotar costo."""
+    import asyncio
+
     import fitz  # PyMuPDF
 
     try:
@@ -1225,17 +1318,32 @@ async def _describe_pdf_pages_with_vision(
     except Exception as exc:  # noqa: BLE001
         return [f"[No pude abrir el PDF para Vision: {exc}]"]
 
-    descriptions: list[str] = []
     try:
         total = len(pdf)
+        # 1) Rasterizar todas las páginas a procesar (CPU local, rápido).
+        page_images: list[bytes] = []
         for i in range(min(total, _PDF_VISION_MAX_PAGES)):
             page = pdf.load_page(i)
             pix = page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
-            img_bytes = pix.tobytes("png")
-            desc = await _describe_image_with_vision(
-                img_bytes, "image/png", query=query
-            )
-            descriptions.append(f"=== Página {i + 1} ===\n{desc}")
+            page_images.append(pix.tobytes("png"))
+
+        # 2) Llamar a Vision en paralelo para las páginas.
+        async def describe_page(img_bytes: bytes) -> str:
+            try:
+                return await _describe_image_with_vision(
+                    img_bytes, "image/png", query=query
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Vision falló para una página del PDF: %s", exc)
+                return "[No se pudo describir esta página]"
+
+        page_descs = await asyncio.gather(
+            *(describe_page(b) for b in page_images)
+        )
+
+        descriptions: list[str] = [
+            f"=== Página {i + 1} ===\n{d}" for i, d in enumerate(page_descs)
+        ]
         if total > _PDF_VISION_MAX_PAGES:
             descriptions.append(
                 f"[Omití las páginas {_PDF_VISION_MAX_PAGES + 1}–{total} para "
@@ -1292,6 +1400,45 @@ async def _exec_analyze_uploaded_pdf(
             "full_text": description
             or "[No se pudo analizar la imagen.]",
         }
+
+    # DOCX/PPTX/XLSX: si tienen imágenes embebidas, las describimos con Vision
+    # y las anexamos al texto del slide/hoja correspondiente. Esto cubre los
+    # casos de "logos con info", screenshots dentro de un Word, charts visuales
+    # en una hoja, etc. — sin importar si hay texto digital también.
+    if meta.file_type in ("docx", "pptx", "xlsx"):
+        result = get_file_bytes(file_id)
+        if result is not None:
+            file_bytes, _ = result
+            query = args.get("query")
+            try:
+                img_descs = await _describe_embedded_images(
+                    meta.file_type, file_bytes, str(query) if query else None
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Falla describiendo imágenes embebidas de %s: %s",
+                    meta.file_type,
+                    exc,
+                )
+                img_descs = {}
+            if img_descs:
+                # Anexar las descripciones al texto del slide/hoja correspondiente.
+                for page_idx in sorted(img_descs.keys()):
+                    location = _location_label(meta.file_type, page_idx)
+                    blob_section = "\n\n".join(
+                        f"[Imagen embebida en {location}]\n{d}"
+                        for d in img_descs[page_idx]
+                    )
+                    if 0 <= page_idx < len(meta.pages_text):
+                        meta.pages_text[page_idx] = (
+                            (meta.pages_text[page_idx] or "") + "\n\n" + blob_section
+                        ).strip()
+                    else:
+                        # DOCX tiene 1 entry; si page_idx escapa, lo metemos al final
+                        if meta.pages_text:
+                            meta.pages_text[-1] = (
+                                (meta.pages_text[-1] or "") + "\n\n" + blob_section
+                            ).strip()
 
     # PDFs escaneados: si PyMuPDF no extrajo texto utilizable, rasterizamos
     # las páginas y las pasamos a GPT-4o Vision.

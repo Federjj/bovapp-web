@@ -505,6 +505,13 @@ TOOLS: list[dict] = [
                 "`used_vision: true`. NO le digas al usuario que no podés leer un PDF "
                 "escaneado — la tool lo maneja sola. Solo si la descripción de Vision "
                 "viene vacía o irrelevante, ahí sí avisale.\n"
+                "  - DOCX/PPTX/XLSX con IMÁGENES EMBEBIDAS: si el archivo tiene "
+                "logos/screenshots/fotos/charts dentro, la tool también las pasa a Vision "
+                "(deduplicadas por hash, tope 5 por archivo) y anexa la descripción al "
+                "texto del slide/hoja con el marcador '[Imagen embebida en slide N / hoja N / "
+                "documento]'. Sia ve el texto normal + las descripciones de imágenes en el "
+                "mismo `pages_text`/`full_text`. Si el usuario pregunta 'qué dice el sello' "
+                "o 'qué muestra el gráfico del slide 3', usá esta info.\n"
                 "Usá esta tool cuando el usuario te pida adaptar/leer/extraer info "
                 "de un archivo adjunto."
             ),

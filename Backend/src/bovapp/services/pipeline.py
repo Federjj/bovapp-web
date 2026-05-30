@@ -18,7 +18,7 @@ from bovapp.models import Conversation, Message, MessageRole
 from bovapp.services.agent import ToolCallRecord, run_agent
 from bovapp.services.auth import DEFAULT_USER_ID
 from bovapp.services.formatter import humanize_response
-from bovapp.services.intent import classify_intent
+from bovapp.services.intent import IntentResult, classify_intent
 from bovapp.services.pdf_uploads import get_metadata as _get_upload_meta
 from bovapp.services.timezone import today_lima
 
@@ -64,6 +64,13 @@ async def run_chat_turn(
     # compat con código viejo durante la transición a auth completa.
     user_id: UUID = current_user_id or DEFAULT_USER_ID
 
+    # display_name del usuario para que Sia se dirija por nombre (no "tu papá").
+    from bovapp.models import User as _User  # local import para evitar ciclos
+    user_row = await db.get(_User, user_id)
+    user_name = (
+        (user_row.display_name or "").strip() if user_row else ""
+    ) or "el usuario"
+
     # Construir prefijo de adjuntos (solo para los LLMs, NO se persiste en BD).
     attachment_prefix = _build_attachment_prefix(attachments or [])
     enriched_user_message = (
@@ -107,7 +114,21 @@ async def run_chat_turn(
     # 2) Intent + acknowledgment
     #    Le pasamos el mensaje ENRIQUECIDO (con prefijo de adjuntos si hay)
     #    para que el intent classifier sepa que hay PDFs disponibles.
-    intent = await classify_intent(enriched_user_message, history, today)
+    intent = await classify_intent(
+        enriched_user_message, history, today, user_name=user_name
+    )
+    # Override de seguridad: si el usuario sólo dijo "hola", "gracias", etc. y
+    # el planner igual lo clasificó como execute (a veces pasa con reasoning),
+    # forzamos chitchat para evitar el "Dale, lo reviso..." absurdo.
+    if intent.kind == "execute" and _is_pure_greeting_or_thanks(user_message):
+        intent = IntentResult(
+            kind="chitchat",
+            acknowledgment="",
+            instruction="",
+            final_response=_default_greeting_response(user_message, user_name),
+            tokens_prompt=intent.tokens_prompt,
+            tokens_completion=intent.tokens_completion,
+        )
     if on_ack is not None and intent.acknowledgment:
         try:
             await on_ack(intent.acknowledgment)
@@ -151,6 +172,7 @@ async def run_chat_turn(
             on_tool_call=on_tool_call,
             current_user_id=user_id,
             slides_mode=slides_mode,
+            user_name=user_name,
         )
 
         tools_summary = _summarize_tool_calls(agent_result.tool_calls)
@@ -158,6 +180,7 @@ async def run_chat_turn(
             user_message=user_message,
             agent_text=agent_result.final_text,
             tool_calls_summary=tools_summary,
+            user_name=user_name,
         )
 
         final_text = formatted.text or agent_result.final_text or "Listo."
@@ -282,3 +305,37 @@ def _summarize_tool_calls(tcs: list[ToolCallRecord]) -> str:
             ok = tc.result.get("ok")
             lines.append(f"- {tc.name}: {'OK' if ok else 'consulta hecha'}")
     return "\n".join(lines)
+
+
+# Saludos y agradecimientos puros que NUNCA deberían ir al agente. Con reasoning
+# el planner a veces los clasifica como execute igual; los interceptamos.
+_PURE_GREETINGS = {
+    "hola", "ola", "holi", "hi", "hey", "hello", "buenas", "buenos dias",
+    "buenos días", "buen día", "buen dia", "buenas tardes", "buenas noches",
+    "saludos", "qué tal", "que tal", "como estas", "cómo estás", "cómo estas",
+    "como estás",
+}
+_PURE_THANKS = {
+    "gracias", "thanks", "ok", "okey", "okay", "dale", "perfecto", "listo",
+    "genial", "buenisimo", "buenísimo", "de una", "bacán",
+}
+
+
+def _is_pure_greeting_or_thanks(msg: str) -> bool:
+    """True si el mensaje del usuario es SOLO un saludo o un agradecimiento
+    corto, sin operación. Tolera signos de puntuación, emojis y mayúsculas."""
+    import re
+    cleaned = re.sub(r"[!?.,¡¿\s😊✨🚌💸👍🙏]+", " ", msg.strip().lower()).strip()
+    if not cleaned or len(cleaned) > 30:
+        return False
+    return cleaned in _PURE_GREETINGS or cleaned in _PURE_THANKS
+
+
+def _default_greeting_response(msg: str, user_name: str) -> str:
+    """Respuesta de fallback cuando interceptamos un saludo/agradecimiento que
+    el planner mal-clasificó como execute."""
+    import re
+    cleaned = re.sub(r"[!?.,¡¿\s]+", " ", msg.strip().lower()).strip()
+    if cleaned in _PURE_THANKS:
+        return f"¡De nada, {user_name}! Cualquier cosa avisame 😊"
+    return f"¡Hola, {user_name}! ¿En qué te ayudo? 😊"

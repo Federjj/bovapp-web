@@ -34,12 +34,17 @@ class LLMClient:
         default_model: str,
         timeout: float = 60.0,
         provider_name: str = "llm",
+        default_reasoning_effort: str = "",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.default_model = default_model
         self.timeout = timeout
         self.provider_name = provider_name
+        # Si está seteado, lo agregamos al payload como `reasoning_effort`. Solo
+        # aplica a modelos que lo soportan (GPT-5 series, o-series). Para los
+        # que no lo soportan dejar "" — no se manda.
+        self.default_reasoning_effort = default_reasoning_effort
 
     def _headers(self) -> dict[str, str]:
         if not self.api_key:
@@ -61,17 +66,38 @@ class LLMClient:
         tool_choice: str | dict[str, Any] | None = None,
         temperature: float = 0.7,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
         """Hace una request a /chat/completions y devuelve la respuesta JSON cruda.
 
         El caller decide qué hacer con `choices[0].message` (puede tener content,
         tool_calls, o ambos).
+
+        `reasoning_effort` (override por-llamada): "minimal" / "low" / "medium" /
+        "high" / "xhigh". Solo lo mandamos si el caller lo pasa O si el cliente
+        tiene un default seteado. Modelos sin reasoning lo ignoran o tiran error,
+        así que solo activarlo cuando uses GPT-5 / o-series.
         """
+        # Solo aplicar el `reasoning_effort` por default cuando NO se está usando
+        # un model override (ej. Vision usa gpt-4o que no soporta reasoning, aunque
+        # el modelo principal sí). Si el caller pasa explícitamente `reasoning_effort`,
+        # respetar ese valor.
+        if reasoning_effort is not None:
+            effort = reasoning_effort
+        elif model is None or model == self.default_model:
+            effort = self.default_reasoning_effort
+        else:
+            effort = ""
         payload: dict[str, Any] = {
             "model": model or self.default_model,
             "messages": messages,
-            "temperature": temperature,
         }
+        # Los modelos con reasoning ignoran `temperature` y a veces se quejan si
+        # se lo mandás. Solo lo incluimos cuando NO usamos reasoning.
+        if not effort:
+            payload["temperature"] = temperature
+        else:
+            payload["reasoning_effort"] = effort
         if tools:
             payload["tools"] = tools
         if tool_choice:
@@ -112,6 +138,7 @@ def openai_client() -> LLMClient:
             api_key=s.openai_api_key,
             default_model=s.openai_model,
             provider_name="openai",
+            default_reasoning_effort=s.openai_reasoning_effort,
         )
     return _openai
 

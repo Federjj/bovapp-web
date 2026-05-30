@@ -357,6 +357,69 @@ def _extract_text_xml(content: bytes) -> tuple[list[str], int]:
     return ["\n".join(lines)], 1
 
 
+# ────────────── Extracción de IMÁGENES EMBEBIDAS (DOCX/PPTX/XLSX) ──────────────
+# Devuelven `list[tuple[page_idx, blob_bytes]]` para poder asociar la imagen al
+# slide/hoja/párrafo correspondiente. Para DOCX no hay paginación nativa: todas
+# se reportan en `page_idx=0`.
+
+
+def extract_embedded_images_docx(content: bytes) -> list[tuple[int, bytes]]:
+    """Devuelve las imágenes embebidas en un DOCX (logos, screenshots, fotos)."""
+    from docx import Document
+
+    doc = Document(BytesIO(content))
+    out: list[tuple[int, bytes]] = []
+    for rel in doc.part.rels.values():
+        if "image" in (rel.reltype or "").lower():
+            try:
+                out.append((0, rel.target_part.blob))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("docx: falla leyendo image rel: %s", exc)
+    return out
+
+
+def extract_embedded_images_pptx(content: bytes) -> list[tuple[int, bytes]]:
+    """Devuelve (slide_idx, blob) por cada imagen embebida en el PPTX."""
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    pres = Presentation(BytesIO(content))
+    out: list[tuple[int, bytes]] = []
+    for slide_idx, slide in enumerate(pres.slides):
+        for shape in slide.shapes:
+            try:
+                if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+                    out.append((slide_idx, shape.image.blob))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("pptx: falla leyendo picture: %s", exc)
+                continue
+    return out
+
+
+def extract_embedded_images_xlsx(content: bytes) -> list[tuple[int, bytes]]:
+    """Devuelve (sheet_idx, blob) por cada imagen embebida en el XLSX.
+
+    Usa `worksheet._images` de openpyxl (API privada pero estable hace años).
+    NO usa read_only mode porque ese omite las imágenes."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(BytesIO(content), data_only=True)
+    out: list[tuple[int, bytes]] = []
+    try:
+        for sheet_idx, sheet in enumerate(wb.worksheets):
+            for img in getattr(sheet, "_images", []) or []:
+                try:
+                    data = img._data() if callable(getattr(img, "_data", None)) else None
+                    if data:
+                        out.append((sheet_idx, data))
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("xlsx: falla leyendo imagen: %s", exc)
+                    continue
+        return out
+    finally:
+        wb.close()
+
+
 def _extract_text_image(content: bytes) -> tuple[list[str], int]:
     """Imágenes: no extraemos texto en el upload — el análisis real ocurre
     cuando el LLM llama a la tool, que pasa los bytes a GPT-4o Vision. Guardamos

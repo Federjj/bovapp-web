@@ -43,6 +43,8 @@ async def classify_intent(
     user_message: str,
     history: list[Message],
     today: date,
+    *,
+    user_name: str = "el usuario",
 ) -> IntentResult:
     """Devuelve la clasificación del mensaje. Tolerante a fallos (fallback razonable)."""
     context_str = _format_history(history)
@@ -54,7 +56,7 @@ async def classify_intent(
     try:
         response = await openai_client().chat(
             messages=[
-                {"role": "system", "content": intent_prompt(today)},
+                {"role": "system", "content": intent_prompt(today, user_name=user_name)},
                 {"role": "user", "content": user_payload},
             ],
             temperature=0.3,
@@ -91,12 +93,22 @@ async def classify_intent(
     # Saneamiento: si dice chitchat pero no dio final_response, usar ack como respuesta
     if kind == "chitchat" and not final_response:
         final_response = ack or "Hola."
+    # ENFORCEMENT: para chitchat el ack SIEMPRE debe ir vacío — el modelo a veces
+    # lo ignora aunque el prompt lo diga claro. Mejor forzarlo acá.
+    if kind == "chitchat":
+        ack = ""
     # Si dice execute pero no dio instruction, usar el mensaje del usuario
     if kind == "execute" and not instruction:
         instruction = user_message
     # Si execute pero ack vacío, fallback
     if kind == "execute" and not ack:
         ack = _FALLBACK_ACK
+
+    # Limpieza de markdown: el modelo a veces escribe "**Sia**" / "*algo*" /
+    # "`code`" en la respuesta. El frontend del chat NO renderiza markdown — se
+    # ve literal. Strip de los marcadores más comunes.
+    final_response = _strip_markdown_inline(final_response)
+    ack = _strip_markdown_inline(ack)
 
     return IntentResult(
         kind=kind,
@@ -106,6 +118,24 @@ async def classify_intent(
         tokens_prompt=int(usage.get("prompt_tokens") or 0),
         tokens_completion=int(usage.get("completion_tokens") or 0),
     )
+
+
+def _strip_markdown_inline(text: str) -> str:
+    """Quita marcadores markdown inline (**, *, `) que no se renderizan en el
+    chat. Conserva el contenido — solo borra los marcadores. No toca enlaces
+    [texto](url) porque esos los maneja el formatter por separado."""
+    if not text or ("**" not in text and "*" not in text and "`" not in text):
+        return text
+    import re
+    # **bold** y __bold__ → bold
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"__(.+?)__", r"\1", text)
+    # *italic* o _italic_ (sin tocar asteriscos sueltos)
+    text = re.sub(r"(?<!\w)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\w)", r"\1", text)
+    text = re.sub(r"(?<!\w)_(?!\s)([^_\n]+?)(?<!\s)_(?!\w)", r"\1", text)
+    # `code` → code
+    text = re.sub(r"`([^`]+?)`", r"\1", text)
+    return text
 
 
 def _format_history(history: list[Message]) -> str:

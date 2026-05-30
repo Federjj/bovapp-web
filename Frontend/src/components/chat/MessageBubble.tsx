@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import { Bot, Download, FileSpreadsheet, FileText, Receipt, User } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import type { ChatMessage } from "@/lib/types";
 import InvoiceChatCard from "./InvoiceChatCard";
 import SlidePreviewCard from "./SlidePreviewCard";
@@ -294,16 +295,55 @@ export default function MessageBubble({
           </div>
         )}
 
-        {/* Texto del mensaje (ya limpio de URLs si hay download cards después) */}
+        {/* Texto del mensaje (ya limpio de URLs si hay download cards después).
+            Para mensajes del usuario: texto plano. Para mensajes del asistente:
+            markdown (bold, listas, etc.) para que **algo** se vea como negrita
+            en vez de mostrar los asteriscos literales. */}
         {visibleContent && (
           <div
-            className={`px-4 py-2.5 rounded-[14px] text-sm leading-relaxed whitespace-pre-wrap break-words ${
+            className={`px-4 py-2.5 rounded-[14px] text-sm leading-relaxed break-words ${
               isUser
-                ? "bg-brand text-white rounded-br-sm"
-                : "bg-surface text-fg-1 border border-line shadow-1 rounded-bl-sm"
+                ? "bg-brand text-white rounded-br-sm whitespace-pre-wrap"
+                : "bg-surface text-fg-1 border border-line shadow-1 rounded-bl-sm chat-markdown"
             }`}
           >
-            {visibleContent}
+            {isUser ? (
+              visibleContent
+            ) : (
+              <ReactMarkdown
+                components={{
+                  // Sin nodos de bloque pesados (h1, blockquote, etc.) que rompen
+                  // la estética del bubble — los aplanamos a párrafos.
+                  h1: ({ children }) => <p className="font-bold">{children}</p>,
+                  h2: ({ children }) => <p className="font-bold">{children}</p>,
+                  h3: ({ children }) => <p className="font-bold">{children}</p>,
+                  p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+                  ul: ({ children }) => (
+                    <ul className="list-disc pl-5 my-1 space-y-0.5">{children}</ul>
+                  ),
+                  ol: ({ children }) => (
+                    <ol className="list-decimal pl-5 my-1 space-y-0.5">{children}</ol>
+                  ),
+                  code: ({ children }) => (
+                    <code className="px-1 py-0.5 rounded bg-bg text-[0.85em] font-mono">
+                      {children}
+                    </code>
+                  ),
+                  a: ({ children, href }) => (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-brand underline"
+                    >
+                      {children}
+                    </a>
+                  ),
+                }}
+              >
+                {visibleContent}
+              </ReactMarkdown>
+            )}
           </div>
         )}
 

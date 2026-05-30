@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from bovapp.services.llm_clients import LLMError, openai_client
-from bovapp.services.prompts import FORMATTER_SYSTEM_PROMPT
+from bovapp.services.prompts import formatter_prompt
 
 
 @dataclass(slots=True)
@@ -23,6 +23,8 @@ async def humanize_response(
     user_message: str,
     agent_text: str,
     tool_calls_summary: str = "",
+    *,
+    user_name: str = "el usuario",
 ) -> FormatterResult:
     """Convierte el texto crudo del agente en una respuesta natural y breve."""
     if not agent_text:
@@ -36,7 +38,7 @@ async def humanize_response(
     try:
         response = await openai_client().chat(
             messages=[
-                {"role": "system", "content": FORMATTER_SYSTEM_PROMPT},
+                {"role": "system", "content": formatter_prompt(user_name=user_name)},
                 {"role": "user", "content": user_part + agent_part},
             ],
             temperature=0.5,
@@ -48,8 +50,12 @@ async def humanize_response(
 
     msg = response["choices"][0]["message"]
     usage = response.get("usage") or {}
+    text = (msg.get("content") or agent_text).strip()
+    # Nota: el frontend del chat ahora renderiza markdown via react-markdown,
+    # así que NO strippeamos — dejamos pasar **bold**, listas, etc. para que
+    # se vean lindas en el bubble.
     return FormatterResult(
-        text=(msg.get("content") or agent_text).strip(),
+        text=text,
         tokens_prompt=int(usage.get("prompt_tokens") or 0),
         tokens_completion=int(usage.get("completion_tokens") or 0),
     )
