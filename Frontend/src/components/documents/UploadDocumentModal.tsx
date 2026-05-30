@@ -1,0 +1,248 @@
+/** Modal para subir un documento (Fase 10.2). */
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { File as FileIcon, Loader2, Upload, X } from "lucide-react";
+import { api } from "@/lib/api";
+import type { Bus, Folder } from "@/lib/types";
+import { Button, IconButton } from "@/components/ui";
+import DocumentScopeFields, {
+  type ScopeFieldsValue,
+} from "./DocumentScopeFields";
+import { formatFileSize } from "./shared";
+
+const ACCEPT =
+  "application/pdf,.pdf," +
+  "image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,.gif,.bmp," +
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx," +
+  ".doc," +
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation,.pptx," +
+  ".ppt," +
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx,.xlsm,.xls,.csv," +
+  "application/xml,text/xml,.xml," +
+  ".txt,.zip,.rar";
+
+export default function UploadDocumentModal({
+  initialFolderId,
+  folders,
+  buses,
+  initialFile,
+  onClose,
+  onUploaded,
+}: {
+  initialFolderId: number | null;
+  folders: Folder[];
+  buses: Bus[];
+  /** Si se abre por drag&drop, viene precargado. */
+  initialFile?: File | null;
+  onClose: () => void;
+  onUploaded?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [file, setFile] = useState<File | null>(initialFile ?? null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [folderId, setFolderId] = useState<number | null>(initialFolderId);
+  const [fechaVenc, setFechaVenc] = useState<string>("");
+  const [scopeValue, setScopeValue] = useState<ScopeFieldsValue>({
+    scope: "general",
+    bus_id: null,
+    bus_ids: [],
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialFile && !name) {
+      // Sugerir nombre = filename sin extensión
+      const base = initialFile.name.replace(/\.[^.]+$/, "");
+      setName(base);
+    }
+  }, [initialFile, name]);
+
+  const uploadMutation = useMutation({
+    mutationFn: () => {
+      if (!file) throw new Error("Falta el archivo");
+      return api.uploadDocument(file, {
+        name: name.trim(),
+        description: description.trim() || null,
+        folder_id: folderId,
+        fecha_vencimiento: fechaVenc || null,
+        scope: scopeValue.scope,
+        bus_id: scopeValue.scope === "un_bus" ? scopeValue.bus_id : null,
+        bus_ids:
+          scopeValue.scope === "varios_buses" ? scopeValue.bus_ids : null,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+      onUploaded?.();
+      onClose();
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+
+  const handlePickFile = (f: File | null) => {
+    setFile(f);
+    setError(null);
+    if (f && !name) {
+      setName(f.name.replace(/\.[^.]+$/, ""));
+    }
+  };
+
+  const canSubmit =
+    !!file &&
+    name.trim().length > 0 &&
+    !uploadMutation.isPending &&
+    (scopeValue.scope !== "un_bus" || scopeValue.bus_id != null) &&
+    (scopeValue.scope !== "varios_buses" || scopeValue.bus_ids.length >= 2);
+
+  const submitError =
+    scopeValue.scope === "varios_buses" && scopeValue.bus_ids.length < 2
+      ? "Para 'Varios buses' elegí al menos 2."
+      : null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
+      <div className="relative w-[640px] max-w-[95vw] max-h-[92vh] overflow-auto bg-surface rounded-lg p-6 shadow-3 flex flex-col gap-5">
+        <div className="flex items-center justify-between">
+          <h3 className="m-0 text-lg font-bold text-fg-1">Subir documento</h3>
+          <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+        </div>
+
+        {/* Selector de archivo */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPT}
+          onChange={(e) => handlePickFile(e.target.files?.[0] ?? null)}
+          className="hidden"
+        />
+        {file ? (
+          <div className="flex items-center gap-3 p-3 rounded-md bg-bg-deep border border-line">
+            <FileIcon size={22} className="text-fg-3 flex-none" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-fg-1 truncate">
+                {file.name}
+              </div>
+              <div className="text-xs text-fg-3">{formatFileSize(file.size)}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="text-xs font-semibold text-brand hover:text-brand-700"
+            >
+              Cambiar
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex flex-col items-center justify-center gap-2 p-6 rounded-md border-2 border-dashed border-line hover:border-brand-200 hover:bg-bg-deep transition-colors text-fg-3"
+          >
+            <Upload size={26} />
+            <span className="text-sm font-semibold">Elegí un archivo</span>
+            <span className="text-[11px]">PDF, imagen, Word, Excel, etc. (máx 15 MB)</span>
+          </button>
+        )}
+
+        {/* Metadatos */}
+        <div className="grid grid-cols-1 gap-4">
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+              Nombre <span className="text-not-worked-strong">*</span>
+            </label>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ej. SOAT K1R 2026"
+              className="px-3 h-10 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+              Descripción (opcional)
+            </label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              placeholder="Datos extra que ayuden a Sia a identificarlo (póliza N°, etc.)"
+              className="px-3 py-2 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand resize-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+                Carpeta
+              </label>
+              <select
+                value={folderId ?? ""}
+                onChange={(e) =>
+                  setFolderId(e.target.value === "" ? null : Number(e.target.value))
+                }
+                className="px-3 h-10 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+              >
+                <option value="">— Raíz —</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+                Vencimiento (opcional)
+              </label>
+              <input
+                type="date"
+                value={fechaVenc}
+                onChange={(e) => setFechaVenc(e.target.value)}
+                className="px-3 h-10 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Scope + buses */}
+        <DocumentScopeFields
+          value={scopeValue}
+          onChange={setScopeValue}
+          buses={buses}
+        />
+
+        {(error || submitError) && (
+          <div className="bg-not-worked-bg border border-not-worked text-not-worked-strong rounded-md p-3 text-sm">
+            {submitError ?? error}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 mt-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!canSubmit}
+            icon={
+              uploadMutation.isPending ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Upload size={16} />
+              )
+            }
+            onClick={() => uploadMutation.mutate()}
+          >
+            {uploadMutation.isPending ? "Subiendo…" : "Subir"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

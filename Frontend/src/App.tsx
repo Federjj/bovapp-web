@@ -6,6 +6,7 @@ import BusinessProfilePage from "@/pages/BusinessProfilePage";
 import CalendarPage from "@/pages/CalendarPage";
 import ChatPage from "@/pages/ChatPage";
 import DashboardPage from "@/pages/DashboardPage";
+import DocumentsPage from "@/pages/DocumentsPage";
 import GastosPage from "@/pages/GastosPage";
 import InvoicesPage from "@/pages/InvoicesPage";
 import LoginPage from "@/pages/LoginPage";
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/gastos" element={<GastosPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
+          <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/buses" element={<BusesPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/business" element={<BusinessProfilePage />} />

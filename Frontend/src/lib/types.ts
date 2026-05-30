@@ -577,6 +577,118 @@ export interface InvoiceListFilters {
   unlinked?: boolean | null;
 }
 
+// ─── Módulo Documentos / biblioteca (Fase 10.1 + 10.2) ───
+//
+// La API vive en `/api/library/*` para no colisionar con `/api/documents/*`,
+// que es el endpoint legacy de documentos generados por Sia (Fase 5). En la UI
+// le seguimos diciendo "Documentos".
+
+/** Alcance de un documento, análogo a `ExpenseScope`. */
+export type DocumentScope =
+  | "un_bus"
+  | "varios_buses"
+  | "todos_los_buses"
+  | "general";
+
+/** Carpeta del árbol de la biblioteca. `parent_folder_id` null = carpeta raíz. */
+export interface Folder {
+  id: number;
+  name: string;
+  parent_folder_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FolderCreate {
+  name: string;
+  parent_folder_id?: number | null;
+}
+
+export interface FolderUpdate {
+  name?: string;
+  parent_folder_id?: number | null;
+}
+
+/** Bus asociado a un documento compartido (a diferencia de gastos, no hay
+ * `monto_parte` — los documentos no se "reparten"). */
+export interface DocumentBusShare {
+  bus_id: number;
+  alias: string | null;
+}
+
+/**
+ * Documento de la biblioteca. Se llama `LibraryDocument` (y no `Document`)
+ * para no colisionar con el tipo global del DOM `Document`.
+ */
+export interface LibraryDocument {
+  id: number;
+  name: string;
+  description: string | null;
+  fecha_subida: string;
+  fecha_vencimiento: string | null;
+
+  folder_id: number | null;
+
+  file_mime: string;
+  file_extension: string;
+  file_size_bytes: number;
+  original_filename: string;
+
+  scope: DocumentScope;
+  bus_id: number | null;
+  /** Para `un_bus` trae 1 entry, para `varios_buses` / `todos_los_buses` trae N,
+   * para `general` queda vacío. */
+  buses: DocumentBusShare[];
+
+  created_at: string;
+  updated_at: string;
+}
+
+/** Payload para `POST /api/library/documents` (multipart). El archivo se manda
+ * por separado al método `uploadDocument`. */
+export interface UploadDocumentInput {
+  name: string;
+  description?: string | null;
+  folder_id?: number | null;
+  fecha_vencimiento?: string | null;
+  scope: DocumentScope;
+  /** Solo para `scope = "un_bus"`. */
+  bus_id?: number | null;
+  /** Solo para `scope = "varios_buses"`. Para `todos_los_buses` el backend
+   * arma la lista solo. */
+  bus_ids?: number[] | null;
+}
+
+export interface DocumentUpdate {
+  name?: string;
+  description?: string | null;
+  fecha_vencimiento?: string | null;
+  folder_id?: number | null;
+  scope?: DocumentScope;
+  bus_id?: number | null;
+  bus_ids?: number[] | null;
+}
+
+export interface DocumentListFilters {
+  /** Si se pasa, filtra documentos en esta carpeta. */
+  folder_id?: number | null;
+  /** Si true, devuelve solo documentos sin carpeta (raíz). */
+  in_root?: boolean | null;
+  /** Búsqueda libre en `name` y `description`. */
+  q?: string | null;
+  /** Filtro por extensión (sin punto, ej. "pdf"). */
+  extension?: string | null;
+  /** Cualquier documento que toque alguno de estos buses. */
+  bus_ids?: number[] | null;
+  scope?: DocumentScope | null;
+  /** Vence antes de esta fecha (ISO yyyy-mm-dd). */
+  vence_antes?: string | null;
+  /** Vence después de esta fecha. */
+  vence_despues?: string | null;
+  /** Si true, solo documentos ya vencidos (fecha_vencimiento < hoy). */
+  vencidos?: boolean | null;
+}
+
 // ─── Auth (Fase 7) ───
 
 export interface AuthUser {

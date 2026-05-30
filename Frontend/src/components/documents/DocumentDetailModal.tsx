@@ -1,0 +1,506 @@
+/** Modal de detalle de documento: preview + edit + delete (Fase 10.2). */
+import { useMemo, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  Download,
+  ExternalLink,
+  Loader2,
+  Pencil,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
+import { api } from "@/lib/api";
+import type { Bus, Folder, LibraryDocument } from "@/lib/types";
+import { Button, IconButton } from "@/components/ui";
+import DocumentScopeFields, {
+  type ScopeFieldsValue,
+} from "./DocumentScopeFields";
+import {
+  expiryBadge,
+  formatDate,
+  formatFileSize,
+  iconForExtension,
+  isImageExtension,
+  isPdfExtension,
+} from "./shared";
+
+export default function DocumentDetailModal({
+  document,
+  folders,
+  buses,
+  onClose,
+}: {
+  document: LibraryDocument;
+  folders: Folder[];
+  buses: Bus[];
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+
+  const [name, setName] = useState(document.name);
+  const [description, setDescription] = useState(document.description ?? "");
+  const [folderId, setFolderId] = useState<number | null>(document.folder_id);
+  const [fechaVenc, setFechaVenc] = useState<string>(
+    document.fecha_vencimiento ?? ""
+  );
+  const [scopeValue, setScopeValue] = useState<ScopeFieldsValue>({
+    scope: document.scope,
+    bus_id: document.bus_id,
+    bus_ids: document.buses.map((b) => b.bus_id),
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  const busesById = useMemo(() => {
+    const map = new Map<number, Bus>();
+    buses.forEach((b) => map.set(b.id, b));
+    return map;
+  }, [buses]);
+
+  const folderName = useMemo(() => {
+    if (document.folder_id == null) return "Raíz";
+    return folders.find((f) => f.id === document.folder_id)?.name ?? "—";
+  }, [folders, document.folder_id]);
+
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      api.updateDocument(document.id, {
+        name: name.trim(),
+        description: description.trim() || null,
+        folder_id: folderId,
+        fecha_vencimiento: fechaVenc || null,
+        scope: scopeValue.scope,
+        bus_id: scopeValue.scope === "un_bus" ? scopeValue.bus_id : null,
+        bus_ids:
+          scopeValue.scope === "varios_buses" ? scopeValue.bus_ids : null,
+      }),
+    onSuccess: () => {
+      setEditing(false);
+      setError(null);
+      queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+      queryClient.invalidateQueries({ queryKey: ["library", "document", document.id] });
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => api.deleteDocument(document.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+      onClose();
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+
+  const handleDelete = () => {
+    if (
+      !window.confirm(
+        `¿Eliminar "${document.name}"? Esta acción no se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+    deleteMutation.mutate();
+  };
+
+  const fileUrl = api.documentFileUrl(document.id);
+  const badge = expiryBadge(document.fecha_vencimiento);
+  const { Icon, color } = iconForExtension(document.file_extension);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
+      <div className="relative w-[1000px] max-w-[97vw] h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col">
+        {/* Header */}
+        <div className="flex items-center justify-between p-4 border-b border-line">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <Icon size={22} className={`${color} flex-none`} />
+            <div className="min-w-0">
+              <div className="text-base font-bold text-fg-1 truncate">
+                {document.name}
+              </div>
+              <div className="text-xs text-fg-3 mt-0.5 flex items-center gap-2 flex-wrap">
+                <span className="font-mono uppercase">
+                  {document.file_extension}
+                </span>
+                <span className="text-line-2">·</span>
+                <span>{formatFileSize(document.file_size_bytes)}</span>
+                <span className="text-line-2">·</span>
+                <span>Subido {formatDate(document.fecha_subida)}</span>
+                {badge && (
+                  <>
+                    <span className="text-line-2">·</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-pill text-[11px] font-bold ${badge.tone}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-none">
+            <a
+              href={fileUrl}
+              download={document.original_filename}
+              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2"
+              aria-label="Descargar"
+            >
+              <Download size={16} />
+            </a>
+            <a
+              href={fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2"
+              aria-label="Abrir en pestaña nueva"
+            >
+              <ExternalLink size={16} />
+            </a>
+            <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+          </div>
+        </div>
+
+        {/* Body: split preview + meta */}
+        <div className="flex-1 flex min-h-0">
+          {/* Preview */}
+          <div className="flex-1 bg-bg-deep p-4 grid place-items-center overflow-auto">
+            <DocumentPreview
+              extension={document.file_extension}
+              fileUrl={fileUrl}
+              name={document.name}
+            />
+          </div>
+
+          {/* Side panel: meta + editor */}
+          <div className="w-[360px] flex-none border-l border-line overflow-auto p-5 flex flex-col gap-4">
+            {!editing ? (
+              <ReadOnlyMeta
+                document={document}
+                folderName={folderName}
+                busesById={busesById}
+                onEdit={() => setEditing(true)}
+                onDelete={handleDelete}
+                deletePending={deleteMutation.isPending}
+              />
+            ) : (
+              <EditForm
+                name={name}
+                setName={setName}
+                description={description}
+                setDescription={setDescription}
+                folderId={folderId}
+                setFolderId={setFolderId}
+                folders={folders}
+                fechaVenc={fechaVenc}
+                setFechaVenc={setFechaVenc}
+                scopeValue={scopeValue}
+                setScopeValue={setScopeValue}
+                buses={buses}
+                onCancel={() => {
+                  setEditing(false);
+                  setError(null);
+                  // Reset al original
+                  setName(document.name);
+                  setDescription(document.description ?? "");
+                  setFolderId(document.folder_id);
+                  setFechaVenc(document.fecha_vencimiento ?? "");
+                  setScopeValue({
+                    scope: document.scope,
+                    bus_id: document.bus_id,
+                    bus_ids: document.buses.map((b) => b.bus_id),
+                  });
+                }}
+                onSave={() => saveMutation.mutate()}
+                savePending={saveMutation.isPending}
+              />
+            )}
+
+            {error && (
+              <div className="bg-not-worked-bg border border-not-worked text-not-worked-strong rounded-md p-3 text-sm">
+                {error}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DocumentPreview({
+  extension,
+  fileUrl,
+  name,
+}: {
+  extension: string;
+  fileUrl: string;
+  name: string;
+}) {
+  if (isImageExtension(extension)) {
+    return (
+      <img
+        src={fileUrl}
+        alt={name}
+        className="max-w-full max-h-full object-contain bg-white rounded-md shadow-1"
+      />
+    );
+  }
+  if (isPdfExtension(extension)) {
+    return (
+      <iframe
+        src={fileUrl}
+        title={name}
+        className="w-full h-full bg-white rounded-md shadow-1"
+      />
+    );
+  }
+  const { Icon, color } = iconForExtension(extension);
+  return (
+    <div className="text-center flex flex-col items-center gap-3 p-8">
+      <Icon size={60} className={color} />
+      <div className="text-sm text-fg-2 max-w-xs">
+        No tenemos preview para archivos <span className="font-mono uppercase">.{extension}</span>.
+        Descargá o abrí en una pestaña nueva.
+      </div>
+    </div>
+  );
+}
+
+function ReadOnlyMeta({
+  document,
+  folderName,
+  busesById,
+  onEdit,
+  onDelete,
+  deletePending,
+}: {
+  document: LibraryDocument;
+  folderName: string;
+  busesById: Map<number, Bus>;
+  onEdit: () => void;
+  onDelete: () => void;
+  deletePending: boolean;
+}) {
+  let busesLabel: string | null = null;
+  if (document.scope === "todos_los_buses") {
+    busesLabel = "Todos los buses";
+  } else if (document.scope === "un_bus" && document.bus_id != null) {
+    const b = busesById.get(document.bus_id);
+    busesLabel = b ? `${b.alias} (${b.placa})` : `bus #${document.bus_id}`;
+  } else if (document.scope === "varios_buses") {
+    busesLabel = document.buses
+      .map((bs) => {
+        const b = busesById.get(bs.bus_id);
+        return b ? b.alias : bs.alias ?? `bus #${bs.bus_id}`;
+      })
+      .join(", ");
+  }
+
+  return (
+    <>
+      <div className="flex flex-col gap-4 text-sm">
+        <MetaField label="Carpeta" value={folderName} />
+        <MetaField
+          label="Vencimiento"
+          value={formatDate(document.fecha_vencimiento ?? null)}
+        />
+        <MetaField label="Alcance" value={document.scope.replace(/_/g, " ")} />
+        {busesLabel && <MetaField label="Buses" value={busesLabel} />}
+        {document.description && (
+          <MetaField label="Descripción" value={document.description} multiline />
+        )}
+        <MetaField
+          label="Archivo original"
+          value={document.original_filename}
+          mono
+        />
+      </div>
+
+      <div className="mt-auto flex flex-col gap-2 pt-4 border-t border-line">
+        <Button
+          variant="secondary"
+          icon={<Pencil size={14} />}
+          onClick={onEdit}
+          className="w-full justify-center"
+        >
+          Editar datos
+        </Button>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={deletePending}
+          className="inline-flex items-center justify-center gap-2 px-4 h-10 rounded-md font-semibold text-sm text-not-worked-strong hover:bg-not-worked-bg disabled:opacity-40 transition-colors"
+        >
+          {deletePending ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <Trash2 size={14} />
+          )}
+          Eliminar documento
+        </button>
+      </div>
+    </>
+  );
+}
+
+function MetaField({
+  label,
+  value,
+  multiline = false,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  multiline?: boolean;
+  mono?: boolean;
+}) {
+  return (
+    <div>
+      <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-1">
+        {label}
+      </div>
+      <div
+        className={`text-sm text-fg-1 ${mono ? "font-mono" : ""} ${
+          multiline ? "whitespace-pre-line" : "break-words"
+        }`}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function EditForm({
+  name,
+  setName,
+  description,
+  setDescription,
+  folderId,
+  setFolderId,
+  folders,
+  fechaVenc,
+  setFechaVenc,
+  scopeValue,
+  setScopeValue,
+  buses,
+  onCancel,
+  onSave,
+  savePending,
+}: {
+  name: string;
+  setName: (v: string) => void;
+  description: string;
+  setDescription: (v: string) => void;
+  folderId: number | null;
+  setFolderId: (v: number | null) => void;
+  folders: Folder[];
+  fechaVenc: string;
+  setFechaVenc: (v: string) => void;
+  scopeValue: ScopeFieldsValue;
+  setScopeValue: (v: ScopeFieldsValue) => void;
+  buses: Bus[];
+  onCancel: () => void;
+  onSave: () => void;
+  savePending: boolean;
+}) {
+  const canSave =
+    name.trim().length > 0 &&
+    !savePending &&
+    (scopeValue.scope !== "un_bus" || scopeValue.bus_id != null) &&
+    (scopeValue.scope !== "varios_buses" || scopeValue.bus_ids.length >= 2);
+
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+            Nombre
+          </label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="px-3 h-10 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+            Descripción
+          </label>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            className="px-3 py-2 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand resize-none"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+            Carpeta
+          </label>
+          <select
+            value={folderId ?? ""}
+            onChange={(e) =>
+              setFolderId(e.target.value === "" ? null : Number(e.target.value))
+            }
+            className="px-3 h-10 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+          >
+            <option value="">— Raíz —</option>
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-bold text-fg-2 uppercase tracking-[0.06em]">
+            Vencimiento
+          </label>
+          <input
+            type="date"
+            value={fechaVenc}
+            onChange={(e) => setFechaVenc(e.target.value)}
+            className="px-3 h-10 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+          />
+        </div>
+
+        <DocumentScopeFields
+          value={scopeValue}
+          onChange={setScopeValue}
+          buses={buses}
+        />
+      </div>
+
+      <div className="mt-auto flex gap-2 pt-4 border-t border-line">
+        <Button
+          variant="secondary"
+          onClick={onCancel}
+          className="flex-1 justify-center"
+        >
+          Cancelar
+        </Button>
+        <Button
+          variant="primary"
+          icon={
+            savePending ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Save size={14} />
+            )
+          }
+          disabled={!canSave}
+          onClick={onSave}
+          className="flex-1 justify-center"
+        >
+          Guardar
+        </Button>
+      </div>
+    </>
+  );
+}

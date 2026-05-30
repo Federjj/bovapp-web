@@ -1,0 +1,703 @@
+"""Endpoints REST del módulo "Biblioteca de Documentos" (Fase 10.1).
+
+Expone dos sub-recursos bajo `/api/library/`:
+  - `/folders`     — carpetas anidadas (árbol self-referencial)
+  - `/documents`   — archivos del usuario con metadata (nombre, descripción,
+                     buses asociados, fecha de vencimiento, etc.)
+
+Nota sobre el path: usamos `/api/library/...` en vez de `/api/documents/...`
+para no chocar con el router viejo `bovapp.api.documents` que sirve descargas
+de los documentos GENERADOS por Sia (manifest, /generate, /{id}/download)."""
+from __future__ import annotations
+
+import hashlib
+import logging
+from datetime import date
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from bovapp.db import get_db
+from bovapp.models import (
+    Bus,
+    Document,
+    DocumentBus,
+    DocumentScope,
+    Folder,
+    User,
+)
+from bovapp.schemas.document import (
+    DocumentBusShare,
+    DocumentRead,
+    DocumentUpdate,
+    FolderCreate,
+    FolderRead,
+    FolderUpdate,
+)
+from bovapp.services.auth import get_current_user, require_csrf
+from bovapp.services.documents_storage import (
+    DOCUMENT_MAX_BYTES,
+    delete_document_file,
+    extract_text_from_document,
+    get_document_file_path,
+    normalize_extension,
+    save_document_file,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+# ════════════════════════════════════════════════════════════════════════════
+#                              FOLDERS
+# ════════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/folders", response_model=list[FolderRead])
+async def list_folders(
+    current_user: Annotated[User, Depends(get_current_user)],
+    parent_folder_id: int | None = Query(
+        None, description="Si se pasa, devuelve solo los hijos directos"
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> list[Folder]:
+    """Lista carpetas del usuario. Si `parent_folder_id` se omite, devuelve
+    TODAS (el frontend arma el árbol). Si se pasa, devuelve solo los hijos
+    directos de ese nodo (o las raíces si pasás 0/null)."""
+    stmt = select(Folder).where(Folder.user_id == current_user.id)
+    if parent_folder_id is not None:
+        stmt = stmt.where(Folder.parent_folder_id == parent_folder_id)
+    stmt = stmt.order_by(Folder.name)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+@router.post(
+    "/folders",
+    response_model=FolderRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def create_folder(
+    payload: FolderCreate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> Folder:
+    """Crea una carpeta. `parent_folder_id` null = carpeta raíz."""
+    # Validar que el parent (si viene) sea del mismo usuario.
+    if payload.parent_folder_id is not None:
+        parent = await db.get(Folder, payload.parent_folder_id)
+        if parent is None or parent.user_id != current_user.id:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "Carpeta padre no encontrada"
+            )
+    folder = Folder(
+        user_id=current_user.id,
+        name=payload.name.strip(),
+        parent_folder_id=payload.parent_folder_id,
+    )
+    db.add(folder)
+    try:
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        # Probable violación de UNIQUE(user, parent, name).
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Ya existe una carpeta con ese nombre en esta ubicación.",
+        ) from exc
+    await db.refresh(folder)
+    return folder
+
+
+@router.patch(
+    "/folders/{folder_id}",
+    response_model=FolderRead,
+    dependencies=[Depends(require_csrf)],
+)
+async def update_folder(
+    folder_id: int,
+    payload: FolderUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> Folder:
+    """Renombra y/o mueve una carpeta. Para mover a raíz: `parent_folder_id=null`
+    explícito. Anti-ciclo: no podés mover una carpeta dentro de sí misma o de
+    sus descendientes."""
+    folder = await db.get(Folder, folder_id)
+    if folder is None or folder.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Carpeta no encontrada")
+
+    data = payload.model_dump(exclude_unset=True)
+
+    if "name" in data and data["name"]:
+        folder.name = data["name"].strip()
+
+    if "parent_folder_id" in data:
+        new_parent = data["parent_folder_id"]
+        if new_parent is not None:
+            # Validar que el parent sea del mismo usuario y NO sea descendiente
+            # de la carpeta que estamos moviendo (evita ciclos).
+            if new_parent == folder.id:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "Una carpeta no puede ser su propio padre.",
+                )
+            parent = await db.get(Folder, new_parent)
+            if parent is None or parent.user_id != current_user.id:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND, "Carpeta padre no encontrada"
+                )
+            # Walk up: si alguno de los ancestros del nuevo parent es esta
+            # carpeta, sería un ciclo. Bound: max 100 niveles por seguridad.
+            cur = parent
+            for _ in range(100):
+                if cur.id == folder.id:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        "No podés mover una carpeta dentro de su propio subárbol.",
+                    )
+                if cur.parent_folder_id is None:
+                    break
+                cur = await db.get(Folder, cur.parent_folder_id)
+                if cur is None:
+                    break
+        folder.parent_folder_id = new_parent
+
+    try:
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Ya existe una carpeta con ese nombre en esa ubicación.",
+        ) from exc
+    await db.refresh(folder)
+    return folder
+
+
+@router.delete(
+    "/folders/{folder_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def delete_folder(
+    folder_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    cascade: bool = Query(
+        False,
+        description="Si true, borra también todos los subdocumentos y subcarpetas",
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Borra una carpeta. Por defecto SOLO borra si está vacía. Si `cascade=true`
+    borra todo el subárbol + los archivos de los documentos contenidos."""
+    folder = await db.get(Folder, folder_id)
+    if folder is None or folder.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Carpeta no encontrada")
+
+    if not cascade:
+        # Refusal si tiene contenido.
+        n_subfolders = (
+            await db.execute(
+                select(Folder.id).where(Folder.parent_folder_id == folder_id).limit(1)
+            )
+        ).first()
+        n_docs = (
+            await db.execute(
+                select(Document.id).where(Document.folder_id == folder_id).limit(1)
+            )
+        ).first()
+        if n_subfolders is not None or n_docs is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "La carpeta no está vacía. Usá `cascade=true` para borrar el contenido.",
+            )
+    else:
+        # Cascade manual: borrar archivos de TODOS los documentos descendientes
+        # antes del DELETE para no dejarlos huérfanos en disco. El ON DELETE
+        # CASCADE de Postgres se encarga de borrar las filas.
+        descendant_ids = await _collect_descendant_folder_ids(folder_id, db)
+        descendant_ids.add(folder_id)
+        if descendant_ids:
+            docs = (
+                await db.execute(
+                    select(Document).where(Document.folder_id.in_(descendant_ids))
+                )
+            ).scalars().all()
+            for d in docs:
+                if d.file_path:
+                    try:
+                        delete_document_file(d.file_path)
+                    except OSError as exc:
+                        logger.warning(
+                            "Falló borrar archivo de documento %s: %s", d.id, exc
+                        )
+
+    await db.delete(folder)
+    await db.commit()
+
+
+async def _collect_descendant_folder_ids(
+    root_id: int, db: AsyncSession
+) -> set[int]:
+    """BFS para obtener IDs de TODAS las carpetas descendientes (no incluye
+    el root). Bound: max profundidad razonable para no loopear si la BD
+    quedara en estado raro."""
+    out: set[int] = set()
+    frontier = {root_id}
+    for _ in range(50):  # max profundidad 50 (suficiente)
+        if not frontier:
+            break
+        rows = (
+            await db.execute(
+                select(Folder.id).where(Folder.parent_folder_id.in_(frontier))
+            )
+        ).scalars().all()
+        new_ids = set(rows) - out
+        if not new_ids:
+            break
+        out.update(new_ids)
+        frontier = new_ids
+    return out
+
+
+# ════════════════════════════════════════════════════════════════════════════
+#                              DOCUMENTS
+# ════════════════════════════════════════════════════════════════════════════
+
+
+async def _document_to_read(
+    db: AsyncSession, current_user: User, doc: Document
+) -> DocumentRead:
+    """Serializa un Document → DocumentRead poblando `buses`."""
+    buses_out: list[DocumentBusShare] = []
+    alias_map: dict[int, str] = {}
+    if doc.scope == DocumentScope.UN_BUS and doc.bus_id is not None:
+        bus = await db.get(Bus, doc.bus_id)
+        if bus:
+            buses_out.append(DocumentBusShare(bus_id=bus.id, alias=bus.alias))
+    elif doc.bus_links:
+        # Cargamos los aliases de una.
+        alias_map = {
+            b.id: b.alias
+            for b in (
+                await db.execute(select(Bus).where(Bus.user_id == current_user.id))
+            )
+            .scalars()
+            .all()
+        }
+        buses_out = [
+            DocumentBusShare(bus_id=link.bus_id, alias=alias_map.get(link.bus_id))
+            for link in doc.bus_links
+        ]
+    return DocumentRead(
+        id=doc.id,
+        name=doc.name,
+        description=doc.description,
+        fecha_subida=doc.fecha_subida,
+        fecha_vencimiento=doc.fecha_vencimiento,
+        folder_id=doc.folder_id,
+        file_mime=doc.file_mime,
+        file_extension=doc.file_extension,
+        file_size_bytes=doc.file_size_bytes,
+        original_filename=doc.original_filename,
+        scope=doc.scope,
+        bus_id=doc.bus_id,
+        buses=buses_out,
+        created_at=doc.created_at,
+        updated_at=doc.updated_at,
+    )
+
+
+def _parse_csv_ints(raw: str | None) -> list[int] | None:
+    if not raw or not raw.strip():
+        return None
+    try:
+        return [int(x.strip()) for x in raw.split(",") if x.strip()]
+    except ValueError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Debe ser CSV de enteros (ej. '1,2,3')",
+        ) from exc
+
+
+@router.get("/documents", response_model=list[DocumentRead])
+async def list_documents(
+    current_user: Annotated[User, Depends(get_current_user)],
+    folder_id: int | None = Query(None, description="Filtrar por carpeta"),
+    in_root: bool | None = Query(
+        None,
+        description="Si true, devuelve documentos en la raíz (folder_id IS NULL)",
+    ),
+    q: str | None = Query(None, description="Busca en name + description"),
+    extension: str | None = Query(None, description="Ej. 'pdf' o 'jpg'"),
+    bus_ids: str | None = Query(None, description="CSV de bus_ids"),
+    scope: DocumentScope | None = Query(None),
+    vence_antes: date | None = Query(
+        None, description="fecha_vencimiento <= esta fecha"
+    ),
+    vence_despues: date | None = Query(
+        None, description="fecha_vencimiento >= esta fecha"
+    ),
+    vencidos: bool | None = Query(
+        None, description="true=solo vencidos (vencimiento < hoy)"
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> list[DocumentRead]:
+    """Lista documentos con filtros combinables. Sin filtros = todos los del user."""
+    parsed_bus_ids = _parse_csv_ints(bus_ids)
+
+    stmt = (
+        select(Document)
+        .where(Document.user_id == current_user.id)
+        .options(selectinload(Document.bus_links))
+        .order_by(Document.fecha_subida.desc(), Document.id.desc())
+    )
+    if folder_id is not None:
+        stmt = stmt.where(Document.folder_id == folder_id)
+    elif in_root is True:
+        stmt = stmt.where(Document.folder_id.is_(None))
+
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(Document.name.ilike(like), Document.description.ilike(like))
+        )
+    if extension:
+        stmt = stmt.where(Document.file_extension == extension.lstrip(".").lower())
+    if scope is not None:
+        stmt = stmt.where(Document.scope == scope)
+    if vence_antes is not None:
+        stmt = stmt.where(Document.fecha_vencimiento <= vence_antes)
+    if vence_despues is not None:
+        stmt = stmt.where(Document.fecha_vencimiento >= vence_despues)
+    if vencidos is True:
+        from datetime import date as _date
+        stmt = stmt.where(Document.fecha_vencimiento < _date.today())
+
+    if parsed_bus_ids is not None:
+        # Docs que tocan esos buses: UN_BUS directo, o asociado vía
+        # document_buses, O scope=TODOS_LOS_BUSES.
+        shared_sub = select(DocumentBus.document_id).where(
+            DocumentBus.bus_id.in_(parsed_bus_ids)
+        )
+        stmt = stmt.where(
+            or_(
+                Document.bus_id.in_(parsed_bus_ids),
+                Document.id.in_(shared_sub),
+                Document.scope == DocumentScope.TODOS_LOS_BUSES,
+            )
+        )
+
+    docs = list((await db.execute(stmt)).scalars().all())
+    out: list[DocumentRead] = []
+    for d in docs:
+        out.append(await _document_to_read(db, current_user, d))
+    return out
+
+
+@router.get("/documents/{document_id}", response_model=DocumentRead)
+async def get_document(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> DocumentRead:
+    doc = (
+        await db.execute(
+            select(Document)
+            .where(Document.id == document_id)
+            .options(selectinload(Document.bus_links))
+        )
+    ).scalar_one_or_none()
+    if doc is None or doc.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+    return await _document_to_read(db, current_user, doc)
+
+
+@router.get("/documents/{document_id}/file")
+async def get_document_file(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    """Sirve el archivo original. Inline (el browser decide preview o descarga
+    según el mime)."""
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+    abs_path = get_document_file_path(doc.file_path)
+    if not abs_path.exists():
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Archivo no encontrado en disco"
+        )
+    return FileResponse(
+        path=str(abs_path),
+        media_type=doc.file_mime,
+        filename=doc.original_filename,
+    )
+
+
+@router.post(
+    "/documents",
+    response_model=DocumentRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def upload_document(
+    current_user: Annotated[User, Depends(get_current_user)],
+    file: UploadFile = File(...),
+    name: str = Form(..., min_length=1, max_length=200),
+    description: str | None = Form(None),
+    folder_id: int | None = Form(None),
+    fecha_vencimiento: date | None = Form(None),
+    scope: DocumentScope = Form(DocumentScope.GENERAL),
+    bus_id: int | None = Form(None),
+    # CSV de bus_ids para scope=VARIOS_BUSES (ej. "1,2,3").
+    bus_ids: str | None = Form(None),
+    db: AsyncSession = Depends(get_db),
+) -> DocumentRead:
+    """Sube un documento + crea el registro con su metadata.
+
+    El cuerpo es multipart/form-data porque mezclamos archivo + metadata.
+    Extrae texto al subir para los formatos textuales (PDF/DOCX/PPTX/XLSX/XML)
+    y lo cachea en `extracted_text` para que Sia lo pueda leer rápido."""
+    # Validar carpeta (si la pasaron)
+    if folder_id is not None:
+        folder = await db.get(Folder, folder_id)
+        if folder is None or folder.user_id != current_user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Carpeta no encontrada")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Archivo vacío")
+    if len(content) > DOCUMENT_MAX_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Archivo demasiado grande (máximo {DOCUMENT_MAX_BYTES // (1024*1024)} MB)",
+        )
+
+    filename = file.filename or "documento"
+    mime = file.content_type or "application/octet-stream"
+    ext = normalize_extension(filename, mime)
+
+    parsed_bus_ids = _parse_csv_ints(bus_ids) or []
+    bus_links_to_add = await _resolve_bus_associations(
+        current_user, scope, bus_id, parsed_bus_ids, db
+    )
+
+    sha = hashlib.sha256(content).hexdigest()
+    extracted_text = extract_text_from_document(content, extension=ext)
+
+    doc = Document(
+        user_id=current_user.id,
+        folder_id=folder_id,
+        name=name.strip(),
+        description=description,
+        fecha_vencimiento=fecha_vencimiento,
+        file_path="",  # se setea apenas tengamos el id
+        file_mime=mime[:80],
+        file_extension=ext,
+        file_size_bytes=len(content),
+        original_filename=filename[:255],
+        file_sha256=sha,
+        extracted_text=extracted_text,
+        scope=scope,
+        bus_id=(bus_id if scope == DocumentScope.UN_BUS else None),
+    )
+    db.add(doc)
+    await db.flush()
+
+    rel_path = save_document_file(
+        user_id=str(current_user.id),
+        document_id=doc.id,
+        content=content,
+        extension=ext,
+    )
+    doc.file_path = rel_path
+
+    # Crear los DocumentBus para scopes compartidos.
+    for bid in bus_links_to_add:
+        db.add(DocumentBus(document_id=doc.id, bus_id=bid))
+
+    await db.commit()
+    # Recargar con bus_links para serializar
+    doc = (
+        await db.execute(
+            select(Document)
+            .where(Document.id == doc.id)
+            .options(selectinload(Document.bus_links))
+        )
+    ).scalar_one()
+    return await _document_to_read(db, current_user, doc)
+
+
+@router.patch(
+    "/documents/{document_id}",
+    response_model=DocumentRead,
+    dependencies=[Depends(require_csrf)],
+)
+async def update_document(
+    document_id: int,
+    payload: DocumentUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> DocumentRead:
+    """Edita metadata (nombre, descripción, carpeta, scope, buses, vencimiento).
+    NO reemplaza el archivo — para eso borrá y subí uno nuevo."""
+    doc = (
+        await db.execute(
+            select(Document)
+            .where(Document.id == document_id)
+            .options(selectinload(Document.bus_links))
+        )
+    ).scalar_one_or_none()
+    if doc is None or doc.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+
+    data = payload.model_dump(exclude_unset=True)
+
+    if "folder_id" in data:
+        fid = data["folder_id"]
+        if fid is not None:
+            folder = await db.get(Folder, fid)
+            if folder is None or folder.user_id != current_user.id:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND, "Carpeta no encontrada"
+                )
+        doc.folder_id = fid
+
+    for field in ("name", "description", "fecha_vencimiento"):
+        if field in data:
+            value = data[field]
+            if field == "name" and value:
+                value = value.strip()
+            setattr(doc, field, value)
+
+    # Cambio de scope / buses
+    scope_changed = "scope" in data
+    new_scope = data.get("scope", doc.scope)
+    new_bus_id = data.get("bus_id") if "bus_id" in data else doc.bus_id
+    new_bus_ids = data.get("bus_ids", None)
+
+    if scope_changed or "bus_id" in data or new_bus_ids is not None:
+        # Resolver y aplicar.
+        if new_scope == DocumentScope.UN_BUS:
+            if new_bus_id is None:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    "scope=un_bus requiere bus_id",
+                )
+            bus = await db.get(Bus, new_bus_id)
+            if bus is None or bus.user_id != current_user.id:
+                raise HTTPException(
+                    status.HTTP_404_NOT_FOUND, "Bus no encontrado"
+                )
+            doc.scope = DocumentScope.UN_BUS
+            doc.bus_id = bus.id
+            # Limpiar links compartidos previos.
+            doc.bus_links.clear()
+            await db.flush()
+        else:
+            doc.scope = new_scope
+            doc.bus_id = None
+            doc.bus_links.clear()
+            await db.flush()
+            bus_links_to_add = await _resolve_bus_associations(
+                current_user, new_scope, None, new_bus_ids or [], db
+            )
+            for bid in bus_links_to_add:
+                db.add(DocumentBus(document_id=doc.id, bus_id=bid))
+
+    await db.commit()
+    doc = (
+        await db.execute(
+            select(Document)
+            .where(Document.id == document_id)
+            .options(selectinload(Document.bus_links))
+        )
+    ).scalar_one()
+    return await _document_to_read(db, current_user, doc)
+
+
+@router.delete(
+    "/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def delete_document(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+    # Borrar archivo del disco; la fila va vía la cascade.
+    if doc.file_path:
+        try:
+            delete_document_file(doc.file_path)
+        except OSError as exc:
+            logger.warning(
+                "No pude borrar archivo del documento %s: %s", doc.id, exc
+            )
+    await db.delete(doc)
+    await db.commit()
+
+
+# ─────────────────────── helpers ───────────────────────
+
+
+async def _resolve_bus_associations(
+    current_user: User,
+    scope: DocumentScope,
+    bus_id: int | None,
+    bus_ids: list[int],
+    db: AsyncSession,
+) -> list[int]:
+    """Devuelve la lista de bus_ids para crear filas en document_buses según el
+    scope. Valida ownership. Para UN_BUS devuelve [] (la asociación va por
+    `Document.bus_id`)."""
+    if scope == DocumentScope.UN_BUS:
+        if bus_id is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "scope=un_bus requiere bus_id",
+            )
+        bus = await db.get(Bus, bus_id)
+        if bus is None or bus.user_id != current_user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Bus no encontrado")
+        return []  # se setea como Document.bus_id directo
+
+    if scope == DocumentScope.GENERAL:
+        return []
+
+    if scope == DocumentScope.TODOS_LOS_BUSES:
+        # Snapshot de todos los buses del usuario al momento de subir.
+        rows = (
+            await db.execute(select(Bus.id).where(Bus.user_id == current_user.id))
+        ).scalars().all()
+        return list(rows)
+
+    # VARIOS_BUSES
+    if not bus_ids:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "scope=varios_buses requiere bus_ids (al menos uno)",
+        )
+    seen: set[int] = set()
+    for bid in bus_ids:
+        if bid in seen:
+            continue
+        seen.add(bid)
+        bus = await db.get(Bus, bid)
+        if bus is None or bus.user_id != current_user.id:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, f"Bus id={bid} no encontrado"
+            )
+    return list(seen)

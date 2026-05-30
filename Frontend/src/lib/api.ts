@@ -17,6 +17,8 @@ import type {
   DashboardSummary,
   DashboardTrend,
   DashboardYearOverYear,
+  DocumentListFilters,
+  DocumentUpdate,
   Expense,
   ExpenseCreate,
   ExpenseListFilters,
@@ -26,11 +28,15 @@ import type {
   ExtraIncomeCreate,
   ExtraIncomeUpdate,
   ExportPreviewResponse,
+  Folder,
+  FolderCreate,
+  FolderUpdate,
   Invoice,
   InvoiceAttachResult,
   InvoiceListFilters,
   InvoiceUpdate,
   InvoiceUploadResult,
+  LibraryDocument,
   LoginRequest,
   LoginResponse,
   MonthlyNoteUpsert,
@@ -40,6 +46,7 @@ import type {
   SlidePreviewMeta,
   TarifaChangeRequest,
   TarifaChangeResponse,
+  UploadDocumentInput,
   UploadInfo,
 } from "./types";
 
@@ -401,6 +408,86 @@ export const api = {
     }),
   /** URL absoluta del archivo original (img src / iframe). Sirve con cookies. */
   invoiceFileUrl: (id: number) => `${API_BASE}/invoices/${id}/file`,
+
+  // ─── Módulo Documentos / biblioteca (Fase 10.1 + 10.2) ───
+  /**
+   * Lista carpetas del usuario. Sin filtros = todas las carpetas (plano).
+   * `parentFolderId` filtra hijos directos de una carpeta;
+   * `parentFolderId = null` + `inRoot = true` filtra solo carpetas raíz.
+   */
+  listFolders: (opts: { parentFolderId?: number | null; inRoot?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (opts.parentFolderId != null) {
+      p.set("parent_folder_id", String(opts.parentFolderId));
+    }
+    if (opts.inRoot) p.set("in_root", "true");
+    const qs = p.toString();
+    return http<Folder[]>(`/library/folders${qs ? `?${qs}` : ""}`);
+  },
+  createFolder: (payload: FolderCreate) =>
+    http<Folder>("/library/folders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateFolder: (id: number, payload: FolderUpdate) =>
+    http<Folder>(`/library/folders/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  /** Borra una carpeta. `cascade=true` elimina hijos (carpetas y documentos);
+   * sin cascade el backend responde 409 si la carpeta no está vacía. */
+  deleteFolder: (id: number, cascade = false) =>
+    http<void>(
+      `/library/folders/${id}${cascade ? "?cascade=true" : ""}`,
+      { method: "DELETE" }
+    ),
+
+  listDocuments: (f: DocumentListFilters = {}) => {
+    const p = new URLSearchParams();
+    if (f.folder_id != null) p.set("folder_id", String(f.folder_id));
+    if (f.in_root) p.set("in_root", "true");
+    if (f.q) p.set("q", f.q);
+    if (f.extension) p.set("extension", f.extension);
+    if (f.bus_ids && f.bus_ids.length > 0) p.set("bus_ids", f.bus_ids.join(","));
+    if (f.scope) p.set("scope", f.scope);
+    if (f.vence_antes) p.set("vence_antes", f.vence_antes);
+    if (f.vence_despues) p.set("vence_despues", f.vence_despues);
+    if (f.vencidos) p.set("vencidos", "true");
+    const qs = p.toString();
+    return http<LibraryDocument[]>(`/library/documents${qs ? `?${qs}` : ""}`);
+  },
+  getDocument: (id: number) =>
+    http<LibraryDocument>(`/library/documents/${id}`),
+  /**
+   * Sube un documento. El backend extrae texto sin bloquear (lo cachea en BD
+   * para que Sia lo lea en Fase 10.3). Devuelve el documento listo.
+   */
+  uploadDocument: (file: File, input: UploadDocumentInput) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("name", input.name);
+    if (input.description != null) fd.append("description", input.description);
+    if (input.folder_id != null) fd.append("folder_id", String(input.folder_id));
+    if (input.fecha_vencimiento) {
+      fd.append("fecha_vencimiento", input.fecha_vencimiento);
+    }
+    fd.append("scope", input.scope);
+    if (input.bus_id != null) fd.append("bus_id", String(input.bus_id));
+    if (input.bus_ids && input.bus_ids.length > 0) {
+      fd.append("bus_ids", input.bus_ids.join(","));
+    }
+    return httpForm<LibraryDocument>("/library/documents", fd);
+  },
+  updateDocument: (id: number, payload: DocumentUpdate) =>
+    http<LibraryDocument>(`/library/documents/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteDocument: (id: number) =>
+    http<void>(`/library/documents/${id}`, { method: "DELETE" }),
+  /** URL absoluta del archivo original. Sirve con cookies — usar como `src`
+   * de un iframe (PDFs) o `img` (imágenes). */
+  documentFileUrl: (id: number) => `${API_BASE}/library/documents/${id}/file`,
 
   // ─── Auth (Fase 7) ───
   authLogin: (payload: LoginRequest) =>

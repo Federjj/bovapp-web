@@ -3,6 +3,13 @@ from bovapp.models.business_profile import REGIMENES_TRIBUTARIOS, BusinessProfil
 from bovapp.models.bus import Bus
 from bovapp.models.conversation import Conversation, Message, MessageRole
 from bovapp.models.daily_record import DailyRecord
+from bovapp.models.document import (
+    DOCUMENT_BUS_SCOPES,
+    Document,
+    DocumentBus,
+    DocumentScope,
+    Folder,
+)
 from bovapp.models.expense import Expense, ExpenseBus, ExpenseCategory, ExpenseScope
 from bovapp.models.extra_income import ExtraIncome
 from bovapp.models.invoice import Invoice, InvoiceFileKind, InvoiceKind
@@ -17,6 +24,11 @@ __all__ = [
     "REGIMENES_TRIBUTARIOS",
     "Tarifa",
     "DailyRecord",
+    "DOCUMENT_BUS_SCOPES",
+    "Document",
+    "DocumentBus",
+    "DocumentScope",
+    "Folder",
     "Expense",
     "ExpenseBus",
     "ExpenseCategory",
