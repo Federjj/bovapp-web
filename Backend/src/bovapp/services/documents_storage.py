@@ -117,6 +117,122 @@ def extract_text_from_document(content: bytes, *, extension: str) -> str | None:
         return None
 
 
+# Cantidad MÁXIMA de páginas a OCR-ear con Vision en un PDF escaneado. Para
+# autoextract de fechas (RT, SOAT) con 3 páginas ya alcanza — la última página
+# de un certificado es donde van las firmas y fecha de próxima inspección.
+_VISION_MAX_PAGES = 3
+
+
+async def ocr_pdf_with_vision(content: bytes) -> str | None:
+    """OCR de un PDF escaneado usando GPT-4o Vision.
+
+    Para PDFs donde `_extract_text_pdf` no devuelve texto (típicamente RT,
+    SOAT escaneados, fotos de carnés). Rasterizamos las primeras N páginas
+    con PyMuPDF (fitz) y las mandamos a Vision con instrucción de OCR.
+
+    Devuelve el texto extraído (concatenado por páginas) o None si falla.
+    Es CARO — solo llamar cuando el extractor digital ya falló.
+    """
+    try:
+        import fitz  # PyMuPDF
+    except ImportError:
+        logger.warning("OCR Vision: PyMuPDF (fitz) no está instalado")
+        return None
+
+    try:
+        pdf = fitz.open(stream=content, filetype="pdf")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("OCR Vision: no pude abrir PDF: %s", exc)
+        return None
+
+    try:
+        total_pages = len(pdf)
+        pages_to_ocr = min(total_pages, _VISION_MAX_PAGES)
+        if pages_to_ocr == 0:
+            return None
+
+        # Rasterizar a PNG (2x scale para legibilidad sin explotar tokens)
+        page_images: list[bytes] = []
+        for i in range(pages_to_ocr):
+            try:
+                page = pdf.load_page(i)
+                pix = page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
+                page_images.append(pix.tobytes("png"))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "OCR Vision: fallo rasterizando página %d: %s", i + 1, exc
+                )
+    finally:
+        pdf.close()
+
+    if not page_images:
+        return None
+
+    # OCR con Vision — en paralelo para todas las páginas
+    import asyncio
+    import base64
+
+    from bovapp.services.llm_clients import LLMError, openai_client
+
+    async def ocr_page(img_bytes: bytes, page_idx: int) -> str:
+        b64 = base64.b64encode(img_bytes).decode("ascii")
+        try:
+            response = await openai_client().chat(
+                model="gpt-4o",
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "Transcribí TODO el texto que veas en esta "
+                                    "página de documento. Mantené el orden de "
+                                    "lectura natural (arriba a abajo, izquierda "
+                                    "a derecha). Para tablas, incluí las "
+                                    "etiquetas y los valores. Para fechas, "
+                                    "transcribilas exactamente como aparecen. "
+                                    "NO interpretes, NO resumas, solo "
+                                    "transcribí literal."
+                                ),
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:image/png;base64,{b64}",
+                                    "detail": "high",
+                                },
+                            },
+                        ],
+                    }
+                ],
+                temperature=0.0,
+                max_tokens=2000,
+            )
+        except LLMError as exc:
+            logger.warning("OCR Vision: fallo en página %d: %s", page_idx, exc)
+            return ""
+        return (response["choices"][0]["message"].get("content") or "").strip()
+
+    try:
+        page_texts = await asyncio.gather(
+            *(ocr_page(b, i + 1) for i, b in enumerate(page_images))
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("OCR Vision: error general en gather: %s", exc)
+        return None
+
+    combined = "\n\n".join(
+        f"=== Página {i + 1} ===\n{t}" for i, t in enumerate(page_texts) if t.strip()
+    ).strip()
+    if total_pages > _VISION_MAX_PAGES:
+        combined += (
+            f"\n\n[OCR limitado a las primeras {_VISION_MAX_PAGES} páginas "
+            f"de {total_pages} para acotar costos.]"
+        )
+    return combined or None
+
+
 # Tope de tamaño de archivos del módulo Documentos. Igual que facturas (15 MB):
 # documentos típicos (PDFs escaneados, fotos de cédulas/cartillas/contratos)
 # entran sin problema.

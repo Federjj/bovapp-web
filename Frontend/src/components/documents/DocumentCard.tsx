@@ -76,7 +76,8 @@ export default function DocumentCard({
           </div>
           {badge && (
             <span
-              className={`px-2 py-0.5 rounded-pill text-[11px] font-bold flex-none ${badge.tone}`}
+              title={badge.fullLabel}
+              className={`px-2 py-0.5 rounded-pill text-[11px] font-bold flex-none whitespace-nowrap ${badge.tone}`}
             >
               {badge.label}
             </span>

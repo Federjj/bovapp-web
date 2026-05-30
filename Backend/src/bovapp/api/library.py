@@ -40,6 +40,7 @@ from bovapp.schemas.document import (
     FolderUpdate,
 )
 from bovapp.services.auth import get_current_user, require_csrf
+from bovapp.services.document_expiry_extractor import schedule_expiry_extraction
 from bovapp.services.document_previews import (
     delete_preview_pdf,
     ensure_preview_pdf,
@@ -985,6 +986,12 @@ async def upload_document(
         source_path=get_document_file_path(doc.file_path),
         extension=doc.file_extension,
     )
+
+    # Auto-detectar fecha de vencimiento con LLM si el usuario no la puso y el
+    # documento tiene texto extraído (Fase 10.4.5). Fire-and-forget — el LLM
+    # tarda 1-3s y no queremos bloquear la respuesta del upload.
+    if doc.fecha_vencimiento is None and doc.extracted_text:
+        schedule_expiry_extraction(doc.id)
 
     return await _document_to_read(db, current_user, doc)
 

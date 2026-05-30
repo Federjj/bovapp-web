@@ -39,6 +39,9 @@ import type {
   InvoiceUploadResult,
   LibraryDocument,
   LoginRequest,
+  Notification,
+  NotificationCounts,
+  NotificationListFilters,
   UploadDocumentResult,
   UploadOnConflict,
   LoginResponse,
@@ -549,6 +552,31 @@ export const api = {
    * devuelve 415; si la conversión falla devuelve 502. */
   documentPreviewPdfUrl: (id: number) =>
     `${API_BASE}/library/documents/${id}/preview.pdf`,
+
+  // ─── Notificaciones (Fase 10.4) ───
+  listNotifications: (f: NotificationListFilters = {}) => {
+    const p = new URLSearchParams();
+    if (f.unread_only) p.set("unread_only", "true");
+    if (f.include_dismissed) p.set("include_dismissed", "true");
+    if (f.kind) p.set("kind", f.kind);
+    if (f.limit != null) p.set("limit", String(f.limit));
+    const qs = p.toString();
+    return http<Notification[]>(`/notifications${qs ? `?${qs}` : ""}`);
+  },
+  getNotificationCounts: () =>
+    http<NotificationCounts>("/notifications/counts"),
+  markNotificationSeen: (id: number) =>
+    http<Notification>(`/notifications/${id}/seen`, { method: "POST" }),
+  markAllNotificationsSeen: () =>
+    http<void>("/notifications/mark-all-seen", { method: "POST" }),
+  dismissNotification: (id: number) =>
+    http<void>(`/notifications/${id}`, { method: "DELETE" }),
+  /** Fuerza una reconciliación inmediata (útil tras editar un doc). */
+  reconcileNotifications: () =>
+    http<{ ok: boolean; created: number; updated: number; deleted: number }>(
+      "/notifications/reconcile",
+      { method: "POST" }
+    ),
 
   // ─── Auth (Fase 7) ───
   authLogin: (payload: LoginRequest) =>

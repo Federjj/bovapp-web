@@ -731,6 +731,43 @@ export interface DocumentListFilters {
   vencidos?: boolean | null;
 }
 
+// ─── Notificaciones (Fase 10.4) ───
+
+export type NotificationKind = "document_expiring_soon" | "document_expired";
+export type NotificationSeverity = "info" | "warn" | "error";
+
+export interface Notification {
+  id: number;
+  kind: NotificationKind;
+  severity: NotificationSeverity;
+  title: string;
+  body: string | null;
+  /** Si la notif está relacionada a un documento de la biblioteca. */
+  related_document_id: number | null;
+  /** Nombre del documento relacionado, populated por el backend para
+   * conveniencia del frontend (no es columna real). */
+  related_document_name: string | null;
+  seen_at: string | null;
+  dismissed_at: string | null;
+  triggered_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationCounts {
+  /** Total de notificaciones VIVAS (no descartadas). */
+  total: number;
+  /** No leídas: seen_at IS NULL AND dismissed_at IS NULL. */
+  unread: number;
+}
+
+export interface NotificationListFilters {
+  unread_only?: boolean;
+  include_dismissed?: boolean;
+  kind?: NotificationKind | null;
+  limit?: number;
+}
+
 // ─── Auth (Fase 7) ───
 
 export interface AuthUser {

@@ -20,6 +20,7 @@ from bovapp.api import (
     invoices,
     library,
     monthly_notes,
+    notifications,
     records,
     reports,
     slide_previews,
@@ -138,13 +139,20 @@ async def lifespan(app: FastAPI):
             interval_min, settings.invoice_draft_ttl_hours,
         )
 
+    # Reconciliación periódica de notificaciones de vencimiento (Fase 10.4).
+    from bovapp.services.notifications_scheduler import notifications_scheduler_loop
+    notif_task = asyncio.create_task(notifications_scheduler_loop(interval_hours=6))
+    logger.info("Scheduler de notificaciones activo: cada 6 h.")
+
     yield
 
-    # Shutdown: cancelar la tarea de limpieza si está corriendo.
-    if cleanup_task is not None:
-        cleanup_task.cancel()
+    # Shutdown: cancelar tareas background.
+    for t in (cleanup_task, notif_task):
+        if t is None:
+            continue
+        t.cancel()
         try:
-            await cleanup_task
+            await t
         except asyncio.CancelledError:
             pass
 
@@ -186,6 +194,7 @@ app.include_router(tts.router, prefix="/api/tts", tags=["tts"])
 app.include_router(stt_ws.router, prefix="/api/stt", tags=["stt"])
 app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
 app.include_router(library.router, prefix="/api/library", tags=["library"])
+app.include_router(notifications.router, prefix="/api/notifications", tags=["notifications"])
 app.include_router(slide_previews.router, prefix="/api/slide-previews", tags=["slide-previews"])
 app.include_router(uploads.router, prefix="/api/uploads", tags=["uploads"])
 app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])

@@ -132,9 +132,9 @@ export default function DocumentDetailModal({
                   <>
                     <span className="text-line-2">·</span>
                     <span
-                      className={`px-2 py-0.5 rounded-pill text-[11px] font-bold ${badge.tone}`}
+                      className={`px-2 py-0.5 rounded-pill text-[11px] font-bold whitespace-nowrap ${badge.tone}`}
                     >
-                      {badge.label}
+                      {badge.fullLabel}
                     </span>
                   </>
                 )}

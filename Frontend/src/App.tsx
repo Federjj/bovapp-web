@@ -10,6 +10,7 @@ import DocumentsPage from "@/pages/DocumentsPage";
 import GastosPage from "@/pages/GastosPage";
 import InvoicesPage from "@/pages/InvoicesPage";
 import LoginPage from "@/pages/LoginPage";
+import NotificationsPage from "@/pages/NotificationsPage";
 import { AuthProvider } from "@/lib/useAuth";
 
 export default function App() {
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/gastos" element={<GastosPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/buses" element={<BusesPage />} />
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/business" element={<BusinessProfilePage />} />

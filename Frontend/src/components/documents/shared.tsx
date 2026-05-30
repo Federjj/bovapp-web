@@ -91,29 +91,47 @@ export interface ExpiryBadgeInfo {
   label: string;
   /** Tailwind classes (bg + text). */
   tone: string;
+  /** Tooltip con la versión larga (para que se vea en hover en las cards). */
+  fullLabel: string;
 }
 
-/** Genera la etiqueta de vencimiento para mostrar en tarjetas. */
+/** Etiqueta de vencimiento — formato COMPACTO para tarjetas en grid donde
+ * el espacio horizontal es escaso. Para texto detallado usar el `fullLabel`
+ * en un tooltip o el header del modal de detalle. */
 export function expiryBadge(iso: string | null | undefined): ExpiryBadgeInfo | null {
   const d = daysUntil(iso);
   if (d === null) return null;
+
   if (d < 0) {
+    const abs = Math.abs(d);
+    // Compacto: "Vencido" (corto si pasaron muchos días); en cards más \
+    // espaciosas mostramos el detalle.
+    const compact = abs <= 30
+      ? `Vencido hace ${abs}d`
+      : "Vencido";
     return {
-      label: `Vencido hace ${Math.abs(d)} ${Math.abs(d) === 1 ? "día" : "días"}`,
+      label: compact,
+      fullLabel: `Vencido hace ${abs} ${abs === 1 ? "día" : "días"}`,
       tone: "bg-not-worked-bg text-not-worked-strong",
     };
   }
   if (d === 0) {
-    return { label: "Vence hoy", tone: "bg-warn-bg text-warn" };
+    return {
+      label: "Vence hoy",
+      fullLabel: "Vence hoy",
+      tone: "bg-warn-bg text-warn",
+    };
   }
   if (d <= 30) {
     return {
-      label: `Vence en ${d} ${d === 1 ? "día" : "días"}`,
+      label: `Vence en ${d}d`,
+      fullLabel: `Vence en ${d} ${d === 1 ? "día" : "días"}`,
       tone: "bg-warn-bg text-warn",
     };
   }
   return {
-    label: `Vence ${formatDate(iso ?? null)}`,
+    label: formatDate(iso ?? null),
+    fullLabel: `Vence ${formatDate(iso ?? null)}`,
     tone: "bg-bg text-fg-2 border border-line",
   };
 }
