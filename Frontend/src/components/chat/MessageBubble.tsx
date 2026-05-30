@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { Bot, Download, FileSpreadsheet, FileText, Receipt, User } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
 import InvoiceChatCard from "./InvoiceChatCard";
 import ReportFormatCard from "./ReportFormatCard";
@@ -337,6 +338,10 @@ export default function MessageBubble({
               visibleContent
             ) : (
               <ReactMarkdown
+                // `remark-gfm` habilita: tablas, listas con tareas ([x]),
+                // tachado (~~texto~~), autolinks. Las tablas son el caso
+                // estrella — Sia las usa cuando compara cosas (ej. 3 SOAT).
+                remarkPlugins={[remarkGfm]}
                 components={{
                   // Sin nodos de bloque pesados (h1, blockquote, etc.) que rompen
                   // la estética del bubble — los aplanamos a párrafos.
@@ -364,6 +369,39 @@ export default function MessageBubble({
                     >
                       {children}
                     </a>
+                  ),
+                  // Tabla: la envolvemos en un div con overflow-x para que en
+                  // bubbles angostos el usuario pueda scrollear horizontalmente
+                  // si la tabla es más ancha que el contenedor.
+                  table: ({ children }) => (
+                    <div className="my-2 -mx-1 overflow-x-auto">
+                      <table className="text-[12.5px] border-collapse w-full">
+                        {children}
+                      </table>
+                    </div>
+                  ),
+                  thead: ({ children }) => (
+                    <thead className="bg-bg-deep">{children}</thead>
+                  ),
+                  tbody: ({ children }) => <tbody>{children}</tbody>,
+                  tr: ({ children }) => (
+                    <tr className="border-b border-line last:border-b-0">
+                      {children}
+                    </tr>
+                  ),
+                  th: ({ children }) => (
+                    <th className="text-left font-bold px-2.5 py-1.5 border-b border-line text-fg-1 whitespace-nowrap">
+                      {children}
+                    </th>
+                  ),
+                  td: ({ children }) => (
+                    <td className="px-2.5 py-1.5 text-fg-1 align-top">
+                      {children}
+                    </td>
+                  ),
+                  // GFM strikethrough — útil para "vencido" o cosas marcadas.
+                  del: ({ children }) => (
+                    <del className="text-fg-3">{children}</del>
                   ),
                 }}
               >

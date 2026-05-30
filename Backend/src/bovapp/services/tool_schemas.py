@@ -717,4 +717,192 @@ TOOLS: list[dict] = [
             },
         },
     },
+    # ─────────── Biblioteca de Documentos (Fase 10.3) ───────────
+    {
+        "type": "function",
+        "function": {
+            "name": "list_documents",
+            "description": (
+                "Lista documentos persistentes del usuario (SOAT, revisiones técnicas, "
+                "contratos, licencias, etc. — el módulo Documentos, NO el chat). "
+                "Soporta filtros por: nombre/descripción (búsqueda libre), extensión "
+                "de archivo, bus(es) asociado(s), alcance (un_bus / varios_buses / "
+                "todos_los_buses / general), y vencimiento. "
+                "OJO: NO incluye el texto completo del documento — solo metadata. "
+                "Para LEER lo que dice un documento usá `read_document(id)`. "
+                "Para vencimientos próximos preferí `find_expiring_documents` que "
+                "ya formatea los días restantes."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "q": {
+                        "type": "string",
+                        "description": (
+                            "Búsqueda libre en nombre o descripción del documento. "
+                            "Ej. 'soat', 'revisión técnica', 'póliza'."
+                        ),
+                    },
+                    "extension": {
+                        "type": "string",
+                        "description": (
+                            "Extensión del archivo SIN punto. Ej. 'pdf', 'jpg', 'docx'."
+                        ),
+                    },
+                    "bus_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": (
+                            "IDs de buses (NO aliases). Trae documentos asociados a "
+                            "CUALQUIERA de estos buses (incluyendo los scope=todos_los_buses)."
+                        ),
+                    },
+                    "bus_alias": {
+                        "type": "string",
+                        "description": (
+                            "Alternativa a bus_ids: alias de UN bus (ej. 'k1r'). "
+                            "Más seguro si dudás del id."
+                        ),
+                    },
+                    "scope": {
+                        "type": "string",
+                        "enum": ["un_bus", "varios_buses", "todos_los_buses", "general"],
+                        "description": "Filtro por alcance del documento.",
+                    },
+                    "vencidos": {
+                        "type": "boolean",
+                        "description": (
+                            "Si true: solo documentos cuya fecha_vencimiento ya pasó."
+                        ),
+                    },
+                    "vence_antes": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "YYYY-MM-DD. Trae docs que vencen ANTES de esta fecha.",
+                    },
+                    "vence_despues": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "YYYY-MM-DD. Trae docs que vencen DESPUÉS de esta fecha.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Máximo de docs a devolver. Default 50.",
+                    },
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_document",
+            "description": (
+                "Devuelve el CONTENIDO TEXTUAL completo (texto extraído al subir) "
+                "de un documento de la biblioteca, para responder preguntas sobre "
+                "qué dice adentro. Útil para contratos, PDFs, Word, Excel. "
+                "Para imágenes (.jpg/.png/...) no hay texto extraído — devuelve null."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "document_id": {
+                        "type": "integer",
+                        "description": (
+                            "ID numérico del documento (tomado de list_documents). "
+                            "NO inventes — siempre vino de un response previo."
+                        ),
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "minimum": 500,
+                        "maximum": 50000,
+                        "description": (
+                            "Tope de caracteres a devolver (para textos enormes). "
+                            "Default 20000. Si truncamos, te avisamos en `truncated`."
+                        ),
+                    },
+                },
+                "required": ["document_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_document_expiry",
+            "description": (
+                "Guarda (o actualiza) la fecha de vencimiento de un documento en "
+                "el campo oficial. Usalo cuando encontraste la fecha leyendo el "
+                "CONTENIDO del documento (con read_document) — por ejemplo en una "
+                "póliza SOAT o una RT — para CACHEARLA y que la próxima vez no "
+                "tengamos que re-leer todo el texto. También sirve si el usuario "
+                "te dicta la fecha por chat ('el SOAT vence el 15 de octubre'). "
+                "Pasá `null` en fecha_vencimiento para BORRARLA."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "document_id": {
+                        "type": "integer",
+                        "description": (
+                            "ID numérico del documento (tomado de list_documents). "
+                            "NO inventes."
+                        ),
+                    },
+                    "fecha_vencimiento": {
+                        "type": ["string", "null"],
+                        "format": "date",
+                        "description": (
+                            "YYYY-MM-DD. Pasá null para borrar la fecha registrada."
+                        ),
+                    },
+                },
+                "required": ["document_id", "fecha_vencimiento"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_expiring_documents",
+            "description": (
+                "Atajo para encontrar documentos próximos a vencer. Devuelve los "
+                "documentos que vencen entre HOY y `days_ahead` días en el futuro, "
+                "ordenados por fecha de vencimiento. También incluye los YA VENCIDOS "
+                "si pasás `include_expired=true`. "
+                "Usalo para preguntas como '¿qué SOAT vence este mes?' o "
+                "'¿qué documentos del k1r están por vencer?'."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "days_ahead": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 365,
+                        "description": "Ventana en días desde hoy. Default 30.",
+                    },
+                    "bus_id": {
+                        "type": "integer",
+                        "description": "Opcional: filtrar por un bus específico.",
+                    },
+                    "bus_alias": {
+                        "type": "string",
+                        "description": "Alternativa al bus_id (ej. 'k1r').",
+                    },
+                    "include_expired": {
+                        "type": "boolean",
+                        "description": (
+                            "Si true, también incluye documentos ya vencidos. Default false."
+                        ),
+                    },
+                },
+                "required": [],
+            },
+        },
+    },
 ]

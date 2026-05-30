@@ -18,7 +18,7 @@ from decimal import Decimal
 from typing import Any, Awaitable, Callable
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -27,6 +27,9 @@ from bovapp.api.dashboard import _monthly_totals
 from bovapp.models import (
     Bus,
     DailyRecord,
+    Document,
+    DocumentBus,
+    DocumentScope,
     Expense,
     ExpenseBus,
     ExpenseCategory,
@@ -1706,6 +1709,344 @@ async def _exec_register_invoice_income(
 # ─────────────────────────── registry ───────────────────────────
 
 
+# ─────────────────────────── Documentos (Fase 10.3) ───────────────────────────
+
+
+async def _resolve_bus_id_from_alias(
+    alias: str, db: AsyncSession, user_id: UUID
+) -> int | None:
+    """Resuelve un alias de bus ('k1r') al id numérico. None si no existe."""
+    if not alias:
+        return None
+    bus = (
+        await db.execute(
+            select(Bus).where(
+                Bus.user_id == user_id,
+                func.lower(Bus.alias) == alias.lower().strip(),
+            )
+        )
+    ).scalar_one_or_none()
+    return bus.id if bus else None
+
+
+def _doc_to_dict(
+    doc: Document,
+    *,
+    user_buses: dict[int, str],
+    include_text: bool = False,
+) -> dict:
+    """Serializa un Document a dict para devolver al LLM. `user_buses` es un
+    map id→alias para enriquecer los links."""
+    buses: list[dict] = []
+    if doc.scope == DocumentScope.UN_BUS and doc.bus_id is not None:
+        buses = [
+            {"bus_id": doc.bus_id, "alias": user_buses.get(doc.bus_id, f"#{doc.bus_id}")}
+        ]
+    elif doc.scope == DocumentScope.TODOS_LOS_BUSES:
+        buses = [
+            {"bus_id": bid, "alias": alias} for bid, alias in user_buses.items()
+        ]
+    elif doc.bus_links:
+        buses = [
+            {
+                "bus_id": bl.bus_id,
+                "alias": user_buses.get(bl.bus_id, f"#{bl.bus_id}"),
+            }
+            for bl in doc.bus_links
+        ]
+
+    out: dict = {
+        "id": doc.id,
+        "name": doc.name,
+        "description": doc.description,
+        "fecha_subida": doc.fecha_subida.isoformat() if doc.fecha_subida else None,
+        "fecha_vencimiento": (
+            doc.fecha_vencimiento.isoformat() if doc.fecha_vencimiento else None
+        ),
+        "file_extension": doc.file_extension,
+        "scope": doc.scope.value,
+        "buses": buses,
+        "has_extracted_text": bool(doc.extracted_text),
+    }
+    if include_text:
+        out["text"] = doc.extracted_text
+    return out
+
+
+async def _user_buses_map(db: AsyncSession, user_id: UUID) -> dict[int, str]:
+    """Map id→alias de TODOS los buses del usuario. Cacheable a nivel request,
+    pero por simplicidad lo recomputamos cada vez."""
+    rows = (
+        await db.execute(select(Bus).where(Bus.user_id == user_id))
+    ).scalars().all()
+    return {b.id: b.alias for b in rows}
+
+
+async def _exec_list_documents(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Lista documentos de la biblioteca con filtros opcionales."""
+    conditions = [Document.user_id == user_id]
+
+    q = (args.get("q") or "").strip()
+    if q:
+        like = f"%{q.lower()}%"
+        conditions.append(
+            or_(
+                func.lower(Document.name).like(like),
+                func.lower(func.coalesce(Document.description, "")).like(like),
+            )
+        )
+
+    ext = (args.get("extension") or "").lower().lstrip(".")
+    if ext:
+        conditions.append(Document.file_extension == ext)
+
+    scope_raw = args.get("scope")
+    if scope_raw:
+        try:
+            scope_enum = DocumentScope(scope_raw)
+            conditions.append(Document.scope == scope_enum)
+        except ValueError:
+            return {"error": f"scope inválido: {scope_raw!r}"}
+
+    if args.get("vencidos"):
+        conditions.append(Document.fecha_vencimiento.is_not(None))
+        conditions.append(Document.fecha_vencimiento < date.today())
+
+    if (va := args.get("vence_antes")):
+        try:
+            conditions.append(Document.fecha_vencimiento < _parse_date(va))
+        except Exception:  # noqa: BLE001
+            return {"error": f"vence_antes inválido: {va!r}"}
+    if (vd := args.get("vence_despues")):
+        try:
+            conditions.append(Document.fecha_vencimiento > _parse_date(vd))
+        except Exception:  # noqa: BLE001
+            return {"error": f"vence_despues inválido: {vd!r}"}
+
+    # Filtro por bus(es). Trae docs que toquen alguno de los buses pedidos
+    # (scope=un_bus con bus_id en bus_ids, scope=varios_buses linkeado, o
+    # scope=todos_los_buses).
+    bus_ids: list[int] = list(args.get("bus_ids") or [])
+    alias = args.get("bus_alias")
+    if alias:
+        bid = await _resolve_bus_id_from_alias(alias, db, user_id)
+        if bid is None:
+            return {"error": f"No encontré un bus con alias {alias!r}"}
+        if bid not in bus_ids:
+            bus_ids.append(bid)
+
+    if bus_ids:
+        doc_ids_linked = (
+            await db.execute(
+                select(DocumentBus.document_id).where(
+                    DocumentBus.bus_id.in_(bus_ids)
+                )
+            )
+        ).scalars().all()
+        conditions.append(
+            or_(
+                Document.bus_id.in_(bus_ids),
+                Document.id.in_(doc_ids_linked) if doc_ids_linked else False,
+                Document.scope == DocumentScope.TODOS_LOS_BUSES,
+            )
+        )
+
+    limit = min(int(args.get("limit") or 50), 100)
+
+    docs = (
+        await db.execute(
+            select(Document)
+            .where(*conditions)
+            .options(selectinload(Document.bus_links))
+            # Vencen primero los más próximos; los sin vencimiento al final
+            .order_by(
+                Document.fecha_vencimiento.asc().nullslast(),
+                Document.id.desc(),
+            )
+            .limit(limit)
+        )
+    ).scalars().all()
+
+    buses_map = await _user_buses_map(db, user_id)
+    return {
+        "count": len(docs),
+        "documents": [_doc_to_dict(d, user_buses=buses_map) for d in docs],
+        "filter_applied": {
+            "q": q or None,
+            "extension": ext or None,
+            "scope": scope_raw,
+            "bus_ids": bus_ids or None,
+            "vencidos": bool(args.get("vencidos")),
+            "vence_antes": args.get("vence_antes"),
+            "vence_despues": args.get("vence_despues"),
+        },
+    }
+
+
+async def _exec_read_document(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Devuelve el texto extraído del documento (cacheado al subir)."""
+    doc_id = args.get("document_id")
+    if doc_id is None:
+        return {"error": "Falta document_id"}
+
+    doc = (
+        await db.execute(
+            select(Document)
+            .where(Document.id == doc_id, Document.user_id == user_id)
+            .options(selectinload(Document.bus_links))
+        )
+    ).scalar_one_or_none()
+    if doc is None:
+        return {"error": f"No encontré documento con id={doc_id}"}
+
+    max_chars = min(int(args.get("max_chars") or 20000), 50000)
+    text = doc.extracted_text
+    truncated = False
+    if text and len(text) > max_chars:
+        text = text[:max_chars]
+        truncated = True
+
+    buses_map = await _user_buses_map(db, user_id)
+    meta = _doc_to_dict(doc, user_buses=buses_map)
+    return {
+        **meta,
+        "text": text,
+        "truncated": truncated,
+        "extraction_supported": text is not None or doc.file_extension.lower()
+        not in {"jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp"},
+        "note": (
+            "Las imágenes (jpg, png, etc.) no tienen texto extraído. Si "
+            "necesitás leer el contenido visual, decile al usuario que abra "
+            "el documento — Sia todavía no tiene Vision sobre documentos "
+            "persistentes."
+            if doc.extracted_text is None
+            and doc.file_extension.lower()
+            in {"jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp"}
+            else None
+        ),
+    }
+
+
+async def _exec_update_document_expiry(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Guarda/actualiza la fecha de vencimiento de un documento.
+
+    Pensado para que Sia cachee la fecha cuando la encuentra dentro del PDF
+    (ej. póliza SOAT: el contenido dice "Vigencia hasta 15/10/2026" pero el
+    campo oficial estaba null). Después de este call, `list_documents` y
+    `find_expiring_documents` van a devolver la fecha sin necesidad de
+    re-leer el texto.
+    """
+    doc_id = args.get("document_id")
+    if doc_id is None:
+        return {"error": "Falta document_id"}
+
+    fecha_raw = args.get("fecha_vencimiento")
+    new_fecha = None
+    if fecha_raw is not None:
+        try:
+            new_fecha = _parse_date(fecha_raw)
+        except Exception:  # noqa: BLE001
+            return {
+                "error": (
+                    f"Fecha inválida: {fecha_raw!r}. Esperaba YYYY-MM-DD."
+                )
+            }
+
+    doc = await db.get(Document, doc_id)
+    if doc is None or doc.user_id != user_id:
+        return {"error": f"No encontré documento con id={doc_id}"}
+
+    previous = doc.fecha_vencimiento.isoformat() if doc.fecha_vencimiento else None
+    doc.fecha_vencimiento = new_fecha
+    await db.commit()
+
+    return {
+        "ok": True,
+        "document_id": doc.id,
+        "name": doc.name,
+        "previous_fecha_vencimiento": previous,
+        "fecha_vencimiento": new_fecha.isoformat() if new_fecha else None,
+    }
+
+
+async def _exec_find_expiring_documents(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Atajo: documentos próximos a vencer dentro de `days_ahead` días."""
+    days_ahead = int(args.get("days_ahead") or 30)
+    if days_ahead < 0 or days_ahead > 365:
+        return {"error": "days_ahead debe estar entre 0 y 365"}
+
+    include_expired = bool(args.get("include_expired"))
+    today = date.today()
+    until = today + timedelta(days=days_ahead)
+
+    conditions = [
+        Document.user_id == user_id,
+        Document.fecha_vencimiento.is_not(None),
+        Document.fecha_vencimiento <= until,
+    ]
+    if not include_expired:
+        conditions.append(Document.fecha_vencimiento >= today)
+
+    # Bus filter
+    bus_id = args.get("bus_id")
+    if not bus_id and (alias := args.get("bus_alias")):
+        bus_id = await _resolve_bus_id_from_alias(alias, db, user_id)
+        if bus_id is None:
+            return {"error": f"No encontré un bus con alias {alias!r}"}
+
+    if bus_id:
+        doc_ids_linked = (
+            await db.execute(
+                select(DocumentBus.document_id).where(
+                    DocumentBus.bus_id == bus_id
+                )
+            )
+        ).scalars().all()
+        conditions.append(
+            or_(
+                Document.bus_id == bus_id,
+                Document.id.in_(doc_ids_linked) if doc_ids_linked else False,
+                Document.scope == DocumentScope.TODOS_LOS_BUSES,
+            )
+        )
+
+    docs = (
+        await db.execute(
+            select(Document)
+            .where(*conditions)
+            .options(selectinload(Document.bus_links))
+            .order_by(Document.fecha_vencimiento.asc())
+        )
+    ).scalars().all()
+
+    buses_map = await _user_buses_map(db, user_id)
+    enriched = []
+    for d in docs:
+        item = _doc_to_dict(d, user_buses=buses_map)
+        delta = (d.fecha_vencimiento - today).days
+        item["days_until_expiry"] = delta
+        item["is_expired"] = delta < 0
+        enriched.append(item)
+
+    return {
+        "today": today.isoformat(),
+        "window_until": until.isoformat(),
+        "days_ahead": days_ahead,
+        "include_expired": include_expired,
+        "bus_id": bus_id,
+        "count": len(enriched),
+        "documents": enriched,
+    }
+
+
 ToolFn = Callable[[dict, AsyncSession, UUID], Awaitable[dict]]
 
 TOOL_EXECUTORS: dict[str, ToolFn] = {
@@ -1735,6 +2076,11 @@ TOOL_EXECUTORS: dict[str, ToolFn] = {
     "process_invoice": _exec_process_invoice,
     "register_invoice_expense": _exec_register_invoice_expense,
     "register_invoice_income": _exec_register_invoice_income,
+    # Documentos / biblioteca (Fase 10.3)
+    "list_documents": _exec_list_documents,
+    "read_document": _exec_read_document,
+    "update_document_expiry": _exec_update_document_expiry,
+    "find_expiring_documents": _exec_find_expiring_documents,
 }
 
 
