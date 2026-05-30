@@ -113,11 +113,34 @@ export default function FolderTree({
     onError: (e: Error) => setError(e.message),
   });
 
+  /** ¿La carpeta `targetId` es `ancestorId` mismo o uno de sus descendientes?
+   * Lo usamos al borrar: si estabas adentro de la carpeta borrada (o de
+   * cualquier sub-carpeta de ella), te subimos al padre — no podés quedarte
+   * "dentro de la nada". */
+  const isInsideSubtree = (
+    targetId: number | null,
+    ancestorId: number,
+  ): boolean => {
+    if (targetId == null) return false;
+    const byId = new Map(folders.map((f) => [f.id, f] as const));
+    let cur = byId.get(targetId);
+    for (let guard = 0; cur && guard < 100; guard++) {
+      if (cur.id === ancestorId) return true;
+      if (cur.parent_folder_id == null) return false;
+      cur = byId.get(cur.parent_folder_id);
+    }
+    return false;
+  };
+
   const deleteMutation = useMutation({
-    mutationFn: (vars: { id: number; cascade: boolean }) =>
+    mutationFn: (vars: { id: number; parentId: number | null; cascade: boolean }) =>
       api.deleteFolder(vars.id, vars.cascade),
     onSuccess: (_void, vars) => {
-      if (selectedFolderId === vars.id) onSelect(null);
+      // Si estabas dentro de la carpeta borrada (o en una descendiente),
+      // subimos al padre. Si estabas en otra rama, no tocamos la selección.
+      if (isInsideSubtree(selectedFolderId, vars.id)) {
+        onSelect(vars.parentId);
+      }
       setPendingDelete(null);
       queryClient.invalidateQueries({ queryKey: ["library", "folders"] });
       queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
@@ -183,9 +206,18 @@ export default function FolderTree({
         </span>
         <button
           type="button"
-          onClick={() => startCreate("root")}
+          onClick={() => startCreate(selectedFolderId ?? "root")}
           className="text-fg-3 hover:text-brand transition-colors p-1 -mr-1"
-          aria-label="Nueva carpeta en raíz"
+          aria-label={
+            selectedFolderId == null
+              ? "Nueva carpeta en raíz"
+              : "Nueva carpeta dentro de la actual"
+          }
+          title={
+            selectedFolderId == null
+              ? "Nueva carpeta en raíz"
+              : "Nueva carpeta dentro de la actual"
+          }
         >
           <Plus size={16} />
         </button>
@@ -268,7 +300,11 @@ export default function FolderTree({
           pending={deleteMutation.isPending}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() =>
-            deleteMutation.mutate({ id: pendingDelete.id, cascade: true })
+            deleteMutation.mutate({
+              id: pendingDelete.id,
+              parentId: pendingDelete.parent_folder_id,
+              cascade: true,
+            })
           }
         />
       )}
