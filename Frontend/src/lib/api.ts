@@ -38,6 +38,8 @@ import type {
   InvoiceUploadResult,
   LibraryDocument,
   LoginRequest,
+  UploadDocumentResult,
+  UploadOnConflict,
   LoginResponse,
   MonthlyNoteUpsert,
   RegisterInvoiceAsExpense,
@@ -460,9 +462,20 @@ export const api = {
     http<LibraryDocument>(`/library/documents/${id}`),
   /**
    * Sube un documento. El backend extrae texto sin bloquear (lo cachea en BD
-   * para que Sia lo lea en Fase 10.3). Devuelve el documento listo.
+   * para que Sia lo lea en Fase 10.3).
+   *
+   * Si el nombre ya existe en la misma carpeta y NO se pasa `onConflict`,
+   * el backend devuelve 409 con info del existente y un `suggested_name`.
+   * Devolvemos `{ kind: "conflict", conflict }` para que el caller muestre el
+   * diálogo de "reemplazar / mantener ambos / cancelar". Cuando reintenta con
+   * `onConflict: "replace"` o `"auto_rename"` el backend resuelve y la
+   * respuesta vuelve como `{ kind: "ok", document }`.
    */
-  uploadDocument: (file: File, input: UploadDocumentInput) => {
+  uploadDocument: async (
+    file: File,
+    input: UploadDocumentInput,
+    onConflict?: UploadOnConflict,
+  ): Promise<UploadDocumentResult> => {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("name", input.name);
@@ -476,7 +489,36 @@ export const api = {
     if (input.bus_ids && input.bus_ids.length > 0) {
       fd.append("bus_ids", input.bus_ids.join(","));
     }
-    return httpForm<LibraryDocument>("/library/documents", fd);
+    const qs = onConflict ? `?on_conflict=${onConflict}` : "";
+    const headers: Record<string, string> = {};
+    const csrf = getCsrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    const res = await fetch(`${API_BASE}/library/documents${qs}`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: fd,
+    });
+    if (res.status === 401) {
+      triggerUnauthorized();
+      throw new Error("401 Sin sesión");
+    }
+    if (res.status === 409) {
+      // Conflict: el backend mandó detail con UploadNameConflict.
+      const body = await res.json().catch(() => null);
+      const conflict = body?.detail ?? body;
+      if (conflict && conflict.error === "name_conflict") {
+        return { kind: "conflict", conflict };
+      }
+      // 409 con otra forma: tratamos como error normal.
+      throw new Error(`409 ${JSON.stringify(body)}`);
+    }
+    if (!res.ok) {
+      const detail = await res.text().catch(() => res.statusText);
+      throw new Error(`${res.status} ${res.statusText}: ${detail}`);
+    }
+    const document = (await res.json()) as LibraryDocument;
+    return { kind: "ok", document };
   },
   updateDocument: (id: number, payload: DocumentUpdate) =>
     http<LibraryDocument>(`/library/documents/${id}`, {

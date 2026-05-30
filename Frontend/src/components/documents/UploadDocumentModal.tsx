@@ -1,14 +1,25 @@
 /** Modal para subir un documento (Fase 10.2). */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { File as FileIcon, Loader2, Upload, X } from "lucide-react";
+import {
+  AlertTriangle,
+  File as FileIcon,
+  Loader2,
+  Upload,
+  X,
+} from "lucide-react";
 import { api } from "@/lib/api";
-import type { Bus, Folder } from "@/lib/types";
+import type {
+  Bus,
+  Folder,
+  UploadNameConflict,
+  UploadOnConflict,
+} from "@/lib/types";
 import { Button, IconButton } from "@/components/ui";
 import DocumentScopeFields, {
   type ScopeFieldsValue,
 } from "./DocumentScopeFields";
-import { formatFileSize } from "./shared";
+import { formatDate, formatFileSize } from "./shared";
 
 const ACCEPT =
   "application/pdf,.pdf," +
@@ -51,6 +62,7 @@ export default function UploadDocumentModal({
     bus_ids: [],
   });
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<UploadNameConflict | null>(null);
 
   useEffect(() => {
     if (initialFile && !name) {
@@ -61,20 +73,30 @@ export default function UploadDocumentModal({
   }, [initialFile, name]);
 
   const uploadMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (onConflict?: UploadOnConflict) => {
       if (!file) throw new Error("Falta el archivo");
-      return api.uploadDocument(file, {
-        name: name.trim(),
-        description: description.trim() || null,
-        folder_id: folderId,
-        fecha_vencimiento: fechaVenc || null,
-        scope: scopeValue.scope,
-        bus_id: scopeValue.scope === "un_bus" ? scopeValue.bus_id : null,
-        bus_ids:
-          scopeValue.scope === "varios_buses" ? scopeValue.bus_ids : null,
-      });
+      return api.uploadDocument(
+        file,
+        {
+          name: name.trim(),
+          description: description.trim() || null,
+          folder_id: folderId,
+          fecha_vencimiento: fechaVenc || null,
+          scope: scopeValue.scope,
+          bus_id: scopeValue.scope === "un_bus" ? scopeValue.bus_id : null,
+          bus_ids:
+            scopeValue.scope === "varios_buses" ? scopeValue.bus_ids : null,
+        },
+        onConflict,
+      );
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result.kind === "conflict") {
+        // Mostrar diálogo de conflict — el usuario elige qué hacer.
+        setConflict(result.conflict);
+        setError(null);
+        return;
+      }
       queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
       onUploaded?.();
       onClose();
@@ -237,11 +259,126 @@ export default function UploadDocumentModal({
                 <Upload size={16} />
               )
             }
-            onClick={() => uploadMutation.mutate()}
+            onClick={() => uploadMutation.mutate(undefined)}
           >
             {uploadMutation.isPending ? "Subiendo…" : "Subir"}
           </Button>
         </div>
+      </div>
+
+      {/* Diálogo de conflicto de nombre — apilado encima del modal. */}
+      {conflict && (
+        <NameConflictDialog
+          conflict={conflict}
+          newName={name.trim()}
+          pending={uploadMutation.isPending}
+          onCancel={() => setConflict(null)}
+          onReplace={() => {
+            setConflict(null);
+            uploadMutation.mutate("replace");
+          }}
+          onKeepBoth={() => {
+            setConflict(null);
+            uploadMutation.mutate("auto_rename");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function NameConflictDialog({
+  conflict,
+  newName,
+  pending,
+  onCancel,
+  onReplace,
+  onKeepBoth,
+}: {
+  conflict: UploadNameConflict;
+  newName: string;
+  pending: boolean;
+  onCancel: () => void;
+  onReplace: () => void;
+  onKeepBoth: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <div onClick={onCancel} className="absolute inset-0 bg-ink/55" />
+      <div className="relative w-[520px] max-w-[95vw] bg-surface rounded-lg p-6 shadow-3 flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-warn">
+            <AlertTriangle size={20} />
+            <h3 className="m-0 text-lg font-bold text-fg-1">
+              Ya existe un documento con ese nombre
+            </h3>
+          </div>
+        </div>
+
+        <div className="text-sm text-fg-2">
+          En esta carpeta ya hay un documento llamado{" "}
+          <span className="font-bold text-fg-1">"{conflict.existing_name}"</span>
+          {conflict.existing_original_filename && (
+            <>
+              {" "}
+              (archivo original{" "}
+              <span className="font-mono text-xs text-fg-3">
+                {conflict.existing_original_filename}
+              </span>
+              , subido el {formatDate(conflict.existing_fecha_subida)})
+            </>
+          )}
+          . ¿Qué querés hacer con{" "}
+          <span className="font-bold text-fg-1">"{newName}"</span>?
+        </div>
+
+        <div className="flex flex-col gap-2 mt-1">
+          <button
+            type="button"
+            onClick={onKeepBoth}
+            disabled={pending}
+            className="w-full text-left p-3 rounded-md border border-line bg-surface hover:border-brand-200 hover:bg-bg-deep disabled:opacity-40 transition-colors"
+          >
+            <div className="text-sm font-bold text-fg-1">
+              Mantener ambos
+            </div>
+            <div className="text-xs text-fg-3 mt-0.5">
+              Se guardará como{" "}
+              <span className="font-mono text-fg-2">
+                "{conflict.suggested_name}"
+              </span>
+              . El documento existente no se toca.
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={onReplace}
+            disabled={pending}
+            className="w-full text-left p-3 rounded-md border border-line bg-surface hover:border-not-worked hover:bg-not-worked-bg disabled:opacity-40 transition-colors"
+          >
+            <div className="text-sm font-bold text-fg-1">
+              Reemplazar el existente
+            </div>
+            <div className="text-xs text-fg-3 mt-0.5">
+              El documento existente se sobrescribe con este. No se puede
+              deshacer.
+            </div>
+          </button>
+        </div>
+
+        <div className="flex justify-end gap-2 mt-1">
+          <Button variant="secondary" onClick={onCancel} disabled={pending}>
+            Cancelar
+          </Button>
+        </div>
+
+        {pending && (
+          <div className="text-xs text-fg-3 flex items-center gap-1.5 justify-center">
+            <Loader2 size={12} className="animate-spin" />
+            Procesando…
+          </div>
+        )}
       </div>
     </div>
   );

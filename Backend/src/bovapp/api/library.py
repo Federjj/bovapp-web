@@ -539,6 +539,71 @@ async def get_document_preview_pdf(
     )
 
 
+async def _find_document_by_name(
+    *,
+    user_id,
+    folder_id: int | None,
+    name: str,
+    db: AsyncSession,
+) -> Document | None:
+    """Busca un documento con `name` exacto en `folder_id` del usuario."""
+    return (
+        await db.execute(
+            select(Document)
+            .where(
+                Document.user_id == user_id,
+                Document.folder_id.is_(None) if folder_id is None else Document.folder_id == folder_id,
+                Document.name == name,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def _find_available_name(
+    *,
+    user_id,
+    folder_id: int | None,
+    base_name: str,
+    db: AsyncSession,
+    max_iter: int = 200,
+) -> str:
+    """Devuelve el primer nombre disponible:
+    `base`, `base (1)`, `base (2)`...
+
+    Si `base_name` ya termina en `(N)` (ej. "SOAT (1)"), tomamos la raíz y
+    seguimos desde N+1, así no quedan saltos raros."""
+    # Detectar sufijo " (N)" en base_name
+    import re
+    match = re.match(r"^(.*) \((\d+)\)$", base_name)
+    if match:
+        root = match.group(1)
+        start = int(match.group(2)) + 1
+    else:
+        root = base_name
+        start = 1
+
+    # Primera prueba: el nombre tal cual (sin sufijo). Solo si no había sufijo.
+    if not match:
+        existing = await _find_document_by_name(
+            user_id=user_id, folder_id=folder_id, name=root, db=db
+        )
+        if existing is None:
+            return root
+
+    for i in range(start, start + max_iter):
+        candidate = f"{root} ({i})"
+        existing = await _find_document_by_name(
+            user_id=user_id, folder_id=folder_id, name=candidate, db=db
+        )
+        if existing is None:
+            return candidate
+    # Fallback ultra improbable: si después de 200 iteraciones no encontramos
+    # uno libre, devolvemos con timestamp para no fallar el upload.
+    import time
+    return f"{root} ({int(time.time())})"
+
+
 @router.post(
     "/documents",
     response_model=DocumentRead,
@@ -556,13 +621,24 @@ async def upload_document(
     bus_id: int | None = Form(None),
     # CSV de bus_ids para scope=VARIOS_BUSES (ej. "1,2,3").
     bus_ids: str | None = Form(None),
+    # Qué hacer si ya existe un documento con el mismo `name` en `folder_id`:
+    #   None         → devolver 409 con info del existente y `suggested_name`.
+    #   "auto_rename"→ guardar con un nombre nuevo: "X", "X (1)", "X (2)"...
+    #   "replace"    → reemplazar el documento existente in-place (mismo id).
+    on_conflict: str | None = Query(None, pattern="^(auto_rename|replace)$"),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentRead:
     """Sube un documento + crea el registro con su metadata.
 
     El cuerpo es multipart/form-data porque mezclamos archivo + metadata.
     Extrae texto al subir para los formatos textuales (PDF/DOCX/PPTX/XLSX/XML)
-    y lo cachea en `extracted_text` para que Sia lo pueda leer rápido."""
+    y lo cachea en `extracted_text` para que Sia lo pueda leer rápido.
+
+    Detección de nombres duplicados (estilo Windows/Drive): si ya existe un
+    documento con el mismo `name` en la misma carpeta, devolvemos 409 con el
+    documento existente y un `suggested_name` ("X (1)") — el frontend muestra
+    un diálogo para que el usuario elija reemplazar, mantener ambos o cancelar.
+    """
     # Validar carpeta (si la pasaron)
     if folder_id is not None:
         folder = await db.get(Folder, folder_id)
@@ -590,10 +666,120 @@ async def upload_document(
     sha = hashlib.sha256(content).hexdigest()
     extracted_text = extract_text_from_document(content, extension=ext)
 
+    final_name = name.strip()
+
+    # ── Detección de conflicto por nombre ──
+    existing = await _find_document_by_name(
+        user_id=current_user.id, folder_id=folder_id, name=final_name, db=db
+    )
+
+    if existing is not None:
+        if on_conflict is None:
+            # Sin estrategia → 409. El frontend decide.
+            suggested = await _find_available_name(
+                user_id=current_user.id,
+                folder_id=folder_id,
+                base_name=final_name,
+                db=db,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "name_conflict",
+                    "message": f'Ya existe un documento llamado "{final_name}" en esta carpeta',
+                    "existing_id": existing.id,
+                    "existing_name": existing.name,
+                    "existing_original_filename": existing.original_filename,
+                    "existing_fecha_subida": existing.fecha_subida.isoformat(),
+                    "suggested_name": suggested,
+                },
+            )
+
+        if on_conflict == "auto_rename":
+            # Buscamos un nombre disponible y seguimos como upload nuevo.
+            final_name = await _find_available_name(
+                user_id=current_user.id,
+                folder_id=folder_id,
+                base_name=final_name,
+                db=db,
+            )
+            # Fallthrough al flujo normal de creación.
+
+        elif on_conflict == "replace":
+            # Reemplazamos in-place: borramos el archivo viejo + preview cacheado,
+            # actualizamos los campos, guardamos el archivo nuevo. Mantenemos
+            # el mismo `id` para preservar referencias (Sia, links en chat, etc.).
+            if existing.file_path:
+                try:
+                    delete_document_file(existing.file_path)
+                except OSError as exc:
+                    logger.warning(
+                        "No pude borrar archivo viejo al reemplazar doc %s: %s",
+                        existing.id, exc,
+                    )
+            try:
+                delete_preview_pdf(existing.id, existing.user_id)
+            except OSError as exc:
+                logger.warning(
+                    "No pude borrar preview viejo al reemplazar doc %s: %s",
+                    existing.id, exc,
+                )
+
+            # Limpiar bus_links viejos (los regeneramos según lo que mandó el form)
+            await db.execute(
+                DocumentBus.__table__.delete().where(
+                    DocumentBus.document_id == existing.id
+                )
+            )
+
+            # Actualizar campos
+            existing.description = description
+            existing.fecha_vencimiento = fecha_vencimiento
+            existing.file_mime = mime[:80]
+            existing.file_extension = ext
+            existing.file_size_bytes = len(content)
+            existing.original_filename = filename[:255]
+            existing.file_sha256 = sha
+            existing.extracted_text = extracted_text
+            existing.scope = scope
+            existing.bus_id = bus_id if scope == DocumentScope.UN_BUS else None
+
+            # Guardar archivo nuevo (mismo id, posiblemente distinto ext)
+            rel_path = save_document_file(
+                user_id=str(current_user.id),
+                document_id=existing.id,
+                content=content,
+                extension=ext,
+            )
+            existing.file_path = rel_path
+
+            # Regenerar bus_links
+            for bid in bus_links_to_add:
+                db.add(DocumentBus(document_id=existing.id, bus_id=bid))
+
+            await db.commit()
+            doc = (
+                await db.execute(
+                    select(Document)
+                    .where(Document.id == existing.id)
+                    .options(selectinload(Document.bus_links))
+                )
+            ).scalar_one()
+
+            # Pre-generar el preview nuevo en background
+            schedule_preview_generation(
+                document_id=doc.id,
+                user_id=doc.user_id,
+                source_path=get_document_file_path(doc.file_path),
+                extension=doc.file_extension,
+            )
+            return await _document_to_read(db, current_user, doc)
+
+    # ── Flujo normal de creación (no había conflicto, o auto_rename ya resolvió) ──
     doc = Document(
         user_id=current_user.id,
         folder_id=folder_id,
-        name=name.strip(),
+        name=final_name,
         description=description,
         fecha_vencimiento=fecha_vencimiento,
         file_path="",  # se setea apenas tengamos el id

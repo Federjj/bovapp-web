@@ -669,6 +669,33 @@ export interface DocumentUpdate {
   bus_ids?: number[] | null;
 }
 
+/** Cuando subís un documento con un nombre que ya existe en la misma carpeta,
+ * el backend devuelve 409 con esta info para que el frontend te pregunte qué
+ * hacer (igual que Windows/Drive). */
+export interface UploadNameConflict {
+  error: "name_conflict";
+  message: string;
+  existing_id: number;
+  existing_name: string;
+  existing_original_filename: string;
+  existing_fecha_subida: string;
+  /** Nombre alternativo libre, ej. "SOAT (1)". */
+  suggested_name: string;
+}
+
+/** Estrategia para resolver un conflicto de nombre al subir un documento.
+ *   - undefined : sin estrategia; si hay conflicto el backend devuelve 409.
+ *   - "auto_rename" : usar `suggested_name` (mantener ambos).
+ *   - "replace" : sobrescribir el documento existente in-place. */
+export type UploadOnConflict = "auto_rename" | "replace";
+
+/** Resultado del upload. Si todo OK → kind: "ok". Si hubo conflicto y no se
+ * pasó `onConflict` → kind: "conflict" con la info para que el frontend
+ * decida. */
+export type UploadDocumentResult =
+  | { kind: "ok"; document: LibraryDocument }
+  | { kind: "conflict"; conflict: UploadNameConflict };
+
 export interface DocumentListFilters {
   /** Si se pasa, filtra documentos en esta carpeta. */
   folder_id?: number | null;
