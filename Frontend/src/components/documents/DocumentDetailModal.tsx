@@ -1,6 +1,6 @@
 /** Modal de detalle de documento: preview + edit + delete (Fase 10.2). */
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Download,
   ExternalLink,
@@ -166,8 +166,9 @@ export default function DocumentDetailModal({
         {/* Body: split preview + meta */}
         <div className="flex-1 flex min-h-0">
           {/* Preview */}
-          <div className="flex-1 bg-bg-deep p-4 grid place-items-center overflow-auto">
+          <div className="flex-1 bg-bg-deep p-4 overflow-auto grid place-items-center">
             <DocumentPreview
+              documentId={document.id}
               extension={document.file_extension}
               fileUrl={fileUrl}
               name={document.name}
@@ -230,16 +231,35 @@ export default function DocumentDetailModal({
   );
 }
 
+/** Extensiones cuyo texto extraído mostramos como preview porque el browser
+ * no puede renderizarlos nativamente. */
+const TEXT_PREVIEW_EXTS = new Set([
+  "docx",
+  "doc",
+  "pptx",
+  "ppt",
+  "xlsx",
+  "xls",
+  "xlsm",
+  "csv",
+  "xml",
+  "txt",
+]);
+
 function DocumentPreview({
+  documentId,
   extension,
   fileUrl,
   name,
 }: {
+  documentId: number;
   extension: string;
   fileUrl: string;
   name: string;
 }) {
-  if (isImageExtension(extension)) {
+  const ext = extension.toLowerCase();
+
+  if (isImageExtension(ext)) {
     return (
       <img
         src={fileUrl}
@@ -248,23 +268,90 @@ function DocumentPreview({
       />
     );
   }
-  if (isPdfExtension(extension)) {
+  if (isPdfExtension(ext)) {
+    // `#view=FitH&toolbar=1` mejora el render inicial; cookies van solas porque
+    // es same-origin (vite proxy).
     return (
       <iframe
-        src={fileUrl}
+        src={`${fileUrl}#view=FitH&toolbar=1`}
         title={name}
-        className="w-full h-full bg-white rounded-md shadow-1"
+        className="w-full h-full min-h-[500px] bg-white rounded-md shadow-1"
       />
     );
   }
-  const { Icon, color } = iconForExtension(extension);
+  if (TEXT_PREVIEW_EXTS.has(ext)) {
+    return <TextPreview documentId={documentId} extension={ext} />;
+  }
+
+  const { Icon, color } = iconForExtension(ext);
   return (
     <div className="text-center flex flex-col items-center gap-3 p-8">
       <Icon size={60} className={color} />
       <div className="text-sm text-fg-2 max-w-xs">
-        No tenemos preview para archivos <span className="font-mono uppercase">.{extension}</span>.
+        No tenemos preview para archivos <span className="font-mono uppercase">.{ext}</span>.
         Descargá o abrí en una pestaña nueva.
       </div>
+    </div>
+  );
+}
+
+/** Preview de DOCX/XLSX/PPTX/XML/TXT — muestra el texto extraído (cacheado en
+ * BD al subir, ver `documents_storage.extract_text_from_document`).
+ *
+ * No es un render visual del documento (eso requeriría LibreOffice o un viewer
+ * tipo Office Online), pero alcanza para que el usuario CONFIRME que es el
+ * archivo que esperaba y para que Sia tenga el mismo texto disponible. */
+function TextPreview({
+  documentId,
+  extension,
+}: {
+  documentId: number;
+  extension: string;
+}) {
+  const textQuery = useQuery({
+    queryKey: ["library", "document", documentId, "text"],
+    queryFn: () => api.documentText(documentId),
+    staleTime: 60_000,
+  });
+
+  if (textQuery.isLoading) {
+    return (
+      <div className="text-sm text-fg-3 p-8 flex items-center gap-2">
+        <Loader2 size={16} className="animate-spin" />
+        Cargando contenido…
+      </div>
+    );
+  }
+  if (textQuery.error) {
+    return (
+      <div className="text-sm text-not-worked-strong p-8">
+        No se pudo cargar el texto: {(textQuery.error as Error).message}
+      </div>
+    );
+  }
+  const text = textQuery.data?.text;
+  if (!text || !text.trim()) {
+    const { Icon, color } = iconForExtension(extension);
+    return (
+      <div className="text-center flex flex-col items-center gap-3 p-8">
+        <Icon size={60} className={color} />
+        <div className="text-sm text-fg-2 max-w-xs">
+          No pudimos extraer texto de este archivo. Descargalo para verlo en su
+          aplicación original.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full h-full bg-white rounded-md shadow-1 overflow-auto p-5">
+      <div className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3">
+        Vista de texto · <span className="font-mono">.{extension}</span> · no es
+        el render visual original
+      </div>
+      <pre className="text-[13px] text-fg-1 font-mono whitespace-pre-wrap leading-relaxed break-words">
+        {text}
+      </pre>
     </div>
   );
 }

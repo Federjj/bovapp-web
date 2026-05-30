@@ -426,8 +426,12 @@ async def get_document_file(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
 ) -> FileResponse:
-    """Sirve el archivo original. Inline (el browser decide preview o descarga
-    según el mime)."""
+    """Sirve el archivo original con `Content-Disposition: inline` para que el
+    browser lo MUESTRE (PDF en iframe, imagen en <img>) en vez de descargarlo.
+
+    OJO: NO pasamos `filename=` al constructor de FileResponse — Starlette lo
+    convierte a `attachment; filename=...` y forzaría la descarga. Seteamos el
+    Content-Disposition a mano (igual que `/api/invoices/{id}/file`)."""
     doc = await db.get(Document, document_id)
     if doc is None or doc.user_id != current_user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
@@ -436,11 +440,36 @@ async def get_document_file(
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "Archivo no encontrado en disco"
         )
+    safe_name = doc.original_filename.replace('"', "")
     return FileResponse(
         path=str(abs_path),
-        media_type=doc.file_mime,
-        filename=doc.original_filename,
+        media_type=doc.file_mime or "application/octet-stream",
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "Cache-Control": "private, max-age=300",
+        },
     )
+
+
+@router.get("/documents/{document_id}/text")
+async def get_document_text(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Devuelve el texto extraído del documento al subirlo.
+
+    Pensado para previews de DOCX/XLSX/PPTX/XML/TXT que el browser no puede
+    previsualizar nativamente. El texto ya se extrae en el POST de upload
+    (Fase 10.1) — solo lo devolvemos cacheado. Para imágenes devuelve null
+    (Sia hará Vision on-demand en Fase 10.3)."""
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+    return {
+        "text": doc.extracted_text,
+        "extension": doc.file_extension,
+    }
 
 
 @router.post(

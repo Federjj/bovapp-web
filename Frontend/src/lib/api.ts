@@ -486,8 +486,15 @@ export const api = {
   deleteDocument: (id: number) =>
     http<void>(`/library/documents/${id}`, { method: "DELETE" }),
   /** URL absoluta del archivo original. Sirve con cookies — usar como `src`
-   * de un iframe (PDFs) o `img` (imágenes). */
+   * de un iframe (PDFs) o `img` (imágenes). El backend setea
+   * `Content-Disposition: inline` para que el browser muestre, no descargue. */
   documentFileUrl: (id: number) => `${API_BASE}/library/documents/${id}/file`,
+  /** Texto extraído del documento al subirlo (cache en BD). Pensado para
+   * previews de DOCX/XLSX/PPTX/XML que el browser no puede mostrar. */
+  documentText: (id: number) =>
+    http<{ text: string | null; extension: string }>(
+      `/library/documents/${id}/text`
+    ),
 
   // ─── Auth (Fase 7) ───
   authLogin: (payload: LoginRequest) =>
