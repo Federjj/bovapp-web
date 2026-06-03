@@ -75,6 +75,56 @@ const FACTURA_INPUT_ACCEPT =
   "image/*,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,.pdf," +
   "application/xml,text/xml,.xml";
 
+// Tipos válidos para FACTURAS: imágenes (Vision OCR) + PDF + XML SUNAT.
+// Usados para validación client-side ANTES del upload, así no esperamos al
+// 422 del backend para un PPTX o un DOCX (que sí valen como documento normal
+// pero NO como factura).
+const FACTURA_ALLOWED_MIMES = new Set([
+  "application/pdf",
+  "application/xml",
+  "text/xml",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+  "image/gif",
+  "image/bmp",
+]);
+const FACTURA_ALLOWED_EXTS = new Set([
+  "pdf", "xml",
+  "jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp",
+]);
+
+/**
+ * Convierte un error de fetch del backend en un mensaje amigable para el user.
+ *
+ * Los errores que vienen de `httpForm` y `http` tienen el formato
+ * `"422 Unprocessable Entity: {\"detail\":\"mensaje real\"}"`. Si lo mostramos
+ * tal cual al usuario, ve los códigos HTTP y las llaves del JSON — feo. Esta
+ * función extrae solo el `detail` (o el mensaje plano si no es JSON).
+ *
+ * `fallback` es el mensaje a mostrar si no podemos extraer nada útil
+ * (errores de red, mensajes sin formato esperado, etc.).
+ */
+function friendlyError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  const raw = err.message ?? "";
+  // Quitar el prefijo "NNN Status Text: " del httpForm
+  const stripped = raw.replace(/^\d{3}\s+[^:]+:\s*/, "").trim();
+  if (!stripped) return fallback;
+  // Si lo que queda es JSON, sacar el `detail`
+  try {
+    const parsed = JSON.parse(stripped);
+    if (typeof parsed === "string") return parsed;
+    if (typeof parsed?.detail === "string") return parsed.detail;
+    if (typeof parsed?.message === "string") return parsed.message;
+  } catch {
+    // No era JSON — devolvemos el texto plano
+  }
+  return stripped || fallback;
+}
+
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // alineado con el backend
 
 // MIME types aceptados por /api/uploads/pdf (despite the name, acepta múltiples).
@@ -242,8 +292,7 @@ export default function ChatInput({
         },
       ]);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "No se pudo subir el archivo";
-      setUploadError(msg);
+      setUploadError(friendlyError(err, "No se pudo subir el archivo"));
     } finally {
       setUploading(false);
     }
@@ -289,25 +338,59 @@ export default function ChatInput({
       setDupFile(null);
       setDupExisting(null);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "No se pudo subir la factura";
-      setUploadError(msg);
+      setUploadError(friendlyError(err, "No se pudo subir la factura"));
     } finally {
       setUploading(false);
     }
   };
 
-  const onFacturaPick = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  /**
+   * Verifica si un archivo es válido como factura (imagen, PDF o XML).
+   * Devuelve null si está OK o un mensaje amigable si no.
+   */
+  const validateFacturaFile = (file: File): string | null => {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const okMime = file.type ? FACTURA_ALLOWED_MIMES.has(file.type) : false;
+    const okExt = FACTURA_ALLOWED_EXTS.has(ext);
+    if (!okMime && !okExt) {
+      const what = ext ? `.${ext}` : file.type || "ese tipo de archivo";
+      return (
+        `No se puede subir ${what} como factura. ` +
+        "Las facturas solo aceptan fotos (JPG, PNG, WebP, HEIC), PDF o XML de SUNAT. " +
+        "Si querés mandar este archivo a Sia como referencia general, usá el botón de adjuntar documento."
+      );
+    }
+    return null;
+  };
+
+  /**
+   * Centraliza tipo + tamaño + upload de una factura. Se llama desde:
+   *  - El botón "Adjuntar factura" → `onFacturaPick`
+   *  - El modal de "¿Qué tipo es?" cuando el user droppea un archivo → onPickFactura
+   * Así garantizamos que SIEMPRE se valide el tipo antes de subir, evitando
+   * el 422 feo del backend.
+   */
+  const tryUploadAsFactura = async (file: File, force = false) => {
     setUploadError(null);
+    const typeError = validateFacturaFile(file);
+    if (typeError) {
+      setUploadError(typeError);
+      return;
+    }
     if (file.size > MAX_INVOICE_BYTES) {
       setUploadError(
         `Archivo demasiado grande: ${(file.size / 1024 / 1024).toFixed(1)} MB (máx 15 MB)`
       );
       return;
     }
-    await uploadAndAttach(file, false);
+    await uploadAndAttach(file, force);
+  };
+
+  const onFacturaPick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    await tryUploadAsFactura(file, false);
   };
 
   const removeAttachment = async (idx: number) => {
@@ -536,7 +619,9 @@ export default function ChatInput({
           onPickFactura={() => {
             const f = droppedFile;
             clearDroppedFile();
-            uploadAndAttach(f, false);
+            // Pasamos por la validación de tipo (PPTX/DOCX que no van como
+            // factura caen acá con mensaje amigable).
+            tryUploadAsFactura(f, false);
           }}
           onPickDocument={() => {
             const f = droppedFile;

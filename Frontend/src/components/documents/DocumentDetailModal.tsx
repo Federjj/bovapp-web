@@ -108,6 +108,53 @@ export default function DocumentDetailModal({
   const badge = expiryBadge(document.fecha_vencimiento);
   const { Icon, color } = iconForExtension(document.file_extension);
 
+  /**
+   * Descarga el archivo SIN navegar a la URL del endpoint.
+   *
+   * Problema con un `<a href={url} download="...">` clásico: el backend sirve
+   * con `Content-Disposition: inline` para que el preview funcione en el
+   * iframe, y eso anula el atributo `download` del browser → el browser
+   * navega al endpoint y reemplaza la ventana actual (queda en blanco o
+   * mostrando el PDF).
+   *
+   * Solución: hacemos `fetch` → Blob → creamos un `<a>` temporal en memoria
+   * con `download` y disparamos click programáticamente. Eso fuerza el "save
+   * as" del browser sin tocar la ventana actual.
+   */
+  const [downloading, setDownloading] = useState(false);
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const res = await fetch(fileUrl, { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = window.document.createElement("a");
+      a.href = objectUrl;
+      a.download = document.original_filename || document.name;
+      window.document.body.appendChild(a);
+      a.click();
+      window.document.body.removeChild(a);
+      // Revocamos después de un tick para que el browser arranque el guardado
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (e) {
+      setError(`No se pudo descargar el archivo: ${(e as Error).message}`);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  /**
+   * Abre el archivo en una pestaña nueva sin reemplazar la ventana actual.
+   * Usamos `window.open(..., '_blank')` en lugar de `<a target="_blank">`
+   * porque algunos browsers / configs no honran el target cuando el backend
+   * manda `Content-Disposition: inline`.
+   */
+  const handleOpenInNewTab = () => {
+    window.open(fileUrl, "_blank", "noopener,noreferrer");
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
@@ -142,23 +189,29 @@ export default function DocumentDetailModal({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-none">
-            <a
-              href={fileUrl}
-              download={document.original_filename}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2"
-              aria-label="Descargar"
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={downloading}
+              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 disabled:opacity-50 text-fg-2 transition-colors"
+              aria-label="Descargar archivo"
+              title="Descargar archivo"
             >
-              <Download size={16} />
-            </a>
-            <a
-              href={fileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2"
+              {downloading ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Download size={16} />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenInNewTab}
+              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2 transition-colors"
               aria-label="Abrir en pestaña nueva"
+              title="Abrir en pestaña nueva (preview en grande)"
             >
               <ExternalLink size={16} />
-            </a>
+            </button>
             <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
           </div>
         </div>

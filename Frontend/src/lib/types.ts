@@ -238,6 +238,24 @@ export interface DashboardYearOverYear {
   points: YoYMonthPoint[];
 }
 
+// === Dashboard Insights (Fase 12) ===
+
+export type InsightKind =
+  | "monthly_analysis"
+  | "recommendations"
+  | "forecast";
+
+export interface DashboardInsight {
+  kind: InsightKind;
+  period_desde: string | null;
+  period_hasta: string | null;
+  /** Markdown del LLM. Si la llamada falla viene vacío — tratarlo como error
+   * suave en el frontend. */
+  markdown: string;
+  /** Datos crudos usados para generar el insight (debug + posible re-render). */
+  snapshot: Record<string, unknown>;
+}
+
 // === Chat ===
 
 export type MessageRole = "user" | "assistant" | "tool" | "system";
@@ -400,7 +418,11 @@ export interface ExpenseListItem {
 export interface ExpenseListFilters {
   scope?: ExpenseScope | null;
   bus_ids?: number[] | null;
+  /** Single-category filter (legacy, módulo Gastos). */
   categoria?: ExpenseCategory | null;
+  /** Multi-categoría — para el drill-down del dashboard (Fase 11).
+   * Si está presente, tiene prioridad sobre `categoria`. */
+  categorias?: ExpenseCategory[] | null;
   desde?: string | null;
   hasta?: string | null;
   monto_min?: string | null;

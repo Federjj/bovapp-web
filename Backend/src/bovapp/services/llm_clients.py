@@ -103,7 +103,23 @@ class LLMClient:
         if tool_choice:
             payload["tool_choice"] = tool_choice
         if max_tokens:
-            payload["max_tokens"] = max_tokens
+            # Modelos con reasoning (GPT-5 series, o-series) usan
+            # `max_completion_tokens`. Modelos legacy (gpt-4o, gpt-4o-mini)
+            # usan `max_tokens`. Detectamos por nombre del modelo + presencia
+            # de reasoning_effort: si seteamos reasoning_effort, asumimos que
+            # es modelo nuevo y usamos la key nueva.
+            effective_model = (model or self.default_model).lower()
+            uses_completion_tokens = (
+                bool(effort)
+                or effective_model.startswith("gpt-5")
+                or effective_model.startswith("o1")
+                or effective_model.startswith("o3")
+                or effective_model.startswith("o4")
+            )
+            if uses_completion_tokens:
+                payload["max_completion_tokens"] = max_tokens
+            else:
+                payload["max_tokens"] = max_tokens
 
         async with httpx.AsyncClient(timeout=self.timeout) as http:
             try:

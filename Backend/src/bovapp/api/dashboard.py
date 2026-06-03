@@ -21,6 +21,7 @@ from bovapp.schemas.dashboard import (
     DashboardBus,
     DashboardCajaChica,
     DashboardCategoryBreakdown,
+    DashboardInsight,
     DashboardProjection,
     DashboardRanking,
     DashboardSummary,
@@ -689,3 +690,61 @@ async def get_yoy(
         previous_year=previous_year,
         points=points,
     )
+
+
+# ─────────────────────── Insights con IA (Fase 12) ───────────────────────
+
+
+def _insight_to_schema(result) -> DashboardInsight:
+    """Convierte el dataclass InsightResult del servicio al schema Pydantic."""
+    return DashboardInsight(
+        kind=result.kind,
+        period_desde=result.period_desde,
+        period_hasta=result.period_hasta,
+        markdown=result.markdown,
+        snapshot=result.snapshot,
+    )
+
+
+@router.get("/insights/monthly", response_model=DashboardInsight)
+async def get_monthly_insight(
+    current_user: Annotated[User, Depends(get_current_user)],
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    db: AsyncSession = Depends(get_db),
+) -> DashboardInsight:
+    """Análisis del mes con LLM: explica los movimientos importantes vs el
+    mes anterior. Pensado para la card 'Análisis del mes' del dashboard."""
+    from bovapp.services.dashboard_insights import monthly_analysis
+    result = await monthly_analysis(db, current_user.id, year, month)
+    return _insight_to_schema(result)
+
+
+@router.get("/insights/recommendations", response_model=DashboardInsight)
+async def get_recommendations_insight(
+    current_user: Annotated[User, Depends(get_current_user)],
+    desde: date = Query(...),
+    hasta: date = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> DashboardInsight:
+    """3-5 recomendaciones accionables basadas en los datos del período."""
+    if hasta < desde:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "hasta debe ser >= desde"
+        )
+    from bovapp.services.dashboard_insights import recommendations
+    result = await recommendations(db, current_user.id, desde, hasta)
+    return _insight_to_schema(result)
+
+
+@router.get("/insights/forecast", response_model=DashboardInsight)
+async def get_forecast_insight(
+    current_user: Annotated[User, Depends(get_current_user)],
+    months_lookback: int = Query(12, ge=3, le=24),
+    db: AsyncSession = Depends(get_db),
+) -> DashboardInsight:
+    """Análisis cualitativo del histórico — tendencia, estacionalidad,
+    predicción para próximos 1-3 meses con rango y nivel de confianza."""
+    from bovapp.services.dashboard_insights import forecast_insights
+    result = await forecast_insights(db, current_user.id, months_lookback)
+    return _insight_to_schema(result)

@@ -1,5 +1,9 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import type { DashboardCategoryBreakdown } from "@/lib/types";
+import { Filter } from "lucide-react";
+import type {
+  DashboardCategoryBreakdown,
+  ExpenseCategory,
+} from "@/lib/types";
 import { formatSoles } from "@/lib/format";
 
 // 8 categorías → 8 colores. Mantengo paleta cool/teal con un par de acentos cálidos para distinguir.
@@ -27,8 +31,12 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 export default function ExpensesBreakdown({
   breakdown,
+  onDrillDown,
 }: {
   breakdown: DashboardCategoryBreakdown[];
+  /** Callback opcional para abrir el drill-down (Fase 11). Si se pasa, el
+   * widget completo y cada fila de categoría se vuelven clickeables. */
+  onDrillDown?: (categorias?: ExpenseCategory[]) => void;
 }) {
   const total = breakdown.reduce((acc, b) => acc + Number(b.total), 0);
 
@@ -37,13 +45,30 @@ export default function ExpensesBreakdown({
     value: Number(b.total),
     count: b.count,
     color: CATEGORY_COLORS[b.categoria] ?? "var(--fg-3)",
+    // Mantenemos la clave original (snake_case) para el drill-down.
+    key: b.categoria as ExpenseCategory,
   }));
 
-  return (
-    <div className="bg-surface rounded-[16px] border border-line shadow-1 p-5">
+  // Si onDrillDown está definido, el card es un button. Si no, un div estático.
+  const containerInteractive = onDrillDown != null;
+  const containerClass = `bg-surface rounded-[16px] border border-line shadow-1 p-5 w-full text-left ${
+    containerInteractive
+      ? "hover:border-brand-200 hover:shadow-2 cursor-pointer transition-all"
+      : ""
+  }`;
+
+  const inner = (
+    <>
       <div className="flex items-center justify-between mb-3">
-        <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em]">
+        <div className="flex items-center gap-1.5 text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em]">
           Gastos por categoría
+          {containerInteractive && (
+            <Filter
+              size={11}
+              className="text-fg-4"
+              aria-label="Ver detalle filtrable"
+            />
+          )}
         </div>
         <div className="text-[11px] text-fg-3 font-mono">{formatSoles(total)}</div>
       </div>
@@ -98,11 +123,11 @@ export default function ExpensesBreakdown({
             </div>
           </div>
 
-          <ul className="flex flex-col gap-1.5">
+          <ul className="flex flex-col gap-0.5">
             {data.map((d) => {
               const pct = total > 0 ? (d.value / total) * 100 : 0;
-              return (
-                <li key={d.name} className="flex items-center gap-3">
+              const rowContent = (
+                <>
                   <span
                     className="w-3 h-3 rounded-sm flex-none"
                     style={{ background: d.color }}
@@ -116,12 +141,51 @@ export default function ExpensesBreakdown({
                   <span className="font-mono text-sm font-semibold text-fg-1 tabular w-24 text-right">
                     {formatSoles(d.value)}
                   </span>
+                </>
+              );
+              // Cuando onDrillDown está, la fila también es clickeable (filtra
+              // solo esa categoría). Stop propagation para que no dispare
+              // también el click del card entero.
+              if (onDrillDown) {
+                return (
+                  <li key={d.name}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDrillDown([d.key]);
+                      }}
+                      className="w-full flex items-center gap-3 px-1.5 py-1 rounded-md hover:bg-bg-deep transition-colors text-left"
+                      title={`Ver detalle de ${d.name}`}
+                    >
+                      {rowContent}
+                    </button>
+                  </li>
+                );
+              }
+              return (
+                <li key={d.name} className="flex items-center gap-3 py-1 px-1.5">
+                  {rowContent}
                 </li>
               );
             })}
           </ul>
         </div>
       )}
-    </div>
+    </>
   );
+
+  if (containerInteractive) {
+    return (
+      <button
+        type="button"
+        onClick={() => onDrillDown!()}
+        className={containerClass}
+        aria-label="Ver detalle filtrable de gastos por categoría"
+      >
+        {inner}
+      </button>
+    );
+  }
+  return <div className={containerClass}>{inner}</div>;
 }

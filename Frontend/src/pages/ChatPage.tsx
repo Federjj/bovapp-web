@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -140,6 +141,25 @@ export default function ChatPage() {
     );
     setInputText("");
   };
+
+  // Deep link desde el dashboard: /chat?q=<pregunta>
+  // Cuando el usuario aprieta "Enviar" en la card "Preguntale al asistente"
+  // del dashboard, esta página se monta con ?q=<pregunta encoded>. Auto-envía
+  // la pregunta una sola vez y limpia el query param para que un refresh no
+  // la re-mande.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialQuestionRef = useRef<string | null>(null);
+  useEffect(() => {
+    const q = searchParams.get("q");
+    if (!q || initialQuestionRef.current === q) return;
+    // Esperamos a que el WS esté listo antes de enviar.
+    if (chat.status !== "connected") return;
+    initialQuestionRef.current = q;
+    handleSendMessage(q.trim());
+    // Limpiar query param para que no se re-envíe en refresh
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, chat.status]);
 
   const handleStartRecording = () => {
     // Si hay audio sonando, lo cortamos así no se mete en el mic

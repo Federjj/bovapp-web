@@ -33,12 +33,39 @@ def _parse_bus_ids(raw: str | None) -> list[int] | None:
         ) from exc
 
 
+def _parse_categorias(raw: str | None) -> list[ExpenseCategory] | None:
+    """Parsea CSV de categorías para el filtro multi-categoría (Fase 11).
+    Cada item se valida contra el enum `ExpenseCategory`."""
+    if not raw or not raw.strip():
+        return None
+    out: list[ExpenseCategory] = []
+    for item in raw.split(","):
+        v = item.strip()
+        if not v:
+            continue
+        try:
+            out.append(ExpenseCategory(v))
+        except ValueError as exc:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"Categoría inválida: {v!r}",
+            ) from exc
+    return out or None
+
+
 @router.get("", response_model=list[ExpenseListItem])
 async def list_expenses(
     current_user: Annotated[User, Depends(get_current_user)],
     scope: ExpenseScope | None = Query(None),
     bus_ids: str | None = Query(None, description="CSV de IDs; gastos que tocan esos buses"),
     categoria: ExpenseCategory | None = Query(None),
+    categorias: str | None = Query(
+        None,
+        description=(
+            "CSV de categorías para multi-select (drill-down del dashboard). "
+            "Si se pasa, tiene prioridad sobre `categoria`."
+        ),
+    ),
     desde: date | None = Query(None),
     hasta: date | None = Query(None),
     monto_min: Decimal | None = Query(None, ge=0),
@@ -49,6 +76,7 @@ async def list_expenses(
 ) -> list[ExpenseListItem]:
     """Listado enriquecido de gastos para el módulo Gastos (Fase 9.2)."""
     parsed_bus_ids = _parse_bus_ids(bus_ids)
+    parsed_categorias = _parse_categorias(categorias)
 
     stmt = (
         select(Expense)
@@ -58,7 +86,11 @@ async def list_expenses(
     )
     if scope is not None:
         stmt = stmt.where(Expense.scope == scope)
-    if categoria is not None:
+    # Multi-categoría (drill-down del dashboard) tiene prioridad sobre el
+    # single `categoria`. Si ambos vienen, ignoramos el single.
+    if parsed_categorias is not None:
+        stmt = stmt.where(Expense.categoria.in_(parsed_categorias))
+    elif categoria is not None:
         stmt = stmt.where(Expense.categoria == categoria)
     if desde is not None:
         stmt = stmt.where(Expense.fecha >= desde)

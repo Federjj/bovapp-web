@@ -16,6 +16,7 @@ import type {
   DashboardProjection,
   DashboardSummary,
   DashboardTrend,
+  DashboardInsight,
   DashboardYearOverYear,
   DocumentListFilters,
   DocumentUpdate,
@@ -142,7 +143,13 @@ export const api = {
     const p = new URLSearchParams();
     if (f.scope) p.set("scope", f.scope);
     if (f.bus_ids && f.bus_ids.length > 0) p.set("bus_ids", f.bus_ids.join(","));
-    if (f.categoria) p.set("categoria", f.categoria);
+    if (f.categorias && f.categorias.length > 0) {
+      // Multi-categoría (drill-down del dashboard). Si está presente, tiene
+      // prioridad sobre `categoria` en el backend.
+      p.set("categorias", f.categorias.join(","));
+    } else if (f.categoria) {
+      p.set("categoria", f.categoria);
+    }
     if (f.desde) p.set("desde", f.desde);
     if (f.hasta) p.set("hasta", f.hasta);
     if (f.monto_min) p.set("monto_min", f.monto_min);
@@ -225,6 +232,20 @@ export const api = {
       `/dashboard/year-over-year${qs ? `?${qs}` : ""}`
     );
   },
+
+  // ─── Insights con IA del dashboard (Fase 12) ───
+  getMonthlyInsight: (year: number, month: number) =>
+    http<DashboardInsight>(
+      `/dashboard/insights/monthly?year=${year}&month=${month}`,
+    ),
+  getRecommendationsInsight: (desde: string, hasta: string) =>
+    http<DashboardInsight>(
+      `/dashboard/insights/recommendations?desde=${desde}&hasta=${hasta}`,
+    ),
+  getForecastInsight: (monthsLookback = 12) =>
+    http<DashboardInsight>(
+      `/dashboard/insights/forecast?months_lookback=${monthsLookback}`,
+    ),
 
   yearlyReportUrl: (busId: number, year: number) =>
     `${API_BASE}/reports/download?bus_id=${busId}&year=${year}`,

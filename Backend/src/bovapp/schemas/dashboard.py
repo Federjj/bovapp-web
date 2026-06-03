@@ -1,9 +1,21 @@
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel
 
 from bovapp.models.expense import ExpenseCategory
+
+
+class DashboardInsight(BaseModel):
+    """Insight generado por LLM (Fase 12). `markdown` puede estar vacío si la
+    llamada al LLM falla — el frontend lo trata como error suave."""
+
+    kind: str
+    period_desde: str | None = None
+    period_hasta: str | None = None
+    markdown: str
+    snapshot: dict[str, Any]
 
 
 class DashboardBus(BaseModel):

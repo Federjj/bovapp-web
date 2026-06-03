@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CalendarCheck, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
+import type { ExpenseCategory } from "@/lib/types";
 import { presetRange, previousPeriod } from "@/lib/format";
 import TopBar from "@/components/TopBar";
 import FilterBar, { type FilterState } from "@/components/dashboard/FilterBar";
 import KpiCard from "@/components/dashboard/KpiCard";
 import BusRanking from "@/components/dashboard/BusRanking";
 import ExpensesBreakdown from "@/components/dashboard/ExpensesBreakdown";
+import ExpensesDrillDownModal from "@/components/dashboard/ExpensesDrillDownModal";
 import TrendChart from "@/components/dashboard/TrendChart";
 import BudgetProjection from "@/components/dashboard/BudgetProjection";
 import CajaChicaWidget from "@/components/dashboard/CajaChicaWidget";
@@ -21,7 +23,17 @@ export default function DashboardPage() {
   }));
   const [projectionMonthsAhead, setProjectionMonthsAhead] = useState(3);
   const [cajaChicaMonths, setCajaChicaMonths] = useState(3);
+  // Drill-down de "Gastos por categoría" (Fase 11). Si NO es null, mostramos
+  // el modal. Si las categorías son undefined → todas pre-seleccionadas.
+  // Si trae una/varias → ésas pre-seleccionadas.
+  const [drillDown, setDrillDown] = useState<{
+    categorias?: ExpenseCategory[];
+  } | null>(null);
 
+  // `placeholderData: keepPreviousData` evita el "flash" de desaparecer/reaparecer
+  // cuando el usuario cambia un filtro o un toggle (ej. los botones de meses en
+  // CajaChicaWidget o BudgetProjection). Mantiene visible la data anterior
+  // mientras la nueva está en vuelo, así no hay layout shift.
   const summaryQuery = useQuery({
     queryKey: ["dashboard", "summary", filter.range.desde, filter.range.hasta, filter.busIds],
     queryFn: () =>
@@ -30,6 +42,7 @@ export default function DashboardPage() {
         filter.range.hasta,
         filter.busIds.length > 0 ? filter.busIds : null
       ),
+    placeholderData: keepPreviousData,
   });
 
   const prevRange = useMemo(
@@ -44,12 +57,14 @@ export default function DashboardPage() {
         prevRange.hasta,
         filter.busIds.length > 0 ? filter.busIds : null
       ),
+    placeholderData: keepPreviousData,
   });
 
   const trendQuery = useQuery({
     queryKey: ["dashboard", "trend", 12, filter.busIds],
     queryFn: () =>
       api.getDashboardTrend(12, filter.busIds.length > 0 ? filter.busIds : null),
+    placeholderData: keepPreviousData,
   });
 
   const projectionQuery = useQuery({
@@ -60,6 +75,7 @@ export default function DashboardPage() {
         6,
         filter.busIds.length > 0 ? filter.busIds : null
       ),
+    placeholderData: keepPreviousData,
   });
 
   const cajaChicaQuery = useQuery({
@@ -70,12 +86,14 @@ export default function DashboardPage() {
         6,
         filter.busIds.length > 0 ? filter.busIds : null
       ),
+    placeholderData: keepPreviousData,
   });
 
   const yoyQuery = useQuery({
     queryKey: ["dashboard", "yoy", filter.busIds],
     queryFn: () =>
       api.getYearOverYear(null, filter.busIds.length > 0 ? filter.busIds : null),
+    placeholderData: keepPreviousData,
   });
 
   const summary = summaryQuery.data;
@@ -183,8 +201,13 @@ export default function DashboardPage() {
           <BusRanking buses={summary.buses} ranking={summary.ranking} />
         )}
 
-        {/* Gastos por categoría */}
-        {summary && <ExpensesBreakdown breakdown={summary.expenses_by_category} />}
+        {/* Gastos por categoría — clickeable abre drill-down filtrable */}
+        {summary && (
+          <ExpensesBreakdown
+            breakdown={summary.expenses_by_category}
+            onDrillDown={(categorias) => setDrillDown({ categorias })}
+          />
+        )}
 
         {/* Tendencia mensual */}
         {trend && <TrendChart points={trend.points} />}
@@ -211,9 +234,23 @@ export default function DashboardPage() {
           <YearOverYearChart data={yoyQuery.data} />
         )}
 
-        {/* Iter 3: Placeholders de IA */}
-        <AiInsightsSection />
+        {/* Insights con IA (Fase 12) */}
+        <AiInsightsSection
+          desde={filter.range.desde}
+          hasta={filter.range.hasta}
+        />
       </div>
+
+      {/* Drill-down de "Gastos por categoría" — Fase 11. */}
+      {drillDown && (
+        <ExpensesDrillDownModal
+          initialDesde={filter.range.desde}
+          initialHasta={filter.range.hasta}
+          initialBusIds={filter.busIds}
+          initialCategorias={drillDown.categorias ?? null}
+          onClose={() => setDrillDown(null)}
+        />
+      )}
     </>
   );
 }
