@@ -1,6 +1,6 @@
 import { AlertTriangle, Trash2, X } from "lucide-react";
 import type { Invoice } from "@/lib/types";
-import { Button, IconButton } from "@/components/ui";
+import { Button, IconButton, ModalShell } from "@/components/ui";
 
 /** Diálogo de confirmación para borrar una factura. Si está registrada (tiene un
  * gasto/ingreso vinculado en el calendario), pregunta EXPLÍCITAMENTE si también
@@ -28,15 +28,23 @@ export default function ConfirmInvoiceDeleteDialog({
   const registered = linkedKind != null;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div onClick={onCancel} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[440px] max-w-[95vw] bg-surface rounded-lg p-6 shadow-3">
+    <ModalShell open={true} onClose={onCancel} zIndex={70}>
+      <div className="relative w-[440px] max-w-[95vw] bg-surface rounded-[18px] border border-line shadow-2 p-6 overflow-hidden">
         <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2 text-not-worked-strong">
-            <AlertTriangle size={20} />
-            <h3 className="m-0 text-lg font-bold text-fg-1">Borrar factura</h3>
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-md bg-not-worked-bg/70 grid place-items-center shrink-0">
+              <AlertTriangle size={16} className="text-not-worked-strong" strokeWidth={2.4} />
+            </div>
+            <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
+              Borrar factura
+            </h3>
           </div>
-          <IconButton icon={<X size={18} />} onClick={onCancel} ariaLabel="Cerrar" />
+          <IconButton
+            icon={<X size={16} />}
+            onClick={onCancel}
+            ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
+          />
         </div>
 
         {registered ? (
@@ -113,6 +121,6 @@ export default function ConfirmInvoiceDeleteDialog({
           </>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

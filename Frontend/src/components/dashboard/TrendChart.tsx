@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { motion } from "framer-motion";
 import {
   CartesianGrid,
   Legend,
@@ -13,6 +14,17 @@ import {
 import { TrendingDown, TrendingUp } from "lucide-react";
 import type { TrendPoint } from "@/lib/types";
 import { formatSoles, monthShortLabel } from "@/lib/format";
+
+/** Estilo de tooltip reutilizable — coherente con el resto del rediseño. */
+const TOOLTIP_STYLE: React.CSSProperties = {
+  background: "var(--glass-bg-strong)",
+  backdropFilter: "var(--glass-blur)",
+  WebkitBackdropFilter: "var(--glass-blur)",
+  border: "1px solid var(--glass-border)",
+  borderRadius: 10,
+  fontSize: 12,
+  boxShadow: "var(--shadow-2)",
+};
 
 export default function TrendChart({ points }: { points: TrendPoint[] }) {
   const data = useMemo(
@@ -43,7 +55,12 @@ export default function TrendChart({ points }: { points: TrendPoint[] }) {
   const worst = worstIdx >= 0 ? data[worstIdx] : null;
 
   return (
-    <div className="bg-surface rounded-[16px] border border-line shadow-1 p-5">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-5"
+    >
       <div className="flex items-start justify-between mb-3 flex-wrap gap-2">
         <div>
           <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-0.5">
@@ -77,12 +94,18 @@ export default function TrendChart({ points }: { points: TrendPoint[] }) {
       <div className="h-[320px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 12, right: 16, left: 4, bottom: 4 }}>
-            <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
+            <CartesianGrid
+              stroke="var(--line)"
+              strokeDasharray="2 4"
+              strokeOpacity={0.6}
+              vertical={false}
+            />
             <XAxis
               dataKey="label"
               tick={{ fill: "var(--fg-3)", fontSize: 11 }}
-              axisLine={{ stroke: "var(--line)" }}
+              axisLine={{ stroke: "var(--line-2)" }}
               tickLine={false}
+              dy={4}
             />
             <YAxis
               tick={{ fill: "var(--fg-3)", fontSize: 11 }}
@@ -92,22 +115,16 @@ export default function TrendChart({ points }: { points: TrendPoint[] }) {
               width={48}
             />
             <Tooltip
-              contentStyle={{
-                background: "var(--surface)",
-                border: "1px solid var(--line)",
-                borderRadius: 8,
-                fontSize: 12,
-                fontFamily: "Manrope",
-                boxShadow: "var(--shadow-2)",
-              }}
+              contentStyle={TOOLTIP_STYLE}
               labelStyle={{ fontWeight: 700, color: "var(--ink)" }}
+              cursor={{ stroke: "var(--line-2)", strokeWidth: 1, strokeDasharray: "3 3" }}
               formatter={((v: unknown, name: unknown) => [
                 formatSoles(Number(v)),
                 labelFor(String(name)),
               ]) as never}
             />
             <Legend
-              wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
+              wrapperStyle={{ fontSize: 12, paddingTop: 12 }}
               iconType="circle"
               formatter={(v) => <span className="text-fg-2">{labelFor(String(v))}</span>}
             />
@@ -116,25 +133,33 @@ export default function TrendChart({ points }: { points: TrendPoint[] }) {
               dataKey="ingresos"
               stroke="var(--teal-400)"
               strokeWidth={2.5}
-              dot={{ r: 3, fill: "var(--teal-400)" }}
-              activeDot={{ r: 5 }}
+              dot={{ r: 3, fill: "var(--teal-400)", strokeWidth: 0 }}
+              activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--surface)" }}
+              animationDuration={600}
+              animationEasing="ease-out"
             />
             <Line
               type="monotone"
               dataKey="gastos"
               stroke="var(--not-worked)"
               strokeWidth={2}
-              dot={{ r: 3, fill: "var(--not-worked)" }}
-              activeDot={{ r: 5 }}
+              dot={{ r: 3, fill: "var(--not-worked)", strokeWidth: 0 }}
+              activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--surface)" }}
               strokeDasharray="4 4"
+              animationDuration={600}
+              animationBegin={80}
+              animationEasing="ease-out"
             />
             <Line
               type="monotone"
               dataKey="ganancia"
               stroke="var(--ink)"
               strokeWidth={2.5}
-              dot={{ r: 3, fill: "var(--ink)" }}
-              activeDot={{ r: 5 }}
+              dot={{ r: 3, fill: "var(--ink)", strokeWidth: 0 }}
+              activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--surface)" }}
+              animationDuration={600}
+              animationBegin={160}
+              animationEasing="ease-out"
             />
             {best && (
               <ReferenceDot
@@ -159,7 +184,7 @@ export default function TrendChart({ points }: { points: TrendPoint[] }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -184,15 +209,19 @@ function Highlight({
   const Icon = tone === "worked" ? TrendingUp : TrendingDown;
   const bg = tone === "worked" ? "bg-worked-bg" : "bg-not-worked-bg";
   const fg = tone === "worked" ? "text-worked-strong" : "text-not-worked-strong";
+  const border = tone === "worked" ? "border-worked/20" : "border-not-worked/20";
   return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-md ${bg}`}>
+    <div
+      className={`flex items-center gap-2 px-3 py-1.5 rounded-[10px] border ${bg} ${border}`}
+    >
       <Icon size={14} className={fg} />
       <div className="flex flex-col">
         <span className={`text-[10px] font-bold uppercase tracking-[0.04em] ${fg}`}>
           {label}
         </span>
         <span className="text-xs font-semibold text-fg-1">
-          {monthLabel} · <span className="font-mono">{formatSoles(value)}</span>
+          {monthLabel} ·{" "}
+          <span className="font-mono tabular">{formatSoles(value)}</span>
         </span>
       </div>
     </div>

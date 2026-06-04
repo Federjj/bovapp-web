@@ -155,14 +155,26 @@ async def _get_owned_invoice(
 async def _find_semantic_duplicates(
     db: AsyncSession, invoice: Invoice
 ) -> list[Invoice]:
-    """Otras facturas del usuario que parecen la misma:
+    """Otras facturas del usuario que parecen la misma Y son ANTERIORES a ésta:
 
       - mismo emisor RUC + serie + número (mismo comprobante), o
       - mismo archivo EXACTO (file_sha256) — cubre el caso de que el OCR haya
         leído el RUC distinto en dos escaneos del mismo papel.
 
-    Detecta tanto archivadas como borradores (excepto la factura actual). El
-    aviso es informativo; así no se pierde ningún caso."""
+    Detecta tanto archivadas como borradores. Filtro clave: `id < invoice.id`
+    (= subidas antes). Razón UX:
+
+      - La factura "duplicada" es siempre la MÁS NUEVA. La antigua es la
+        original (subida primero).
+      - Si el usuario abre la ORIGINAL, no debe aparecerle el aviso "ésta es
+        un duplicado" — porque NO lo es. Sólo las nuevas lo son.
+      - Si abre una nueva (un duplicado), el aviso señala los originales
+        antiguos para que pueda comparar.
+
+    Antes este filtro no estaba y mostrábamos el aviso en AMBOS sentidos:
+    en la original aparecían las nuevas como "duplicados", y en las nuevas
+    aparecían las viejas. Confuso. Ahora la dirección es siempre clara:
+    *nueva → vieja(s) originales*."""
     conds = []
     if invoice.emisor_ruc and invoice.serie and invoice.numero:
         conds.append(
@@ -180,7 +192,8 @@ async def _find_semantic_duplicates(
         await db.execute(
             select(Invoice)
             .where(Invoice.user_id == invoice.user_id)
-            .where(Invoice.id != invoice.id)
+            # id auto-incrementa monotónico → id < N == subida ANTES que N
+            .where(Invoice.id < invoice.id)
             .where(or_(*conds))
             .order_by(Invoice.id.desc())
         )

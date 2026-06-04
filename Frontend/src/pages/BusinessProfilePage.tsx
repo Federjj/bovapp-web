@@ -1,6 +1,20 @@
+/** BusinessProfilePage (Fase 13.12 — rediseño).
+ *
+ * Formulario empresarial. Aplicado el lenguaje del rediseño:
+ *  - Sections con rounded-[18px] + eyebrows consistentes [10px] tracking-[0.07em]
+ *  - Inputs bg-bg-deep + focus-visible:ring-brand/25
+ *  - Header hero con orb + CompletenessRing animado
+ *  - Error con AlertCircle + AnimatePresence
+ *  - Saved flash como toast pill animado
+ *  - Assets section refinada (logo + letterhead) con hover states
+ *  - Motion entrance staggered por section
+ *  - Tooltips en acciones (delete logo / letterhead)
+ */
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertCircle,
   Building2,
   CheckCircle2,
   FileText,
@@ -10,12 +24,15 @@ import {
   Upload,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { BusinessProfile, BusinessProfileUpdate, RegimenTributario } from "@/lib/types";
+import type {
+  BusinessProfile,
+  BusinessProfileUpdate,
+  RegimenTributario,
+} from "@/lib/types";
 import TopBar from "@/components/TopBar";
-import { Button, Card } from "@/components/ui";
+import { Button } from "@/components/ui";
+import Tooltip from "@/components/Tooltip";
 
-// Form state: igual al BusinessProfile pero con strings vacíos en vez de null para
-// que los inputs sean controlados sin warnings.
 type FormState = {
   razon_social: string;
   ruc: string;
@@ -82,7 +99,6 @@ function profileToForm(p: BusinessProfile): FormState {
 }
 
 function formToPayload(f: FormState): BusinessProfileUpdate {
-  // Convertir strings vacíos a null para que el backend los borre del registro.
   const normalize = (s: string): string | null => (s.trim() === "" ? null : s.trim());
   return {
     razon_social: normalize(f.razon_social),
@@ -123,7 +139,6 @@ export default function BusinessProfilePage() {
     queryFn: api.listRegimenes,
   });
 
-  // Cuando llegan los datos del server, llenamos el form
   useEffect(() => {
     if (profileQuery.data) {
       setForm(profileToForm(profileQuery.data));
@@ -131,7 +146,8 @@ export default function BusinessProfilePage() {
   }, [profileQuery.data]);
 
   const saveMutation = useMutation({
-    mutationFn: (payload: BusinessProfileUpdate) => api.updateBusinessProfile(payload),
+    mutationFn: (payload: BusinessProfileUpdate) =>
+      api.updateBusinessProfile(payload),
     onSuccess: (data) => {
       queryClient.setQueryData(["business-profile"], data);
       setForm(profileToForm(data));
@@ -152,7 +168,8 @@ export default function BusinessProfilePage() {
 
   const deleteLogoMutation = useMutation({
     mutationFn: () => api.deleteBusinessLogo(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["business-profile"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["business-profile"] }),
   });
 
   const uploadLetterheadMutation = useMutation({
@@ -163,16 +180,18 @@ export default function BusinessProfilePage() {
 
   const deleteLetterheadMutation = useMutation({
     mutationFn: () => api.deleteBusinessLetterhead(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["business-profile"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["business-profile"] }),
   });
 
-  const onField = (k: keyof FormState) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    setForm((prev) => ({ ...prev, [k]: e.target.value }));
-  };
+  const onField =
+    (k: keyof FormState) =>
+    (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+      setForm((prev) => ({ ...prev, [k]: e.target.value }));
+    };
 
   const onSave = () => {
     setErrorMsg(null);
-    // Validaciones livianas client-side
     if (form.ruc && form.ruc.length !== 11) {
       setErrorMsg("El RUC debe tener exactamente 11 dígitos.");
       return;
@@ -191,7 +210,7 @@ export default function BusinessProfilePage() {
   const onLogoPick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) uploadLogoMutation.mutate(file);
-    e.target.value = ""; // permitir re-pick del mismo archivo
+    e.target.value = "";
   };
   const onLetterheadPick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -209,11 +228,20 @@ export default function BusinessProfilePage() {
         title="Mi empresa"
         action={
           <div className="flex items-center gap-3">
-            {savedFlash && (
-              <span className="inline-flex items-center gap-1.5 text-sm text-worked-strong font-semibold">
-                <CheckCircle2 size={16} /> Guardado
-              </span>
-            )}
+            {/* Saved flash como toast pill animado */}
+            <AnimatePresence>
+              {savedFlash && (
+                <motion.span
+                  initial={{ opacity: 0, scale: 0.85, x: 8 }}
+                  animate={{ opacity: 1, scale: 1, x: 0 }}
+                  exit={{ opacity: 0, scale: 0.92, x: 8 }}
+                  transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+                  className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-pill bg-worked-bg/70 text-worked-strong text-[12.5px] font-semibold shadow-glow-soft"
+                >
+                  <CheckCircle2 size={14} strokeWidth={2.4} /> Guardado
+                </motion.span>
+              )}
+            </AnimatePresence>
             <Button
               variant="primary"
               icon={<Save size={16} />}
@@ -228,39 +256,54 @@ export default function BusinessProfilePage() {
 
       <div className="flex-1 overflow-auto px-7 py-6">
         <div className="max-w-[920px] mx-auto flex flex-col gap-5">
-          {/* Header con resumen y % de completitud */}
-          <Card>
+          {/* Header hero con summary y % de completitud */}
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+            className="bg-surface rounded-[18px] border border-line shadow-1 p-5"
+          >
             <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-full bg-brand-50 grid place-items-center text-brand">
-                <Building2 size={26} />
+              <div className="w-14 h-14 rounded-full bg-brand-50 border border-brand/15 grid place-items-center text-brand shrink-0">
+                <Building2 size={26} strokeWidth={2.2} />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-lg font-bold text-ink truncate">
+                <div className="text-[18px] font-bold text-ink tracking-tightest truncate">
                   {form.razon_social || "Tu empresa"}
                 </div>
-                <div className="text-[13px] text-fg-3">
-                  Estos datos los usa el asistente cuando le pidas generar contratos,
+                <div className="text-[13px] text-fg-3 mt-1 leading-snug">
+                  Estos datos los usa Sia cuando le pidas generar contratos,
                   facturas o cotizaciones con tu nombre y RUC.
                 </div>
               </div>
               <CompletenessRing pct={completeness} />
             </div>
-          </Card>
+          </motion.div>
 
-          {errorMsg && (
-            <div className="bg-not-worked-bg border border-not-worked/30 text-not-worked-strong text-sm px-4 py-2.5 rounded-md flex items-center gap-2">
-              {errorMsg}
-              <button
-                onClick={() => setErrorMsg(null)}
-                className="ml-auto text-xs font-semibold hover:underline"
+          {/* Error banner con AlertCircle */}
+          <AnimatePresence>
+            {errorMsg && (
+              <motion.div
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2 }}
+                className="flex items-start gap-2.5 px-4 py-3 rounded-md bg-not-worked-bg/60 border border-not-worked/30 text-[13px] text-not-worked-strong"
               >
-                cerrar
-              </button>
-            </div>
-          )}
+                <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                <span className="flex-1 leading-snug">{errorMsg}</span>
+                <button
+                  onClick={() => setErrorMsg(null)}
+                  className="pressable text-[12px] font-semibold hover:underline shrink-0"
+                >
+                  cerrar
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {/* ─── Identidad comercial ─── */}
-          <Section title="Identidad comercial">
+          {/* ─── Sections ─── con stagger entrance */}
+          <Section title="Identidad comercial" index={0}>
             <Field label="Razón social" full>
               <input
                 value={form.razon_social}
@@ -276,14 +319,14 @@ export default function BusinessProfilePage() {
                 placeholder="20512345678"
                 maxLength={11}
                 inputMode="numeric"
-                className={inputCls}
+                className={`${inputCls} font-mono tabular`}
               />
             </Field>
             <Field label="Régimen tributario">
               <select
                 value={form.regimen_tributario}
                 onChange={onField("regimen_tributario")}
-                className={inputCls}
+                className={`${inputCls} cursor-pointer`}
               >
                 <option value="">— Elegí uno —</option>
                 {(regimenesQuery.data?.options ?? []).map((r) => (
@@ -303,8 +346,7 @@ export default function BusinessProfilePage() {
             </Field>
           </Section>
 
-          {/* ─── Dirección ─── */}
-          <Section title="Dirección fiscal">
+          <Section title="Dirección fiscal" index={1}>
             <Field label="Dirección" full>
               <input
                 value={form.direccion}
@@ -331,14 +373,13 @@ export default function BusinessProfilePage() {
             </Field>
           </Section>
 
-          {/* ─── Contacto ─── */}
-          <Section title="Contacto">
+          <Section title="Contacto" index={2}>
             <Field label="Teléfono">
               <input
                 value={form.telefono}
                 onChange={onField("telefono")}
                 placeholder="+51 944 555 666"
-                className={inputCls}
+                className={`${inputCls} font-mono tabular`}
               />
             </Field>
             <Field label="Email">
@@ -352,8 +393,7 @@ export default function BusinessProfilePage() {
             </Field>
           </Section>
 
-          {/* ─── Representante legal ─── */}
-          <Section title="Representante legal">
+          <Section title="Representante legal" index={3}>
             <Field label="Primer nombre">
               <input
                 value={form.rep_primer_nombre}
@@ -395,7 +435,7 @@ export default function BusinessProfilePage() {
                 onChange={onField("rep_dni")}
                 maxLength={8}
                 inputMode="numeric"
-                className={inputCls}
+                className={`${inputCls} font-mono tabular`}
               />
             </Field>
             <Field label="Cargo" full>
@@ -408,8 +448,7 @@ export default function BusinessProfilePage() {
             </Field>
           </Section>
 
-          {/* ─── Bancario ─── */}
-          <Section title="Cuenta bancaria">
+          <Section title="Cuenta bancaria" index={4}>
             <Field label="Banco + número de cuenta" full>
               <input
                 value={form.cuenta_bancaria}
@@ -424,29 +463,30 @@ export default function BusinessProfilePage() {
                 onChange={onField("cci")}
                 maxLength={20}
                 inputMode="numeric"
-                className={inputCls}
+                className={`${inputCls} font-mono tabular`}
               />
             </Field>
           </Section>
 
-          {/* ─── Assets ─── */}
-          <Section title="Assets visuales">
+          <Section title="Assets visuales" index={5}>
             {/* Logo */}
             <div className="col-span-2">
-              <div className="text-[13px] font-semibold text-fg-2 mb-1.5">Logo</div>
+              <div className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] mb-2.5">
+                Logo
+              </div>
               <div className="flex items-center gap-4">
                 {profile?.has_logo ? (
                   <img
                     src={`${api.businessLogoUrl()}?cb=${profile ? "1" : "0"}`}
                     alt="Logo"
-                    className="w-24 h-24 object-contain bg-bg-deep rounded-md border border-line"
+                    className="w-24 h-24 object-contain bg-bg-deep rounded-md border border-line-2"
                   />
                 ) : (
-                  <div className="w-24 h-24 grid place-items-center rounded-md border border-dashed border-line-2 text-fg-3">
-                    <ImagePlus size={28} />
+                  <div className="w-24 h-24 grid place-items-center rounded-md border border-dashed border-line-2 text-fg-3 bg-bg-deep/40">
+                    <ImagePlus size={26} strokeWidth={2.2} />
                   </div>
                 )}
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 min-w-0 flex-1">
                   <input
                     ref={logoInputRef}
                     type="file"
@@ -454,43 +494,50 @@ export default function BusinessProfilePage() {
                     onChange={onLogoPick}
                     className="hidden"
                   />
-                  <Button
-                    variant="secondary"
-                    icon={<Upload size={14} />}
-                    onClick={() => logoInputRef.current?.click()}
-                    disabled={uploadLogoMutation.isPending}
-                  >
-                    {profile?.has_logo ? "Cambiar logo" : "Subir logo"}
-                  </Button>
-                  {profile?.has_logo && (
-                    <button
-                      onClick={() => deleteLogoMutation.mutate()}
-                      className="inline-flex items-center gap-1 text-xs text-not-worked-strong hover:underline"
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      icon={<Upload size={14} />}
+                      onClick={() => logoInputRef.current?.click()}
+                      disabled={uploadLogoMutation.isPending}
                     >
-                      <Trash2 size={12} /> Eliminar
-                    </button>
-                  )}
-                  <span className="text-[11px] text-fg-3">PNG, JPG, SVG o WEBP · máx. 2 MB</span>
+                      {profile?.has_logo ? "Cambiar logo" : "Subir logo"}
+                    </Button>
+                    {profile?.has_logo && (
+                      <Tooltip label="Eliminar logo" side="top">
+                        <button
+                          onClick={() => deleteLogoMutation.mutate()}
+                          className="pressable w-9 h-9 grid place-items-center rounded-md text-fg-3 hover:text-not-worked-strong hover:bg-not-worked-bg/40 transition-colors"
+                          aria-label="Eliminar logo"
+                        >
+                          <Trash2 size={14} strokeWidth={2.2} />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-fg-3 leading-snug">
+                    PNG, JPG, SVG o WEBP · máx. 2 MB
+                  </span>
                 </div>
               </div>
             </div>
 
             {/* Hoja membretada */}
-            <div className="col-span-2 mt-4">
-              <div className="text-[13px] font-semibold text-fg-2 mb-1.5">
+            <div className="col-span-2 mt-2">
+              <div className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] mb-2.5">
                 Hoja membretada
               </div>
               <div className="flex items-center gap-4">
                 <div
-                  className={`w-24 h-24 grid place-items-center rounded-md border ${
+                  className={`w-24 h-24 grid place-items-center rounded-md border transition-colors ${
                     profile?.has_letterhead
-                      ? "bg-brand-50 border-brand-200 text-brand"
-                      : "border-dashed border-line-2 text-fg-3"
+                      ? "bg-brand-50 border-brand/15 text-brand"
+                      : "bg-bg-deep/40 border-dashed border-line-2 text-fg-3"
                   }`}
                 >
-                  <FileText size={28} />
+                  <FileText size={26} strokeWidth={2.2} />
                 </div>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 min-w-0 flex-1">
                   <input
                     ref={letterheadInputRef}
                     type="file"
@@ -498,34 +545,42 @@ export default function BusinessProfilePage() {
                     onChange={onLetterheadPick}
                     className="hidden"
                   />
-                  <Button
-                    variant="secondary"
-                    icon={<Upload size={14} />}
-                    onClick={() => letterheadInputRef.current?.click()}
-                    disabled={uploadLetterheadMutation.isPending}
-                  >
-                    {profile?.has_letterhead ? "Cambiar hoja" : "Subir hoja membretada"}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      icon={<Upload size={14} />}
+                      onClick={() => letterheadInputRef.current?.click()}
+                      disabled={uploadLetterheadMutation.isPending}
+                    >
+                      {profile?.has_letterhead
+                        ? "Cambiar hoja"
+                        : "Subir hoja membretada"}
+                    </Button>
+                    {profile?.has_letterhead && (
+                      <Tooltip label="Eliminar hoja" side="top">
+                        <button
+                          onClick={() => deleteLetterheadMutation.mutate()}
+                          className="pressable w-9 h-9 grid place-items-center rounded-md text-fg-3 hover:text-not-worked-strong hover:bg-not-worked-bg/40 transition-colors"
+                          aria-label="Eliminar hoja membretada"
+                        >
+                          <Trash2 size={14} strokeWidth={2.2} />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </div>
                   {profile?.has_letterhead && (
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={api.businessLetterheadUrl()}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-brand hover:underline"
-                      >
-                        ver / descargar
-                      </a>
-                      <span className="text-fg-3">·</span>
-                      <button
-                        onClick={() => deleteLetterheadMutation.mutate()}
-                        className="inline-flex items-center gap-1 text-xs text-not-worked-strong hover:underline"
-                      >
-                        <Trash2 size={12} /> Eliminar
-                      </button>
-                    </div>
+                    <a
+                      href={api.businessLetterheadUrl()}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2 py-1 -ml-2 rounded-md text-[12px] text-brand hover:bg-brand-50/60 transition-colors self-start font-semibold"
+                    >
+                      ver / descargar
+                    </a>
                   )}
-                  <span className="text-[11px] text-fg-3">PDF o DOCX · máx. 5 MB</span>
+                  <span className="text-[11px] text-fg-3 leading-snug">
+                    PDF o DOCX · máx. 5 MB
+                  </span>
                 </div>
               </div>
             </div>
@@ -551,18 +606,35 @@ export default function BusinessProfilePage() {
 // ─────────── Subcomponentes locales ───────────
 
 const inputCls =
-  "w-full px-3 py-2 text-sm bg-surface border border-line-2 rounded-md " +
-  "text-fg-1 placeholder:text-fg-3 outline-none focus:border-brand " +
-  "transition-colors";
+  "w-full px-3 py-2 text-[13.5px] bg-bg-deep border border-line-2 rounded-md " +
+  "text-fg-1 placeholder:text-fg-3 outline-none transition-shadow " +
+  "focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  children,
+  index = 0,
+}: {
+  title: string;
+  children: React.ReactNode;
+  index?: number;
+}) {
   return (
-    <Card>
-      <div className="text-sm font-bold uppercase tracking-wider text-fg-3 mb-3">
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: 0.28,
+        delay: Math.min(index * 0.04, 0.24),
+        ease: [0.2, 0.8, 0.2, 1],
+      }}
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-5"
+    >
+      <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-fg-3 mb-3">
         {title}
       </div>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3">{children}</div>
-    </Card>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">{children}</div>
+    </motion.div>
   );
 }
 
@@ -579,9 +651,11 @@ function Field({
 }) {
   return (
     <div className={full ? "col-span-2" : ""}>
-      <div className="flex items-baseline justify-between mb-1">
-        <label className="text-[12px] font-semibold text-fg-2">{label}</label>
-        {hint && <span className="text-[10px] text-fg-3">{hint}</span>}
+      <div className="flex items-baseline justify-between mb-1.5">
+        <label className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
+          {label}
+        </label>
+        {hint && <span className="text-[10px] text-fg-3 italic">{hint}</span>}
       </div>
       {children}
     </div>
@@ -610,7 +684,6 @@ function computeCompleteness(p: BusinessProfile): number {
     "cuenta_bancaria",
     "cci",
   ];
-  // Críticos pesan doble
   const criticalFilled = critical.filter((k) => !!p[k]).length;
   const optionalFilled = optional.filter((k) => !!p[k]).length;
   const assetsFilled = (p.has_logo ? 1 : 0) + (p.has_letterhead ? 1 : 0);
@@ -622,23 +695,45 @@ function computeCompleteness(p: BusinessProfile): number {
 function CompletenessRing({ pct }: { pct: number }) {
   const R = 26;
   const C = 2 * Math.PI * R;
+  // Animar el dash con motion: framer interpolará suavemente del 0 al valor real
   const dash = (pct / 100) * C;
-  const color = pct >= 80 ? "stroke-worked" : pct >= 50 ? "stroke-brand" : "stroke-not-worked";
+  const color =
+    pct >= 80
+      ? "stroke-worked"
+      : pct >= 50
+        ? "stroke-brand"
+        : "stroke-not-worked";
+  const textColor =
+    pct >= 80
+      ? "text-worked-strong"
+      : pct >= 50
+        ? "text-brand"
+        : "text-not-worked-strong";
   return (
     <div className="relative w-16 h-16 flex-none">
       <svg width="64" height="64" viewBox="0 0 64 64" className="-rotate-90">
-        <circle cx="32" cy="32" r={R} className="fill-none stroke-line-2" strokeWidth="6" />
         <circle
           cx="32"
           cy="32"
           r={R}
-          className={`fill-none ${color} transition-all`}
+          className="fill-none stroke-line-2"
+          strokeWidth="6"
+        />
+        <motion.circle
+          cx="32"
+          cy="32"
+          r={R}
+          className={`fill-none ${color}`}
           strokeWidth="6"
           strokeLinecap="round"
-          strokeDasharray={`${dash} ${C}`}
+          initial={{ strokeDasharray: `0 ${C}` }}
+          animate={{ strokeDasharray: `${dash} ${C}` }}
+          transition={{ duration: 0.6, ease: [0.2, 0.8, 0.2, 1], delay: 0.1 }}
         />
       </svg>
-      <div className="absolute inset-0 grid place-items-center text-[12px] font-bold text-ink">
+      <div
+        className={`absolute inset-0 grid place-items-center text-[12px] font-mono font-extrabold tabular ${textColor}`}
+      >
         {pct}%
       </div>
     </div>

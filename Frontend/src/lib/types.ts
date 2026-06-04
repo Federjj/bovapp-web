@@ -254,6 +254,11 @@ export interface DashboardInsight {
   markdown: string;
   /** Datos crudos usados para generar el insight (debug + posible re-render). */
   snapshot: Record<string, unknown>;
+  /** Fase 14.A — timestamp ISO de cuándo se generó/cacheó. Null si la
+   * llamada falló y no se cacheó nada. */
+  generated_at: string | null;
+  /** Fase 14.A — true si vino del cache (no disparó al LLM en este request). */
+  cached: boolean;
 }
 
 // === Chat ===

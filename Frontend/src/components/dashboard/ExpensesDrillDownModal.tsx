@@ -11,7 +11,8 @@
  *   estado del dashboard (es local del modal).
  */
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Loader2, Receipt, Wallet, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type {
@@ -21,7 +22,7 @@ import type {
   ExpenseScope,
 } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
-import { IconButton } from "@/components/ui";
+import { IconButton, ModalShell } from "@/components/ui";
 
 const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   combustible: "Combustible",
@@ -128,6 +129,10 @@ export default function ExpensesDrillDownModal({
         bus_ids: busIds.length > 0 ? busIds : null,
         categorias: categorias.length === ALL_CATEGORIES.length ? null : categorias,
       }),
+    // `keepPreviousData` evita flash de "Cargando…" entre cambios de filtro:
+    // mientras llega la nueva data, mostramos la anterior con opacidad
+    // reducida (la marcamos via `isFetching` abajo).
+    placeholderData: keepPreviousData,
   });
   const expenses = expensesQuery.data ?? [];
 
@@ -152,13 +157,8 @@ export default function ExpensesDrillDownModal({
   const allBusesSelected = busIds.length === 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        onClick={onClose}
-        className="absolute inset-0 bg-ink/55"
-        aria-label="Cerrar"
-      />
-      <div className="relative w-[1100px] max-w-[97vw] h-[85vh] bg-surface rounded-lg shadow-3 flex flex-col">
+    <ModalShell open onClose={onClose}>
+      <div className="relative w-[1100px] max-w-[97vw] h-[85vh] bg-surface rounded-[18px] border border-line shadow-3 flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-line flex-none">
           <div className="flex items-center gap-2.5">
@@ -212,7 +212,7 @@ export default function ExpensesDrillDownModal({
                     key={c}
                     type="button"
                     onClick={() => toggleCategoria(c)}
-                    className={`px-2.5 py-1 text-[11px] font-bold rounded-pill border transition-colors ${
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded-pill border transition-all pressable ${
                       active
                         ? "bg-brand text-white border-brand"
                         : "bg-surface text-fg-2 border-line hover:border-brand-200"
@@ -248,7 +248,7 @@ export default function ExpensesDrillDownModal({
                 <button
                   type="button"
                   onClick={() => setBusIds([])}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded-pill border transition-colors ${
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-pill border transition-all pressable ${
                     allBusesSelected
                       ? "bg-brand text-white border-brand"
                       : "bg-surface text-fg-2 border-line hover:border-brand-200"
@@ -263,7 +263,7 @@ export default function ExpensesDrillDownModal({
                       key={b.id}
                       type="button"
                       onClick={() => toggleBus(b.id)}
-                      className={`px-2.5 py-1 text-[11px] font-mono font-bold lowercase rounded-pill border transition-colors ${
+                      className={`px-2.5 py-1 text-[11px] font-mono font-bold lowercase rounded-pill border transition-all pressable ${
                         active
                           ? "bg-brand text-white border-brand"
                           : "bg-surface text-fg-2 border-line hover:border-brand-200"
@@ -278,8 +278,18 @@ export default function ExpensesDrillDownModal({
           )}
         </div>
 
-        {/* Tabla */}
-        <div className="flex-1 overflow-auto px-1">
+        {/* Tabla — al cambiar filtros, el contenido se atenúa a 55% mientras
+            la query refetchea (gracias a placeholderData seguimos viendo data
+            anterior), y vuelve a 100% cuando llega la nueva. Patrón Linear-style.
+            Para la primera carga sí mostramos el loader. */}
+        <motion.div
+          className="flex-1 overflow-auto px-1"
+          animate={{
+            opacity:
+              expensesQuery.isFetching && !expensesQuery.isLoading ? 0.55 : 1,
+          }}
+          transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+        >
           {expensesQuery.isLoading || expensesQuery.isPending ? (
             <div className="py-10 text-center text-fg-3 text-sm flex items-center justify-center gap-2">
               <Loader2 size={14} className="animate-spin" />
@@ -346,23 +356,43 @@ export default function ExpensesDrillDownModal({
               </tbody>
             </table>
           )}
-        </div>
+        </motion.div>
 
-        {/* Footer con totales */}
+        {/* Footer con totales — count y total se animan en fade-y al cambiar.
+            Subtle pero hace que el total "se sienta" en lugar de cambiar
+            por arte de magia. */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-line bg-bg-deep/40 flex-none">
-          <div className="text-xs text-fg-3">
-            {totals.count} {totals.count === 1 ? "gasto" : "gastos"}
-          </div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={totals.count}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+              className="text-xs text-fg-3"
+            >
+              {totals.count} {totals.count === 1 ? "gasto" : "gastos"}
+            </motion.div>
+          </AnimatePresence>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em]">
               Total
             </span>
-            <span className="font-mono tabular font-bold text-lg text-ink">
-              {formatSoles(totals.total)}
-            </span>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={totals.total}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                className="font-mono tabular font-bold text-lg text-ink"
+              >
+                {formatSoles(totals.total)}
+              </motion.span>
+            </AnimatePresence>
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

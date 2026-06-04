@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { api } from "@/lib/api";
-import { IconButton } from "@/components/ui";
+import { IconButton, ModalShell } from "@/components/ui";
 import RegisteredMovementCard from "./RegisteredMovementCard";
 
 /** Modal para modificar un gasto/ingreso registrado. Envuelve el editor
@@ -23,14 +23,18 @@ export default function EditMovementModal({
 }) {
   const busesQuery = useQuery({ queryKey: ["buses"], queryFn: api.listBuses });
   return (
-    <div className="fixed inset-0 z-[65] flex items-center justify-center p-4">
-      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[560px] max-w-[95vw] max-h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line flex-none">
-          <h3 className="m-0 text-lg font-bold">
+    <ModalShell open={true} onClose={onClose} zIndex={65}>
+      <div className="relative w-[560px] max-w-[95vw] max-h-[90vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line/40 flex-none">
+          <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
             Modificar {kind} registrado
           </h3>
-          <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+          <IconButton
+            icon={<X size={16} />}
+            onClick={onClose}
+            ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
+          />
         </div>
         <div className="p-5 overflow-auto">
           <RegisteredMovementCard
@@ -45,6 +49,6 @@ export default function EditMovementModal({
           />
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

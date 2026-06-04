@@ -1,24 +1,30 @@
 import type { ExpenseScope } from "@/lib/types";
 
+/** Meta de cada scope: label + badge sutil + stripe izquierda para GastoRow.
+ *  Aplicamos el lenguaje del rediseño (bg-tinted/60 sin border duro). */
 export const SCOPE_META: Record<
   ExpenseScope,
-  { label: string; badge: string }
+  { label: string; badge: string; stripe: string }
 > = {
   un_bus: {
     label: "Un bus",
-    badge: "bg-bg text-fg-2 border border-line",
+    badge: "bg-bg-deep/60 text-fg-2",
+    stripe: "bg-line-2",
   },
   varios_buses: {
     label: "Varios buses",
-    badge: "bg-brand-50 text-brand border border-brand-200",
+    badge: "bg-brand-50/70 text-brand",
+    stripe: "bg-brand/40",
   },
   todos_los_buses: {
     label: "Todos los buses",
-    badge: "bg-brand-50 text-brand border border-brand-200",
+    badge: "bg-brand-50/70 text-brand",
+    stripe: "bg-brand/60",
   },
   extracurricular: {
     label: "Extracurricular",
-    badge: "bg-warn-bg text-fg-2 border border-warn/40",
+    badge: "bg-warn-bg/70 text-fg-2",
+    stripe: "bg-warn/50",
   },
 };
 

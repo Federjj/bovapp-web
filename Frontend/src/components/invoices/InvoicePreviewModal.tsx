@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice } from "@/lib/types";
-import { Amount, IconButton } from "@/components/ui";
+import { Amount, IconButton, ModalShell } from "@/components/ui";
+import Tooltip from "@/components/Tooltip";
 import MovementQuickViewModal from "./MovementQuickViewModal";
 import {
   FILE_KIND_ICON,
@@ -30,13 +31,21 @@ import {
 export default function InvoicePreviewModal({
   invoice: invoiceProp,
   onClose,
-  zClass = "z-[60]",
+  zIndex = 60,
+  /** @deprecated usar `zIndex` numérico — se mantiene para callers viejos. */
+  zClass,
 }: {
   invoice: Invoice;
   onClose: () => void;
-  /** Para apilar por encima de otros modales (ej. z-[80] dentro del editor). */
+  /** Para apilar por encima de otros modales (default 60). */
+  zIndex?: number;
+  /** Compat legacy: si viene "z-[N]" lo parseamos a number. */
   zClass?: string;
 }) {
+  // Compat: si vinieron como zClass="z-[100]" lo parseamos a 100.
+  const effectiveZ = zClass
+    ? Number(zClass.match(/\d+/)?.[0] ?? zIndex)
+    : zIndex;
   // Estado interno: permite navegar entre duplicados sin cerrar el modal.
   const [invoice, setInvoice] = useState<Invoice>(invoiceProp);
   useEffect(() => {
@@ -83,15 +92,14 @@ export default function InvoicePreviewModal({
   );
 
   return (
-    <div className={`fixed inset-0 ${zClass} flex items-center justify-center p-4`}>
-      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
+    <ModalShell open={true} onClose={onClose} zIndex={effectiveZ}>
       <div
-        className={`relative w-[820px] max-w-[95vw] max-h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden ${
+        className={`relative w-[820px] max-w-[95vw] max-h-[90vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden ${
           isShowingDup ? "ring-2 ring-warn/60" : ""
         }`}
       >
         <div
-          className={`flex items-center justify-between px-6 py-4 border-b border-line flex-none ${
+          className={`flex items-center justify-between px-6 py-4 border-b border-line/40 flex-none ${
             isShowingDup ? "bg-warn-bg/60" : ""
           }`}
         >
@@ -166,16 +174,20 @@ export default function InvoicePreviewModal({
           {/* Datos (solo lectura) */}
           <div className="p-5 flex flex-col gap-1">
             {dupes.length > 0 && (
-              <div className="bg-warn-bg border border-warn/40 rounded-md p-3 mb-2 flex flex-col gap-1.5">
-                <div className="flex items-start gap-2 text-xs text-fg-2">
+              <div className="bg-warn-bg/70 border border-warn/30 rounded-md p-3 mb-2 flex flex-col gap-1.5">
+                <div className="flex items-start gap-2 text-[12.5px] text-fg-2 leading-snug">
                   <AlertTriangle
                     size={13}
                     className="text-warn flex-none mt-0.5"
+                    strokeWidth={2.4}
                   />
                   <span>
+                    <strong className="font-bold text-fg-1">
+                      Esta factura ya fue subida antes.
+                    </strong>{" "}
                     {dupes.length === 1
-                      ? "Esta factura tiene un posible duplicado en la BD:"
-                      : `Esta factura tiene ${dupes.length} posibles duplicados en la BD:`}
+                      ? "Hay 1 versión más antigua:"
+                      : `Hay ${dupes.length} versiones más antiguas:`}
                   </span>
                 </div>
                 {dupes.map((d) => {
@@ -193,17 +205,21 @@ export default function InvoicePreviewModal({
                       : `registrada como ${kind ?? "movimiento"}`
                     : "sin vincular";
                   return (
-                    <button
+                    <Tooltip
                       key={d.id}
-                      onClick={() => setInvoice(d)}
-                      className="text-left inline-flex items-start gap-2 text-xs text-brand hover:underline font-semibold"
-                      title={`Cambiar el visor a la factura #${d.id}`}
+                      label={`Cambiar el visor a la factura #${d.id}`}
+                      side="top"
                     >
-                      <Receipt size={12} className="mt-0.5 flex-none" />
-                      <span>
-                        Ver factura {invoiceLabel(d)} — {status}
-                      </span>
-                    </button>
+                      <button
+                        onClick={() => setInvoice(d)}
+                        className="pressable text-left inline-flex items-start gap-2 text-[12px] text-brand hover:underline font-semibold"
+                      >
+                        <Receipt size={12} className="mt-0.5 flex-none" strokeWidth={2.2} />
+                        <span>
+                          Ver factura {invoiceLabel(d)} — {status}
+                        </span>
+                      </button>
+                    </Tooltip>
                   );
                 })}
               </div>
@@ -211,16 +227,20 @@ export default function InvoicePreviewModal({
             <div className="flex items-center justify-between mb-1">
               <KindBadge kind={invoice.kind} />
               {linkedKind && linkedMovementId != null && (
-                <button
-                  onClick={() =>
-                    setViewMovement({ kind: linkedKind, id: linkedMovementId })
-                  }
-                  title={`Ver detalle del ${linkedTitle.toLowerCase()}`}
-                  className="inline-flex items-center gap-1 text-xs text-worked-strong font-semibold hover:underline"
+                <Tooltip
+                  label={`Ver detalle del ${linkedTitle.toLowerCase()}`}
+                  side="top"
                 >
-                  <CheckCircle2 size={13} />
-                  Registrada como {linkedKind}
-                </button>
+                  <button
+                    onClick={() =>
+                      setViewMovement({ kind: linkedKind, id: linkedMovementId })
+                    }
+                    className="pressable inline-flex items-center gap-1 text-[12px] text-worked-strong font-semibold hover:underline"
+                  >
+                    <CheckCircle2 size={13} strokeWidth={2.2} />
+                    Registrada como {linkedKind}
+                  </button>
+                </Tooltip>
               )}
             </div>
             <Row label="Emisor" value={invoice.emisor_razon_social} />
@@ -259,10 +279,10 @@ export default function InvoicePreviewModal({
         <MovementQuickViewModal
           kind={viewMovement.kind}
           movementId={viewMovement.id}
-          zClass="z-[110]"
+          zIndex={110}
           onClose={() => setViewMovement(null)}
         />
       )}
-    </div>
+    </ModalShell>
   );
 }

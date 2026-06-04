@@ -8,7 +8,9 @@
  */
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertCircle,
   ArrowLeft,
   ChevronRight,
   FileText,
@@ -26,6 +28,7 @@ import type {
 } from "@/lib/types";
 import { useFileDrop } from "@/lib/useFileDrop";
 import TopBar from "@/components/TopBar";
+import Tooltip from "@/components/Tooltip";
 import { Button } from "@/components/ui";
 import FolderTree from "@/components/documents/FolderTree";
 import FolderCard from "@/components/documents/FolderCard";
@@ -179,16 +182,28 @@ export default function DocumentsPage() {
 
   return (
     <div className="relative h-full flex flex-col" {...dropHandlers}>
-      {dragOver && (
-        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center">
-          <div className="bg-brand-50/95 border-2 border-dashed border-brand rounded-xl px-8 py-6 flex flex-col items-center gap-2 shadow-3">
-            <Upload size={32} className="text-brand" />
+      {/* Drag overlay con motion + halo pulse (consistente con chat/invoices) */}
+      <AnimatePresence>
+        {dragOver && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="absolute inset-3 z-40 rounded-[18px] border-2 border-dashed border-brand bg-brand-50/90 backdrop-blur-sm flex flex-col items-center justify-center pointer-events-none"
+          >
+            <div className="w-14 h-14 rounded-full bg-brand text-white grid place-items-center mb-3 shadow-glow-brand animate-brand-pulse">
+              <Upload size={22} strokeWidth={2.4} />
+            </div>
             <span className="text-base font-bold text-brand">
               Soltá para subir el documento
             </span>
-          </div>
-        </div>
-      )}
+            <span className="text-sm text-fg-3 mt-1">
+              Sia podrá leerlo después para responder preguntas sobre él
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <TopBar
         title="Documentos"
@@ -206,7 +221,7 @@ export default function DocumentsPage() {
 
       <div className="flex-1 flex min-h-0">
         {/* Sidebar carpetas */}
-        <aside className="w-64 flex-none border-r border-line bg-surface">
+        <aside className="w-64 flex-none border-r border-line/40 bg-bg-deep/40 backdrop-blur-sm">
           <FolderTree
             folders={folders}
             selectedFolderId={selectedFolderId}
@@ -220,51 +235,55 @@ export default function DocumentsPage() {
         {/* Main */}
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           {/* Breadcrumbs + búsqueda global */}
-          <div className="flex items-center justify-between px-6 py-3 border-b border-line bg-surface">
-            <div className="flex items-center gap-2 text-sm min-w-0 flex-1">
-              {/* Back: sube al folder padre (o a raíz). Deshabilitado si ya
-                  estás en raíz o estás en búsqueda global. */}
+          <div className="flex items-center justify-between px-6 py-3 border-b border-line/40">
+            <div className="flex items-center gap-2 text-[13px] min-w-0 flex-1">
               {(() => {
                 const canGoBack = !globalSearch && selectedFolderId !== null;
                 const parentId = selectedFolder?.parent_folder_id ?? null;
                 return (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedFolderId(parentId)}
-                    disabled={!canGoBack}
-                    title={canGoBack ? "Volver a la carpeta anterior" : "Ya estás en la raíz"}
-                    className="flex-none w-7 h-7 grid place-items-center rounded-md text-fg-3 hover:bg-bg-deep hover:text-fg-1 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-fg-3 disabled:cursor-default transition-colors"
-                    aria-label="Volver"
+                  <Tooltip
+                    label={
+                      canGoBack
+                        ? "Volver a la carpeta anterior"
+                        : "Ya estás en la raíz"
+                    }
+                    side="bottom"
                   >
-                    <ArrowLeft size={16} />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFolderId(parentId)}
+                      disabled={!canGoBack}
+                      className="pressable flex-none w-7 h-7 grid place-items-center rounded-md text-fg-3 hover:bg-bg-deep hover:text-fg-1 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-fg-3 disabled:cursor-default transition-colors"
+                      aria-label="Volver"
+                    >
+                      <ArrowLeft size={14} strokeWidth={2.2} />
+                    </button>
+                  </Tooltip>
                 );
               })()}
 
               {globalSearch ? (
-                <span className="text-fg-2 font-semibold">
-                  Búsqueda global
-                </span>
+                <span className="text-fg-1 font-bold">Búsqueda global</span>
               ) : breadcrumbs.length === 0 ? (
-                <span className="text-fg-2 font-semibold">Raíz</span>
+                <span className="text-fg-1 font-bold">Raíz</span>
               ) : (
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => setSelectedFolderId(null)}
-                    className="text-fg-3 hover:text-fg-1 truncate"
+                    className="text-fg-3 hover:text-fg-1 truncate transition-colors"
                   >
                     Raíz
                   </button>
                   {breadcrumbs.map((f, idx) => (
                     <span key={f.id} className="flex items-center gap-1.5 min-w-0">
-                      <ChevronRight size={12} className="text-fg-3 flex-none" />
+                      <ChevronRight size={11} className="text-fg-3 flex-none" />
                       <button
                         type="button"
                         onClick={() => setSelectedFolderId(f.id)}
-                        className={`truncate ${
+                        className={`truncate transition-colors ${
                           idx === breadcrumbs.length - 1
-                            ? "text-fg-1 font-semibold"
+                            ? "text-fg-1 font-bold"
                             : "text-fg-3 hover:text-fg-1"
                         }`}
                       >
@@ -275,41 +294,42 @@ export default function DocumentsPage() {
                 </div>
               )}
             </div>
-            <label className="flex items-center gap-2 text-xs text-fg-3 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[11px] text-fg-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.checked)}
-                className="accent-brand"
+                className="accent-brand cursor-pointer"
               />
-              Buscar en todas las carpetas
+              <span className="font-medium">Buscar en todas las carpetas</span>
             </label>
           </div>
 
-          {/* Filtros */}
-          <div className="flex items-center gap-2 px-6 py-3 border-b border-line bg-surface flex-wrap">
+          {/* Filtros — bg-surface tinted con border sutil */}
+          <div className="flex items-center gap-2 px-6 py-3 border-b border-line/40 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
               <Search
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-3"
+                size={13}
+                strokeWidth={2.2}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-3 pointer-events-none"
               />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Buscar por nombre o descripción…"
-                className="w-full pl-9 pr-3 h-9 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+                className="w-full pl-9 pr-3 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
               />
             </div>
             <input
               value={extension}
               onChange={(e) => setExtension(e.target.value)}
               placeholder="Extensión (pdf, jpg…)"
-              className="w-36 px-3 h-9 text-sm rounded-md border border-line bg-surface text-fg-1 font-mono focus:outline-none focus:border-brand"
+              className="w-36 px-3 h-9 text-[13px] font-mono rounded-md border border-line-2 bg-bg-deep text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
             />
             <select
               value={scopeFilter}
               onChange={(e) => setScopeFilter(e.target.value as DocumentScope | "")}
-              className="w-40 px-2 h-9 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+              className="w-40 px-2 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer"
             >
               <option value="">Todos los alcances</option>
               <option value="general">General</option>
@@ -320,28 +340,34 @@ export default function DocumentsPage() {
             <select
               value={vencFilter}
               onChange={(e) => setVencFilter(e.target.value as VencFilter)}
-              className="w-44 px-2 h-9 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
+              className="w-44 px-2 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer"
             >
               <option value="todos">Vencimiento: todos</option>
               <option value="vencidos">Vencidos</option>
               <option value="proximos_30">Vencen en ≤30 días</option>
             </select>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="text-xs font-semibold text-fg-3 hover:text-fg-1 px-2 inline-flex items-center gap-1"
-              >
-                <X size={12} />
-                Limpiar
-              </button>
-            )}
+            <AnimatePresence>
+              {hasActiveFilters && (
+                <motion.button
+                  initial={{ opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.92 }}
+                  transition={{ duration: 0.18 }}
+                  type="button"
+                  onClick={clearFilters}
+                  className="pressable inline-flex items-center gap-1.5 px-3 h-9 rounded-pill text-[12px] font-semibold text-not-worked-strong bg-not-worked-bg/40 hover:bg-not-worked-bg/70 transition-colors"
+                >
+                  <X size={12} />
+                  Limpiar
+                </motion.button>
+              )}
+            </AnimatePresence>
           </div>
 
-          {/* Chips de buses */}
+          {/* Chips de buses — chipClass consistente */}
           {buses.length > 0 && (
-            <div className="flex items-center gap-1.5 px-6 py-2 border-b border-line bg-bg-deep overflow-x-auto">
-              <span className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] flex-none">
+            <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line/40 bg-bg-deep/40 overflow-x-auto">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] flex-none">
                 Buses:
               </span>
               {buses.map((b) => {
@@ -351,10 +377,10 @@ export default function DocumentsPage() {
                     key={b.id}
                     type="button"
                     onClick={() => toggleBusFilter(b.id)}
-                    className={`px-2.5 py-1 text-[11px] font-mono font-bold lowercase rounded-pill border transition-colors flex-none ${
+                    className={`pressable px-2.5 py-1 text-[11px] font-mono font-bold lowercase rounded-pill transition-all duration-150 flex-none ${
                       active
-                        ? "bg-brand text-white border-brand"
-                        : "bg-surface text-fg-2 border-line hover:border-brand-200"
+                        ? "bg-brand text-white shadow-glow-brand"
+                        : "bg-bg-deep text-fg-2 border border-line-2 hover:text-fg-1 hover:bg-surface-2"
                     }`}
                   >
                     {b.alias}
@@ -366,24 +392,33 @@ export default function DocumentsPage() {
 
           {/* Lista */}
           <div className="flex-1 overflow-auto p-6">
-            {documentsQuery.error && (
-              <div className="bg-not-worked-bg border border-not-worked text-not-worked-strong rounded-md p-4 text-sm mb-4">
-                Error cargando los documentos:{" "}
-                {(documentsQuery.error as Error).message}
-              </div>
-            )}
+            <AnimatePresence>
+              {documentsQuery.error && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.2 }}
+                  className="flex items-start gap-2.5 px-4 py-3 rounded-md bg-not-worked-bg/60 border border-not-worked/30 text-[13px] text-not-worked-strong mb-4"
+                >
+                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                  <span className="flex-1 leading-snug">
+                    Error cargando los documentos:{" "}
+                    {(documentsQuery.error as Error).message}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {(() => {
               if (documentsQuery.isLoading) {
                 return (
-                  <div className="bg-surface rounded-[16px] border border-line p-10 text-center text-fg-3">
+                  <div className="bg-surface rounded-[18px] border border-line p-10 text-center text-fg-3 italic">
                     Cargando documentos…
                   </div>
                 );
               }
 
-              // Mostramos carpetas solo cuando estás navegando, no cuando estás
-              // filtrando o buscando global (ahí solo importan documentos).
               const showFolders =
                 !hasActiveFilters && !globalSearch && subFolders.length > 0;
 
@@ -402,15 +437,17 @@ export default function DocumentsPage() {
                 <div className="flex flex-col gap-6">
                   {showFolders && (
                     <section>
-                      <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3 px-1">
-                        Carpetas · {subFolders.length}
-                      </div>
+                      <SectionLabel
+                        label="Carpetas"
+                        count={subFolders.length}
+                      />
                       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                        {subFolders.map((f) => (
+                        {subFolders.map((f, i) => (
                           <FolderCard
                             key={f.id}
                             folder={f}
                             childCount={childCountByFolderId.get(f.id) ?? 0}
+                            index={i}
                             onOpen={() => setSelectedFolderId(f.id)}
                           />
                         ))}
@@ -419,22 +456,26 @@ export default function DocumentsPage() {
                   )}
 
                   <section>
-                    <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3 px-1">
-                      {documents.length === 0
-                        ? "Sin documentos en esta carpeta"
-                        : `Documentos · ${documents.length}`}
-                    </div>
+                    <SectionLabel
+                      label={
+                        documents.length === 0
+                          ? "Sin documentos en esta carpeta"
+                          : "Documentos"
+                      }
+                      count={documents.length > 0 ? documents.length : undefined}
+                    />
                     {documents.length === 0 ? (
-                      <div className="bg-surface rounded-[16px] border border-line p-6 text-center text-sm text-fg-3">
+                      <div className="bg-surface rounded-[18px] border border-line p-6 text-center text-[13px] text-fg-3 italic">
                         Entrá a una subcarpeta o subí un archivo aquí.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                        {documents.map((d) => (
+                        {documents.map((d, i) => (
                           <DocumentCard
                             key={d.id}
                             document={d}
                             busesById={busesById}
+                            index={i}
                             onClick={() => setSelected(d)}
                           />
                         ))}
@@ -486,6 +527,34 @@ function buildBreadcrumbs(folders: Folder[], folderId: number | null): Folder[] 
   return path;
 }
 
+/** Label de sección con count opcional (consistente con DayDetail/Calendar) */
+function SectionLabel({
+  label,
+  count,
+}: {
+  label: string;
+  count?: number;
+}) {
+  return (
+    <div className="flex items-center gap-2 mb-3 px-1">
+      <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
+        {label}
+      </span>
+      {count !== undefined && count > 0 && (
+        <motion.span
+          key={count}
+          initial={{ opacity: 0, scale: 0.85 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.18 }}
+          className="inline-flex items-center font-mono tabular text-[11px] font-bold text-brand bg-brand-50 border border-brand/15 rounded-pill px-2 py-0.5"
+        >
+          {count}
+        </motion.span>
+      )}
+    </div>
+  );
+}
+
 function EmptyState({
   hasActiveFilters,
   folderName,
@@ -496,19 +565,34 @@ function EmptyState({
   onUpload: () => void;
 }) {
   return (
-    <div className="bg-surface rounded-[16px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center">
-      <div className="w-16 h-16 rounded-full bg-brand-50 grid place-items-center text-brand">
-        <FileText size={30} />
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center"
+    >
+      <div className="relative w-16 h-16">
+        <span
+          className="absolute inset-0 rounded-full animate-brand-pulse"
+          style={{
+            background:
+              "radial-gradient(circle, rgb(20 82 94 / 0.18) 0%, transparent 70%)",
+          }}
+          aria-hidden
+        />
+        <div className="relative w-full h-full rounded-full bg-brand-50 border border-brand/15 grid place-items-center text-brand">
+          <FileText size={28} strokeWidth={2.2} />
+        </div>
       </div>
       <div>
-        <div className="text-lg font-bold text-fg-1">
+        <div className="text-[18px] font-bold text-ink tracking-tightest">
           {hasActiveFilters
             ? "No hay documentos con esos filtros"
             : folderName
             ? `"${folderName}" está vacía`
             : "Todavía no subiste ningún documento"}
         </div>
-        <div className="text-sm text-fg-3 mt-1 max-w-md">
+        <div className="text-[13.5px] text-fg-3 mt-1.5 max-w-md leading-snug">
           Subí cualquier archivo (PDF, foto, Word, Excel…). Sia podrá leerlo
           después para responder preguntas sobre vencimientos, datos del bus, etc.
         </div>
@@ -518,6 +602,6 @@ function EmptyState({
           Subir documento
         </Button>
       )}
-    </div>
+    </motion.div>
   );
 }

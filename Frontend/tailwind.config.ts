@@ -2,6 +2,8 @@ import type { Config } from "tailwindcss";
 
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  // class-based dark mode — togglearemos `.dark` en <html> desde useTheme.
+  darkMode: "class",
   theme: {
     extend: {
       colors: {
@@ -15,6 +17,8 @@ export default {
           500: "var(--teal-500)",
           600: "var(--teal-600)",
           700: "var(--teal-700)",
+          // Hi: variante con luminosidad mayor para hover en modo claro
+          hi: "var(--teal-hi)",
         },
         ink: {
           DEFAULT: "var(--ink)",
@@ -57,15 +61,46 @@ export default {
           DEFAULT: "var(--warn)",
           bg: "var(--warn-bg)",
         },
+        info: {
+          DEFAULT: "var(--info)",
+          bg: "var(--info-bg)",
+        },
+        glass: {
+          DEFAULT: "var(--glass-bg)",
+          strong: "var(--glass-bg-strong)",
+          thin: "var(--glass-bg-thin)",
+          tinted: "var(--glass-bg-tinted)",
+        },
       },
       fontFamily: {
-        sans: ['"Manrope"', "ui-sans-serif", "system-ui", "sans-serif"],
+        // Inter — estilo Apple/SF Pro free. SF stack como fallback para
+        // que en Mac/Safari se vea idéntico aún si Inter no carga.
+        sans: [
+          '"Inter"',
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI"',
+          "sans-serif",
+        ],
         mono: ['"JetBrains Mono"', "ui-monospace", "Menlo", "monospace"],
       },
+      fontSize: {
+        // Escala "respiraría": hi-density UI necesita 13-14px, pero el
+        // user quiere algo más generoso (similar Apple). Manteniendo 1rem
+        // = 15.5px (set en index.css), las escalas funcionan naturalmente.
+      },
+      letterSpacing: {
+        tightest: "-0.02em",
+        tighter: "-0.015em",
+        tight: "-0.011em",
+      },
       borderRadius: {
-        sm: "4px",
+        sm: "6px",
         md: "12px",
         lg: "20px",
+        xl: "28px",
         pill: "999px",
       },
       boxShadow: {
@@ -73,14 +108,34 @@ export default {
         2: "var(--shadow-2)",
         3: "var(--shadow-3)",
         mic: "var(--shadow-mic)",
+        // Glows ambient — para realzar elementos brand
+        "glow-brand": "var(--shadow-glow-brand)",
+        "glow-soft": "var(--shadow-glow-soft)",
+        // Focus ring accesible
+        "ring-focus": "var(--ring-focus)",
+      },
+      backgroundImage: {
+        // Gradient meshes para fondos ambient
+        "mesh-1": "var(--gradient-mesh-1)",
+        "mesh-sia": "var(--gradient-mesh-sia)",
       },
       spacing: {
         mic: "96px",
         tap: "48px",
         "tab-bar": "72px",
+        // Sidebar widths
+        "sidebar-collapsed": "64px",
+        "sidebar-expanded": "240px",
       },
       transitionTimingFunction: {
         "out-soft": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        // Springy elegante para layout cambios
+        "out-spring": "cubic-bezier(0.34, 1.56, 0.64, 1)",
+      },
+      transitionDuration: {
+        "120": "120ms",
+        "280": "280ms",
+        "420": "420ms",
       },
     },
   },

@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Eye, Loader2, Receipt, Search, Upload, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice } from "@/lib/types";
-import { Amount, Button, IconButton } from "@/components/ui";
+import { Amount, Button, IconButton, ModalShell } from "@/components/ui";
+import Tooltip from "@/components/Tooltip";
 import InvoicePreviewModal from "./InvoicePreviewModal";
 import { FILE_KIND_ICON, formatDate, invoiceLabel } from "./shared";
 
@@ -55,19 +56,21 @@ export default function PickInvoiceModal({
     mode === "replace" ? "Reemplazar la factura" : "Elegir una factura";
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[640px] max-w-[95vw] max-h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line flex-none">
-          <h3 className="m-0 text-lg font-bold">{title}</h3>
+    <ModalShell open={true} onClose={onClose} zIndex={80}>
+      <div className="relative w-[640px] max-w-[95vw] max-h-[90vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line/40 flex-none">
+          <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
+            {title}
+          </h3>
           <IconButton
-            icon={<X size={18} />}
+            icon={<X size={16} />}
             onClick={onClose}
             ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
           />
         </div>
 
-        <div className="p-4 flex flex-col gap-3 border-b border-line flex-none">
+        <div className="p-4 flex flex-col gap-3 border-b border-line/40 flex-none">
           <p className="text-sm text-fg-2 m-0">
             {mode === "replace"
               ? "Elegí una factura ya subida (sin vincular) para usar en lugar de la actual, o subí una foto nueva."
@@ -160,13 +163,15 @@ export default function PickInvoiceModal({
                       <Amount value={inv.monto_total} size="sm" prefix="S/" />
                     </div>
                   )}
-                  <button
-                    onClick={() => setPreviewInvoice(inv)}
-                    title="Previsualizar"
-                    className="flex-none w-9 h-9 grid place-items-center rounded border border-line bg-surface hover:bg-surface-2 text-fg-3 hover:text-fg-1 transition-colors"
-                  >
-                    <Eye size={15} />
-                  </button>
+                  <Tooltip label="Previsualizar" side="top">
+                    <button
+                      onClick={() => setPreviewInvoice(inv)}
+                      className="pressable flex-none w-9 h-9 grid place-items-center rounded-md border border-line-2 bg-surface hover:bg-bg-deep text-fg-3 hover:text-fg-1 transition-colors"
+                      aria-label="Previsualizar factura"
+                    >
+                      <Eye size={15} strokeWidth={2.2} />
+                    </button>
+                  </Tooltip>
                   <Button
                     variant="primary"
                     icon={<Receipt size={14} />}
@@ -184,10 +189,10 @@ export default function PickInvoiceModal({
       {previewInvoice && (
         <InvoicePreviewModal
           invoice={previewInvoice}
-          zClass="z-[100]"
+          zIndex={100}
           onClose={() => setPreviewInvoice(null)}
         />
       )}
-    </div>
+    </ModalShell>
   );
 }

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { motion } from "framer-motion";
 import {
   Bar,
   BarChart,
@@ -19,6 +20,27 @@ const METRIC_LABELS: Record<Metric, string> = {
   ganancia_liquida: "Ganancia líquida",
   ganancia_bruta: "Ingresos",
   total_gastos: "Gastos",
+};
+
+/** Pill consistente con FilterBar. */
+function pillClass(active: boolean): string {
+  return [
+    "px-2.5 py-1 rounded-pill text-xs font-bold transition-all duration-150 pressable",
+    active
+      ? "bg-brand text-white shadow-glow-brand"
+      : "bg-bg-deep text-fg-2 border border-line-2 hover:text-fg-1 hover:bg-surface-2",
+  ].join(" ");
+}
+
+/** Estilo de tooltip glass-strong — coherente con TrendChart. */
+const TOOLTIP_STYLE: React.CSSProperties = {
+  background: "var(--glass-bg-strong)",
+  backdropFilter: "var(--glass-blur)",
+  WebkitBackdropFilter: "var(--glass-blur)",
+  border: "1px solid var(--glass-border)",
+  borderRadius: 10,
+  fontSize: 12,
+  boxShadow: "var(--shadow-2)",
 };
 
 export default function YearOverYearChart({ data }: { data: DashboardYearOverYear }) {
@@ -42,7 +64,12 @@ export default function YearOverYearChart({ data }: { data: DashboardYearOverYea
   }, [chartData]);
 
   return (
-    <div className="bg-surface rounded-[16px] border border-line shadow-1 p-5">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-5"
+    >
       <div className="flex items-start justify-between mb-3 flex-wrap gap-3">
         <div>
           <div className="flex items-center gap-2 text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-0.5">
@@ -58,16 +85,12 @@ export default function YearOverYearChart({ data }: { data: DashboardYearOverYea
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           {(Object.keys(METRIC_LABELS) as Metric[]).map((m) => (
             <button
               key={m}
               onClick={() => setMetric(m)}
-              className={`px-2.5 py-1 rounded-pill text-xs font-bold transition-colors ${
-                metric === m
-                  ? "bg-ink text-white"
-                  : "bg-bg text-fg-2 border border-line hover:bg-surface-2"
-              }`}
+              className={pillClass(metric === m)}
             >
               {METRIC_LABELS[m]}
             </button>
@@ -82,12 +105,18 @@ export default function YearOverYearChart({ data }: { data: DashboardYearOverYea
             margin={{ top: 8, right: 16, left: 4, bottom: 4 }}
             barGap={4}
           >
-            <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" vertical={false} />
+            <CartesianGrid
+              stroke="var(--line)"
+              strokeDasharray="2 4"
+              strokeOpacity={0.6}
+              vertical={false}
+            />
             <XAxis
               dataKey="label"
               tick={{ fill: "var(--fg-3)", fontSize: 11 }}
-              axisLine={{ stroke: "var(--line)" }}
+              axisLine={{ stroke: "var(--line-2)" }}
               tickLine={false}
+              dy={4}
             />
             <YAxis
               tick={{ fill: "var(--fg-3)", fontSize: 11 }}
@@ -97,22 +126,18 @@ export default function YearOverYearChart({ data }: { data: DashboardYearOverYea
               width={48}
             />
             <Tooltip
-              contentStyle={{
-                background: "var(--surface)",
-                border: "1px solid var(--line)",
-                borderRadius: 8,
-                fontSize: 12,
-                fontFamily: "Manrope",
-                boxShadow: "var(--shadow-2)",
-              }}
+              contentStyle={TOOLTIP_STYLE}
               labelStyle={{ fontWeight: 700, color: "var(--ink)" }}
+              cursor={{ fill: "var(--bg-deep)", opacity: 0.5 }}
               formatter={((v: unknown, name: unknown) => [
                 formatSoles(Number(v)),
-                name === "current" ? String(data.current_year) : String(data.previous_year),
+                name === "current"
+                  ? String(data.current_year)
+                  : String(data.previous_year),
               ]) as never}
             />
             <Legend
-              wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
+              wrapperStyle={{ fontSize: 12, paddingTop: 12 }}
               iconType="circle"
               formatter={(v) => (
                 <span className="text-fg-2">
@@ -122,20 +147,25 @@ export default function YearOverYearChart({ data }: { data: DashboardYearOverYea
             />
             <Bar
               dataKey="previous"
-              fill="var(--fg-4)"
-              radius={[4, 4, 0, 0]}
+              fill="var(--line-2)"
+              radius={[6, 6, 0, 0]}
               maxBarSize={28}
+              animationDuration={520}
+              animationEasing="ease-out"
             />
             <Bar
               dataKey="current"
               fill="var(--teal-400)"
-              radius={[4, 4, 0, 0]}
+              radius={[6, 6, 0, 0]}
               maxBarSize={28}
+              animationDuration={520}
+              animationBegin={80}
+              animationEasing="ease-out"
             />
           </BarChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </motion.div>
   );
 }
 

@@ -95,43 +95,53 @@ export interface ExpiryBadgeInfo {
   fullLabel: string;
 }
 
-/** Etiqueta de vencimiento — formato COMPACTO para tarjetas en grid donde
- * el espacio horizontal es escaso. Para texto detallado usar el `fullLabel`
- * en un tooltip o el header del modal de detalle. */
+/** Etiqueta de vencimiento — formato COMPACTO para tarjetas en grid.
+ * Tonos sutiles del rediseño (bg-tinted/60, sin border duro). */
 export function expiryBadge(iso: string | null | undefined): ExpiryBadgeInfo | null {
   const d = daysUntil(iso);
   if (d === null) return null;
 
   if (d < 0) {
     const abs = Math.abs(d);
-    // Compacto: "Vencido" (corto si pasaron muchos días); en cards más \
-    // espaciosas mostramos el detalle.
     const compact = abs <= 30
       ? `Vencido hace ${abs}d`
       : "Vencido";
     return {
       label: compact,
       fullLabel: `Vencido hace ${abs} ${abs === 1 ? "día" : "días"}`,
-      tone: "bg-not-worked-bg text-not-worked-strong",
+      tone: "bg-not-worked-bg/70 text-not-worked-strong",
     };
   }
   if (d === 0) {
     return {
       label: "Vence hoy",
       fullLabel: "Vence hoy",
-      tone: "bg-warn-bg text-warn",
+      tone: "bg-warn-bg/70 text-warn",
     };
   }
   if (d <= 30) {
     return {
       label: `Vence en ${d}d`,
       fullLabel: `Vence en ${d} ${d === 1 ? "día" : "días"}`,
-      tone: "bg-warn-bg text-warn",
+      tone: "bg-warn-bg/70 text-warn",
     };
   }
   return {
     label: formatDate(iso ?? null),
     fullLabel: `Vence ${formatDate(iso ?? null)}`,
-    tone: "bg-bg text-fg-2 border border-line",
+    tone: "bg-bg-deep text-fg-2 border border-line-2",
   };
+}
+
+/** Devuelve el color "stripe" sutil del tipo de archivo, para usar como
+ * borde izquierdo en DocumentCard (consistencia con DayCell del calendar). */
+export function stripeForExtension(extension: string): string {
+  const ext = extension.toLowerCase();
+  if (ext === "pdf") return "bg-red-500/50";
+  if (["docx", "doc"].includes(ext)) return "bg-blue-500/50";
+  if (["xlsx", "xls", "xlsm", "csv"].includes(ext)) return "bg-emerald-500/50";
+  if (["pptx", "ppt"].includes(ext)) return "bg-orange-500/50";
+  if (IMAGE_EXTENSIONS.has(ext)) return "bg-violet-500/50";
+  if (["xml", "json"].includes(ext)) return "bg-amber-500/50";
+  return "bg-line-2";
 }

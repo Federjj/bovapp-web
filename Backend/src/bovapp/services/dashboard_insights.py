@@ -18,20 +18,22 @@ Costo aprox por llamada: $0.001-0.003 (gpt-5.4-mini, 800 tokens out).
 from __future__ import annotations
 
 import calendar as cal
+import hashlib
 import json
 import logging
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Awaitable, Callable
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.models import (
     Bus,
     DailyRecord,
+    DashboardInsightCache,
     Expense,
     ExpenseBus,
     ExpenseScope,
@@ -309,6 +311,141 @@ class InsightResult:
     period_hasta: str | None
     markdown: str
     snapshot: dict[str, Any]
+    # Fase 14.A — populated por el orquestador `_cached_or_generate`.
+    # `generated_at` = cuándo se guardó/regeneró en cache.
+    # `cached` = True si esta llamada NO disparó al LLM (vino de cache).
+    generated_at: datetime | None = None
+    cached: bool = False
+
+
+# ─────────────────────────────── Cache helpers ───────────────────────────────
+# Fase 14.A: cache server-side para evitar quemar tokens en cada reload.
+#
+# Cada insight se identifica por (user_id, kind, params_hash). El hash es
+# sha256 del JSON canonical de los params — así dos requests con los mismos
+# inputs comparten cache.
+
+
+def _params_hash(params: dict[str, Any]) -> str:
+    """Hash canonical de los params de entrada.
+
+    Usa `sort_keys=True` + `separators=(",", ":")` para que el JSON sea
+    determinístico: {"month":5,"year":2026} y {"year":2026,"month":5} dan
+    el mismo hash.
+    """
+    canonical = json.dumps(params, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+async def _get_cached(
+    db: AsyncSession, user_id: UUID, kind: str, params_hash: str
+) -> DashboardInsightCache | None:
+    stmt = select(DashboardInsightCache).where(
+        DashboardInsightCache.user_id == user_id,
+        DashboardInsightCache.insight_kind == kind,
+        DashboardInsightCache.params_hash == params_hash,
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def _upsert_cache(
+    db: AsyncSession,
+    user_id: UUID,
+    kind: str,
+    params_hash: str,
+    result: InsightResult,
+) -> DashboardInsightCache:
+    """Guarda o reemplaza una entrada de cache.
+
+    Si force=true en el endpoint, ya borramos la fila vieja arriba — aquí
+    siempre insertamos. Hacemos un delete previo de la combinación clave
+    para garantizar idempotencia ante races.
+    """
+    await db.execute(
+        delete(DashboardInsightCache).where(
+            DashboardInsightCache.user_id == user_id,
+            DashboardInsightCache.insight_kind == kind,
+            DashboardInsightCache.params_hash == params_hash,
+        )
+    )
+    row = DashboardInsightCache(
+        user_id=user_id,
+        insight_kind=kind,
+        params_hash=params_hash,
+        markdown=result.markdown,
+        snapshot_json=result.snapshot,
+        period_desde=_iso_to_dt(result.period_desde),
+        period_hasta=_iso_to_dt(result.period_hasta),
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+def _iso_to_dt(s: str | None) -> datetime | None:
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+async def _cached_or_generate(
+    db: AsyncSession,
+    *,
+    user_id: UUID,
+    kind: str,
+    params: dict[str, Any],
+    generator: Callable[[], Awaitable[InsightResult]],
+    force: bool = False,
+) -> InsightResult:
+    """Orquestador del cache.
+
+    - Si `force=False` y hay cache → devuelve el cache (cached=True).
+    - Si `force=True` o no hay cache → llama al generator → upsert → devuelve
+      (cached=False).
+
+    El generator es una closure que llama al LLM real (monthly_analysis,
+    recommendations, forecast_insights). No expone la sesión, así que pasamos
+    `db` por separado.
+    """
+    h = _params_hash(params)
+
+    if not force:
+        cached = await _get_cached(db, user_id, kind, h)
+        if cached is not None:
+            return InsightResult(
+                kind=cached.insight_kind,
+                period_desde=cached.period_desde.isoformat() if cached.period_desde else None,
+                period_hasta=cached.period_hasta.isoformat() if cached.period_hasta else None,
+                markdown=cached.markdown,
+                snapshot=cached.snapshot_json,
+                generated_at=cached.generated_at,
+                cached=True,
+            )
+
+    # Cache miss o force=True → llamar al LLM.
+    result = await generator()
+
+    # Si el LLM devolvió vacío (fallback path) no pisamos el cache previo
+    # ni guardamos una entrada vacía — sólo en force=True con vacío
+    # eliminamos el cache para no servir info stale.
+    if not result.markdown:
+        if force:
+            await db.execute(
+                delete(DashboardInsightCache).where(
+                    DashboardInsightCache.user_id == user_id,
+                    DashboardInsightCache.insight_kind == kind,
+                    DashboardInsightCache.params_hash == h,
+                )
+            )
+            await db.commit()
+        return result
+
+    row = await _upsert_cache(db, user_id, kind, h, result)
+    return replace(result, generated_at=row.generated_at, cached=False)
 
 
 async def monthly_analysis(
@@ -449,4 +586,63 @@ en lo que SÍ se puede decir.
         period_hasta=f"{last['year']}-{last['month']:02d}-{last_day:02d}",
         markdown=md,
         snapshot={"trend": trend},
+    )
+
+
+# ──────────────────────── Public API con cache (Fase 14.A) ────────────────────
+# Estos son los wrappers que usan los endpoints. Si querés llamar al LLM
+# directamente (uncached), usá monthly_analysis / recommendations /
+# forecast_insights de arriba.
+
+
+async def monthly_analysis_cached(
+    db: AsyncSession,
+    user_id: UUID,
+    year: int,
+    month: int,
+    *,
+    force: bool = False,
+) -> InsightResult:
+    return await _cached_or_generate(
+        db,
+        user_id=user_id,
+        kind="monthly_analysis",
+        params={"year": year, "month": month},
+        generator=lambda: monthly_analysis(db, user_id, year, month),
+        force=force,
+    )
+
+
+async def recommendations_cached(
+    db: AsyncSession,
+    user_id: UUID,
+    desde: date,
+    hasta: date,
+    *,
+    force: bool = False,
+) -> InsightResult:
+    return await _cached_or_generate(
+        db,
+        user_id=user_id,
+        kind="recommendations",
+        params={"desde": desde.isoformat(), "hasta": hasta.isoformat()},
+        generator=lambda: recommendations(db, user_id, desde, hasta),
+        force=force,
+    )
+
+
+async def forecast_insights_cached(
+    db: AsyncSession,
+    user_id: UUID,
+    months_lookback: int = 12,
+    *,
+    force: bool = False,
+) -> InsightResult:
+    return await _cached_or_generate(
+        db,
+        user_id=user_id,
+        kind="forecast",
+        params={"months_lookback": months_lookback},
+        generator=lambda: forecast_insights(db, user_id, months_lookback),
+        force=force,
     )

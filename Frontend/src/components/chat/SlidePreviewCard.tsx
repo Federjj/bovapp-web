@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { SlidePreviewMeta } from "@/lib/types";
+import Tooltip from "@/components/Tooltip";
 
 const SLIDE_W = 1280;
 const SLIDE_H = 720;
@@ -254,15 +255,16 @@ export default function SlidePreviewCard({
         </div>
 
         {/* Botón "agrandar" — esquina superior derecha */}
-        <button
-          type="button"
-          onClick={() => setFullscreen(true)}
-          className="absolute right-2 top-2 w-8 h-8 grid place-items-center rounded-full bg-white/95 backdrop-blur shadow-2 text-ink hover:bg-white transition-colors"
-          aria-label="Agrandar slide"
-          title="Ver más grande"
-        >
-          <Maximize2 size={14} />
-        </button>
+        <Tooltip label="Ver más grande" side="left">
+          <button
+            type="button"
+            onClick={() => setFullscreen(true)}
+            className="pressable absolute right-2 top-2 w-8 h-8 grid place-items-center rounded-full bg-white/95 backdrop-blur shadow-2 text-ink hover:bg-white transition-colors"
+            aria-label="Agrandar slide"
+          >
+            <Maximize2 size={14} strokeWidth={2.2} />
+          </button>
+        </Tooltip>
 
         {/* Flechas de navegación — solo si hay más de un slide */}
         {slidesCount > 1 && (

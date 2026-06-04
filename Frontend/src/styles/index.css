@@ -3,24 +3,232 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================
+ * Base — Fase 13.1
+ * Escala base subida a 15.5px (Tailwind text-base = 1rem). Inter como
+ * sans (estilo Apple/SF Pro). Antialias + features ON para tabular nums
+ * y kerning natural.
+ * ============================================================ */
+
+html {
+  /* 15.5px base — más respiración sin romper layouts existentes.
+     Si necesitamos volver a 14px en algún componente puntual: text-[14px]. */
+  font-size: 15.5px;
+}
+
 @layer base {
   * { box-sizing: border-box; }
   html, body, #root { height: 100%; }
+
   body {
-    font-family: var(--font-sans, "Manrope", system-ui, sans-serif);
+    font-family: "Inter", ui-sans-serif, system-ui, -apple-system,
+      BlinkMacSystemFont, "Segoe UI", sans-serif;
     color: var(--fg-1);
     background: var(--bg);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    /* Feature set "estilo Apple": ligaduras + kerning */
+    font-feature-settings: "ss01", "cv11", "kern";
+    font-variant-ligatures: common-ligatures;
+  }
+
+  /* Headings con peso visual más fuerte */
+  h1, h2, h3, h4 {
+    font-weight: 700;
+    letter-spacing: -0.011em;
+    color: var(--ink);
   }
 }
 
 @layer utilities {
   .tabular { font-variant-numeric: tabular-nums; }
+
+  /* Glass morphism — backdrop blur con border sutil */
   .glass {
     background: var(--glass-bg);
     -webkit-backdrop-filter: var(--glass-blur);
     backdrop-filter: var(--glass-blur);
-    border: 1px solid rgba(255, 255, 255, 0.55);
+    border: 1px solid var(--glass-border);
   }
+  .glass-strong {
+    background: var(--glass-bg-strong);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+  }
+  .glass-tinted {
+    background: var(--glass-bg-tinted);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+  }
+
+  /* Ambient mesh gradient para fondos de página */
+  .ambient-mesh {
+    background-image: var(--gradient-mesh-1);
+    background-attachment: fixed;
+  }
+  .ambient-mesh-sia {
+    background-image: var(--gradient-mesh-sia);
+    background-attachment: fixed;
+  }
+
+  /* Glow utilities para realzar elementos brand */
+  .glow-brand { box-shadow: var(--shadow-glow-brand); }
+  .glow-soft { box-shadow: var(--shadow-glow-soft); }
+
+  /* Ring focus accesible */
+  .ring-focus:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-focus);
+  }
+
+  /* Click feedback estándar — coherente en toda la app */
+  .pressable {
+    transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .pressable:active { transform: scale(0.97); }
+}
+
+/* ============================================================
+ * Animaciones globales reutilizables
+ * ============================================================ */
+
+@keyframes ambient-float {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50%      { transform: translate(2%, -1%) rotate(0.5deg); }
+}
+
+@keyframes brand-pulse {
+  0%, 100% { box-shadow: var(--shadow-glow-brand); }
+  50%      { box-shadow: var(--shadow-glow-soft); }
+}
+
+/* ============================================================
+ * Warmth ("True Tone"-style screen tint).
+ *
+ * Implementado vía overlay con `mix-blend-mode: multiply` en body::after.
+ * Esto simula FÍSICAMENTE lo que hace una lente amarilla / blue-light
+ * filter: cada píxel se multiplica por el color del overlay.
+ *
+ * Por qué no `filter: sepia()`:
+ *  - sepia() en blanco puro (#FFFFFF) apenas lo cambia (#FFFFEF) → cards
+ *    blancas seguían viéndose "frías". multiply tinta TODO uniformemente.
+ *
+ * Componible con light/dark mode — multiply siempre oscurece (correcto:
+ * los lentes amarillos también bloquean algo de luz).
+ *
+ * Transición lenta del background-color para que el cambio sea orgánico.
+ * ============================================================ */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  mix-blend-mode: multiply;
+  background-color: transparent;
+  transition: background-color 400ms ease-out;
+}
+html.warmth-low body::after {
+  /* Amber sutil, ~20% opacity → tinte perceptible pero no agresivo */
+  background-color: rgba(255, 230, 170, 0.22);
+}
+html.warmth-medium body::after {
+  /* Amber claro, ~35% opacity → cálido evidente, tipo lentes blue-block */
+  background-color: rgba(255, 210, 130, 0.40);
+}
+html.warmth-high body::after {
+  /* Amber fuerte, ~52% opacity → Gucci yellow glasses level */
+  background-color: rgba(255, 185, 85, 0.55);
+}
+
+/* Shimmer text — usado en el chat (PendingTurn "Sia está pensando…") y donde
+ * sea que querramos un texto que "respire" sugiriendo procesamiento. Trabaja
+ * con `background-clip: text` + un gradient que se mueve horizontalmente. */
+@keyframes chat-shimmer {
+  0%   { background-position: 200% 50%; }
+  100% { background-position: -200% 50%; }
+}
+
+.animate-ambient-float {
+  animation: ambient-float 18s ease-in-out infinite;
+}
+.animate-brand-pulse {
+  animation: brand-pulse 3s ease-in-out infinite;
+}
+
+/* Respect user preference: prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================================
+ * Scrollbar custom — flaquita + acrílica (Fase 13.2)
+ *
+ * El thumb es semitransparente y agarra blur del fondo cuando hay
+ * contenido detrás. En Firefox no hay backdrop-filter en scrollbars,
+ * pero sí el `scrollbar-width: thin` + `scrollbar-color` que ya
+ * mejora un montón vs el default.
+ * ============================================================ */
+
+/* Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+:root {
+  --scrollbar-thumb:        rgba(15, 26, 29, 0.18);
+  --scrollbar-thumb-hover:  rgba(15, 26, 29, 0.32);
+  --scrollbar-thumb-active: rgba(20, 82, 94, 0.55);
+}
+.dark {
+  --scrollbar-thumb:        rgba(232, 238, 240, 0.14);
+  --scrollbar-thumb-hover:  rgba(232, 238, 240, 0.28);
+  --scrollbar-thumb-active: rgba(78, 133, 144, 0.62);
+}
+
+/* WebKit (Chrome/Safari/Edge) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  /* Acrílico — el thumb difumina lo que tiene detrás */
+  backdrop-filter: blur(8px) saturate(140%);
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
+  /* Border transparente actúa como "padding" interno para que el thumb
+     se vea más fino sin reducir el área de click */
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  transition: background 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb-active);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Inputs / textareas con scroll también heredan el estilo flaquito */
+input::-webkit-scrollbar,
+textarea::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }

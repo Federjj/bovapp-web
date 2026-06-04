@@ -1,6 +1,22 @@
+/** GastosPage (Fase 13.8 — rediseño).
+ *
+ * Lenguaje consistente con Facturas / Dashboard / Calendar:
+ *  - Error banners con AlertCircle + tinted + AnimatePresence
+ *  - Mini-stats con eyebrows + dividers reales
+ *  - Empty state con orb pulsando + tipografía refinada
+ *  - GastoRow: stripe izquierda por scope, chips refinados,
+ *    motion entrance staggered, hover sutil con glow
+ */
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Coins, Loader2, Receipt, Upload } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  AlertCircle,
+  Coins,
+  Loader2,
+  Receipt,
+  Upload,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import type { ExpenseListFilters, ExpenseListItem, Invoice } from "@/lib/types";
 import { useFileDrop } from "@/lib/useFileDrop";
@@ -20,13 +36,10 @@ const ATTACH_ACCEPT =
 export default function GastosPage() {
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<ExpenseListFilters>({});
-  // Factura abierta en el preview modal (al tocar "Ver factura").
   const [openInvoiceId, setOpenInvoiceId] = useState<number | null>(null);
-  // Subir factura a un gasto existente.
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachTarget, setAttachTarget] = useState<number | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
-  // Duplicado exacto al subir (guardamos para reintentar con "Subir igual").
   const [dupExisting, setDupExisting] = useState<Invoice | null>(null);
   const [pendingAttach, setPendingAttach] = useState<{
     expenseId: number;
@@ -49,7 +62,6 @@ export default function GastosPage() {
     mutationFn: (vars: { expenseId: number; file: File; force?: boolean }) =>
       api.attachInvoiceToExpense(vars.expenseId, vars.file, { force: vars.force }),
     onSuccess: (res, vars) => {
-      // Duplicado exacto: avisar antes de crear.
       if (res.duplicate_of && !res.invoice) {
         setPendingAttach({ expenseId: vars.expenseId, file: vars.file });
         setDupExisting(res.duplicate_of);
@@ -59,13 +71,11 @@ export default function GastosPage() {
       setPendingAttach(null);
       setDupExisting(null);
       queryClient.invalidateQueries({ queryKey: ["expenses"] });
-      // Abrimos el preview para que revise/edite los datos del comprobante.
       if (res.invoice) setOpenInvoiceId(res.invoice.id);
     },
     onError: (e: Error) => setAttachError(e.message),
   });
 
-  // Vincular una factura ya existente (sin movimiento) en vez de subir un duplicado.
   const useExistingMutation = useMutation({
     mutationFn: (vars: { invoiceId: number; expenseId: number }) =>
       api.linkInvoiceToExpense(vars.invoiceId, vars.expenseId),
@@ -117,61 +127,79 @@ export default function GastosPage() {
       <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
         <GastoFilters filters={filters} onChange={setFilters} />
 
-        {query.error && (
-          <div className="bg-not-worked-bg border border-not-worked text-not-worked-strong rounded-md p-4 text-sm">
-            Error cargando los gastos: {(query.error as Error).message}
-          </div>
-        )}
-        {attachError && (
-          <div className="bg-not-worked-bg border border-not-worked text-not-worked-strong rounded-md p-4 text-sm">
-            No se pudo subir la factura: {attachError}
-          </div>
-        )}
-
-        {/* KPIs */}
-        {items.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-fg-2 px-1">
-            <span className="font-semibold">
-              {items.length} gasto{items.length !== 1 ? "s" : ""}
-            </span>
-            <span>
-              Total:{" "}
-              <span className="font-mono font-bold text-not-worked-strong">
-                {formatSoles(totals.total)}
+        {/* Error banners con AlertCircle + AnimatePresence */}
+        <AnimatePresence>
+          {query.error && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2 }}
+              className="flex items-start gap-2.5 px-4 py-3 rounded-md bg-not-worked-bg/60 border border-not-worked/30 text-[13px] text-not-worked-strong"
+            >
+              <AlertCircle size={16} className="shrink-0 mt-0.5" />
+              <span className="flex-1 leading-snug">
+                Error cargando los gastos: {(query.error as Error).message}
               </span>
-            </span>
-            <span className="text-fg-3">
-              {totals.conFactura} con factura · {items.length - totals.conFactura} sin
-              factura
-            </span>
-          </div>
+            </motion.div>
+          )}
+          {attachError && (
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2 }}
+              className="flex items-start gap-2.5 px-4 py-3 rounded-md bg-not-worked-bg/60 border border-not-worked/30 text-[13px] text-not-worked-strong"
+            >
+              <AlertCircle size={16} className="shrink-0 mt-0.5" />
+              <span className="flex-1 leading-snug">
+                No se pudo subir la factura: {attachError}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Mini-stats con eyebrows + dividers */}
+        {items.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22 }}
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 px-1"
+          >
+            <MiniStat
+              eyebrow="Gastos"
+              value={String(items.length)}
+              colorClass="text-ink"
+            />
+            <Divider />
+            <MiniStat
+              eyebrow="Total"
+              value={formatSoles(totals.total)}
+              colorClass="text-not-worked-strong"
+            />
+            <Divider />
+            <MiniStat
+              eyebrow="Con factura"
+              value={`${totals.conFactura}/${items.length}`}
+              colorClass="text-fg-2"
+            />
+          </motion.div>
         )}
 
         {query.isLoading ? (
-          <div className="bg-surface rounded-[16px] border border-line p-10 text-center text-fg-3">
+          <div className="bg-surface rounded-[18px] border border-line p-10 text-center text-fg-3 italic">
             Cargando gastos…
           </div>
         ) : items.length === 0 ? (
-          <div className="bg-surface rounded-[16px] border border-line shadow-1 p-12 flex flex-col items-center gap-3 text-center">
-            <div className="w-16 h-16 rounded-full bg-brand-50 grid place-items-center text-brand">
-              <Coins size={30} />
-            </div>
-            <div className="text-lg font-bold text-fg-1">
-              {hasActiveFilters
-                ? "No hay gastos con esos filtros"
-                : "Todavía no hay gastos registrados"}
-            </div>
-            <div className="text-sm text-fg-3 max-w-md">
-              Los gastos se registran desde el chat, el calendario o al registrar una
-              factura.
-            </div>
-          </div>
+          <EmptyState hasFilters={hasActiveFilters} />
         ) : (
           <div className="flex flex-col gap-2">
-            {items.map((e) => (
+            {items.map((e, i) => (
               <GastoRow
                 key={e.id}
                 gasto={e}
+                index={i}
                 onOpenInvoice={setOpenInvoiceId}
                 onUploadInvoice={(id) => {
                   setAttachError(null);
@@ -199,7 +227,6 @@ export default function GastosPage() {
           discardDraftOnClose={false}
           onClose={() => {
             setOpenInvoiceId(null);
-            // El movimiento vinculado pudo cambiar desde el modal.
             queryClient.invalidateQueries({ queryKey: ["expenses"] });
           }}
         />
@@ -208,9 +235,7 @@ export default function GastosPage() {
       {dupExisting && pendingAttach && (
         <InvoiceDuplicateDialog
           existing={dupExisting}
-          uploading={
-            attachMutation.isPending || useExistingMutation.isPending
-          }
+          uploading={attachMutation.isPending || useExistingMutation.isPending}
           onUploadAnyway={() =>
             attachMutation.mutate({ ...pendingAttach, force: true })
           }
@@ -230,57 +255,139 @@ export default function GastosPage() {
   );
 }
 
+/* ============================================================
+ * Sub-componentes
+ * ============================================================ */
+
+function MiniStat({
+  eyebrow,
+  value,
+  colorClass = "text-ink",
+}: {
+  eyebrow: string;
+  value: string;
+  colorClass?: string;
+}) {
+  return (
+    <div className="flex flex-col leading-tight">
+      <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
+        {eyebrow}
+      </span>
+      <span className={`font-mono tabular font-bold text-[15px] mt-0.5 ${colorClass}`}>
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function Divider() {
+  return <span className="w-px h-7 bg-line-2 self-center" aria-hidden />;
+}
+
+function EmptyState({ hasFilters }: { hasFilters: boolean }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center"
+    >
+      <div className="relative w-16 h-16">
+        <span
+          className="absolute inset-0 rounded-full animate-brand-pulse"
+          style={{
+            background:
+              "radial-gradient(circle, rgb(20 82 94 / 0.18) 0%, transparent 70%)",
+          }}
+          aria-hidden
+        />
+        <div className="relative w-full h-full rounded-full bg-brand-50 border border-brand/15 grid place-items-center text-brand">
+          <Coins size={28} strokeWidth={2.2} />
+        </div>
+      </div>
+      <div>
+        <div className="text-[18px] font-bold text-ink tracking-tightest">
+          {hasFilters
+            ? "No hay gastos con esos filtros"
+            : "Todavía no hay gastos registrados"}
+        </div>
+        <div className="text-[13.5px] text-fg-3 mt-1.5 max-w-md leading-snug">
+          Los gastos se registran desde el chat, el calendario o al subir una
+          factura. Una vez creados, vas a verlos acá listados con filtros y totales.
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+/* ============================================================
+ * GastoRow — fila individual
+ * ============================================================ */
+
 function GastoRow({
   gasto: e,
+  index = 0,
   onOpenInvoice,
   onUploadInvoice,
   onDropFile,
   uploading,
 }: {
   gasto: ExpenseListItem;
+  index?: number;
   onOpenInvoice: (id: number) => void;
   onUploadInvoice: (expenseId: number) => void;
-  /** Solo se invoca si el gasto aún NO tiene factura. */
   onDropFile: (expenseId: number, file: File) => void;
   uploading: boolean;
 }) {
   const scopeMeta = SCOPE_META[e.scope];
   const isShared = e.scope === "varios_buses" || e.scope === "todos_los_buses";
 
-  // Drag & drop solo si la fila no tiene factura vinculada.
   const canAccept = e.invoice_id == null && !uploading;
   const { over: dragOver, handlers: dropHandlers } = useFileDrop((file) => {
     if (canAccept) onDropFile(e.id, file);
   });
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: 0.2,
+        delay: Math.min(index * 0.02, 0.3),
+        ease: [0.2, 0.8, 0.2, 1],
+      }}
       {...(canAccept ? dropHandlers : {})}
-      className={`bg-surface rounded-[14px] border shadow-1 p-3.5 flex items-center gap-3 transition-colors ${
+      className={`relative bg-surface rounded-[14px] border shadow-1 p-3.5 pl-4 flex items-center gap-3 transition-all duration-150 hover:shadow-glow-soft ${
         dragOver && canAccept
-          ? "border-brand border-dashed bg-brand-50"
-          : "border-line"
+          ? "border-brand border-dashed bg-brand-50/60"
+          : "border-line hover:border-brand/20"
       }`}
     >
+      {/* Stripe izquierda por scope */}
+      <span
+        className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full ${scopeMeta.stripe}`}
+        aria-hidden
+      />
+
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-bold text-fg-1 truncate">
+          <span className="text-[13.5px] font-bold text-fg-1 truncate">
             {e.descripcion}
           </span>
-          <span className="px-2 py-0.5 rounded-pill bg-bg border border-line text-[11px] font-semibold text-fg-2">
+          <span className="px-2 py-0.5 rounded-pill bg-bg-deep border border-line-2 text-[10.5px] font-semibold text-fg-2">
             {CATEGORY_LABELS[e.categoria]}
           </span>
           <span
-            className={`px-2 py-0.5 rounded-pill text-[11px] font-bold ${scopeMeta.badge}`}
+            className={`px-2 py-0.5 rounded-pill text-[10.5px] font-bold ${scopeMeta.badge}`}
           >
             {scopeMeta.label}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap mt-1 text-xs text-fg-3">
-          <span>{formatDate(e.fecha)}</span>
+        <div className="flex items-center gap-1.5 flex-wrap mt-1.5 text-[11px] text-fg-3">
+          <span className="font-medium">{formatDate(e.fecha)}</span>
           {/* Bus (un_bus) */}
           {e.scope === "un_bus" && e.bus_alias && (
-            <span className="px-1.5 py-0.5 rounded bg-bg border border-line font-mono font-bold lowercase text-fg-2">
+            <span className="px-1.5 py-0.5 rounded bg-bg-deep border border-line-2 font-mono font-bold lowercase text-fg-2">
               {e.bus_alias}
             </span>
           )}
@@ -289,10 +396,12 @@ function GastoRow({
             e.buses.map((b) => (
               <span
                 key={b.bus_id}
-                className="px-1.5 py-0.5 rounded bg-bg border border-line font-mono text-fg-2"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-bg-deep border border-line-2 font-mono text-fg-2"
               >
-                <span className="font-bold lowercase">{b.alias ?? `#${b.bus_id}`}</span>{" "}
-                {formatSoles(b.monto_parte)}
+                <span className="font-bold lowercase">
+                  {b.alias ?? `#${b.bus_id}`}
+                </span>{" "}
+                <span className="tabular">{formatSoles(b.monto_parte)}</span>
               </span>
             ))}
         </div>
@@ -303,9 +412,9 @@ function GastoRow({
         <button
           onClick={() => onOpenInvoice(e.invoice_id as number)}
           title="Ver la factura vinculada"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline flex-none"
+          className="pressable inline-flex items-center gap-1.5 px-2.5 h-8 rounded-pill bg-brand-50/60 text-brand text-[12px] font-semibold hover:bg-brand-50 transition-colors flex-none"
         >
-          <Receipt size={13} />
+          <Receipt size={12} strokeWidth={2.4} />
           Ver factura
         </button>
       ) : (
@@ -313,12 +422,12 @@ function GastoRow({
           onClick={() => onUploadInvoice(e.id)}
           disabled={uploading}
           title="Subir una factura y vincularla a este gasto"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-fg-3 hover:text-brand disabled:opacity-50 flex-none"
+          className="pressable inline-flex items-center gap-1.5 px-2.5 h-8 rounded-pill bg-bg-deep border border-line-2 text-fg-3 text-[12px] font-semibold hover:text-brand hover:border-brand/30 disabled:opacity-50 transition-colors flex-none"
         >
           {uploading ? (
-            <Loader2 size={13} className="animate-spin" />
+            <Loader2 size={12} className="animate-spin" />
           ) : (
-            <Upload size={13} />
+            <Upload size={12} strokeWidth={2.4} />
           )}
           {uploading ? "Subiendo…" : "Subir factura"}
         </button>
@@ -327,6 +436,6 @@ function GastoRow({
       <div className="flex-none text-right min-w-[90px]">
         <Amount value={e.monto} size="sm" />
       </div>
-    </div>
+    </motion.div>
   );
 }

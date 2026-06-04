@@ -1,7 +1,29 @@
+/**
+ * ConversationList (Fase 13.5 — rediseño + Fase 13.6 polish).
+ *
+ * Sidebar de conversaciones. Cambios principales:
+ *  - Background glass (bg-bg-deep/85 + backdrop-blur)
+ *  - Botón "Nueva conversación" con shadow-glow-brand
+ *  - Active item: stripe brand + layoutId que desliza entre items
+ *  - **Colapsable**: toggle button para reducir a 56px strip y enfocarse en
+ *    el chat. Estado persistido en localStorage (bov_chat_sidebar_collapsed).
+ */
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquare, Plus, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  MessageSquarePlus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import type { Conversation } from "@/lib/types";
+import Tooltip from "@/components/Tooltip";
+
+const STORAGE_KEY = "bov_chat_sidebar_collapsed";
 
 export default function ConversationList({
   activeId,
@@ -13,6 +35,18 @@ export default function ConversationList({
   onNew: () => void;
 }) {
   const queryClient = useQueryClient();
+
+  // Estado de colapso persistido en localStorage. Default = expanded.
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem(STORAGE_KEY) === "1";
+  });
+  useEffect(() => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STORAGE_KEY, collapsed ? "1" : "0");
+    }
+  }, [collapsed]);
+
   const query = useQuery({
     queryKey: ["conversations"],
     queryFn: api.listConversations,
@@ -34,67 +68,202 @@ export default function ConversationList({
   };
 
   return (
-    <aside className="w-[260px] flex-none border-r border-line bg-bg-deep flex flex-col">
-      <div className="p-3 border-b border-line">
+    <motion.aside
+      animate={{ width: collapsed ? 56 : 260 }}
+      transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+      // Cuando colapsada: sin bg → los iconos flotan sobre el page bg
+      // (continuidad visual Gemini-like). Cuando expandida: tint sutil
+      // bg-bg-deep/50 para diferenciar suavemente de la zona de mensajes.
+      className={`flex-none flex flex-col overflow-hidden transition-colors duration-200 ${
+        collapsed ? "bg-transparent" : "bg-bg-deep/50 backdrop-blur-md"
+      }`}
+      aria-label="Lista de conversaciones"
+    >
+      {collapsed ? (
+        <CollapsedStrip onExpand={() => setCollapsed(false)} onNew={onNew} />
+      ) : (
+        <ExpandedContent
+          onCollapse={() => setCollapsed(true)}
+          onNew={onNew}
+          activeId={activeId}
+          onSelect={onSelect}
+          onDelete={handleDelete}
+          loading={query.isLoading}
+          data={query.data}
+        />
+      )}
+    </motion.aside>
+  );
+}
+
+/* ============================================================
+ * Strip colapsado — 56px con solo iconos esenciales
+ * ============================================================ */
+
+function CollapsedStrip({
+  onExpand,
+  onNew,
+}: {
+  onExpand: () => void;
+  onNew: () => void;
+}) {
+  return (
+    <div className="w-14 h-full flex flex-col items-center pt-3 gap-1">
+      <Tooltip label="Expandir" side="right">
+        <button
+          onClick={onExpand}
+          className="pressable w-10 h-10 grid place-items-center rounded-md text-fg-3 hover:text-fg-1 hover:bg-surface/60 transition-colors"
+          aria-label="Expandir conversaciones"
+        >
+          <PanelLeftOpen size={17} strokeWidth={2.2} />
+        </button>
+      </Tooltip>
+      <Tooltip label="Nueva conversación" side="right">
         <button
           onClick={onNew}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-md bg-brand text-white font-semibold text-sm hover:bg-brand-500 transition-colors"
+          className="pressable w-10 h-10 grid place-items-center rounded-md bg-brand text-white hover:bg-brand-500 shadow-glow-brand transition-all"
+          aria-label="Nueva conversación"
         >
-          <Plus size={16} strokeWidth={2.5} />
+          <Plus size={17} strokeWidth={2.4} />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
+/* ============================================================
+ * Contenido expandido — header con CTA + lista
+ * ============================================================ */
+
+function ExpandedContent({
+  onCollapse,
+  onNew,
+  activeId,
+  onSelect,
+  onDelete,
+  loading,
+  data,
+}: {
+  onCollapse: () => void;
+  onNew: () => void;
+  activeId: number | null;
+  onSelect: (id: number) => void;
+  onDelete: (e: React.MouseEvent, conv: Conversation) => void;
+  loading: boolean;
+  data: Conversation[] | undefined;
+}) {
+  return (
+    <div className="w-[260px] h-full flex flex-col overflow-hidden">
+      {/* Header con CTA + toggle */}
+      <div className="p-3 flex items-center gap-2">
+        <button
+          onClick={onNew}
+          className="pressable flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-md bg-brand text-white font-semibold text-sm hover:bg-brand-500 shadow-glow-brand transition-all"
+        >
+          <MessageSquarePlus size={15} strokeWidth={2.4} />
           Nueva conversación
         </button>
+        <Tooltip label="Colapsar" side="bottom">
+          <button
+            onClick={onCollapse}
+            className="pressable w-9 h-9 grid place-items-center rounded-md text-fg-3 hover:text-fg-1 hover:bg-surface/60 transition-colors shrink-0"
+            aria-label="Colapsar conversaciones"
+          >
+            <PanelLeftClose size={16} strokeWidth={2.2} />
+          </button>
+        </Tooltip>
       </div>
 
       <div className="flex-1 overflow-auto py-1">
-        {query.isLoading && (
-          <div className="text-sm text-fg-3 px-3 py-2">Cargando…</div>
+        {loading && (
+          <div className="text-[12.5px] text-fg-3 px-3 py-3 italic">Cargando…</div>
         )}
-        {query.data?.length === 0 && (
-          <div className="text-sm text-fg-3 px-3 py-4 text-center">
-            Aún no hay conversaciones.
+        {data?.length === 0 && (
+          <div className="text-center px-4 py-8 text-fg-3">
+            <Sparkles
+              size={20}
+              className="mx-auto mb-2 text-brand opacity-50"
+              strokeWidth={2.2}
+            />
+            <div className="text-[12.5px] leading-snug italic">
+              Aún no hay conversaciones. <br />
+              Empezá una arriba.
+            </div>
           </div>
         )}
-        {query.data?.map((conv) => (
-          <button
-            key={conv.id}
-            onClick={() => onSelect(conv.id)}
-            className={`group w-full text-left px-3 py-2.5 flex items-start gap-2 transition-colors ${
-              activeId === conv.id
-                ? "bg-surface border-l-2 border-brand"
-                : "hover:bg-surface/60 border-l-2 border-transparent"
-            }`}
-          >
-            <MessageSquare
-              size={14}
-              className={`flex-none mt-1 ${
-                activeId === conv.id ? "text-brand" : "text-fg-3"
-              }`}
-            />
-            <div className="flex-1 min-w-0">
-              <div
-                className={`text-sm leading-snug truncate ${
-                  activeId === conv.id ? "font-semibold text-ink" : "text-fg-1"
-                }`}
+        <AnimatePresence initial={false}>
+          {data?.map((conv) => {
+            const isActive = activeId === conv.id;
+            const fullTitle = conv.title || "Sin título";
+            return (
+              // Tooltip envuelve el item con `block` → wrapper toma `flex w-full`
+              // en vez del `inline-flex` default, para que el botón conserve
+              // su ancho total dentro del sidebar.
+              // side="right" porque el sidebar está a la izquierda → el tooltip
+              // aparece flotando a la derecha mostrando el título completo.
+              // delay 450ms para no spammear si el user pasa rápido scrolleando.
+              <Tooltip
+                key={conv.id}
+                label={fullTitle}
+                side="right"
+                delay={450}
+                block
               >
-                {conv.title || "Sin título"}
-              </div>
-              {conv.last_message_at && (
-                <div className="text-[11px] text-fg-3 mt-0.5">
-                  {formatRelative(conv.last_message_at)}
-                </div>
-              )}
-            </div>
-            <button
-              onClick={(e) => handleDelete(e, conv)}
-              className="opacity-0 group-hover:opacity-100 transition-opacity flex-none w-6 h-6 grid place-items-center rounded hover:bg-not-worked-bg text-fg-3 hover:text-not-worked-strong"
-              aria-label="Borrar conversación"
-            >
-              <Trash2 size={12} />
-            </button>
-          </button>
-        ))}
+                <motion.button
+                  layout
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: -10 }}
+                  transition={{ duration: 0.18 }}
+                  onClick={() => onSelect(conv.id)}
+                  className={`pressable group relative w-full text-left px-3 py-2.5 flex items-start gap-2.5 transition-colors ${
+                    isActive
+                      ? "bg-brand-50/50 text-fg-1"
+                      : "hover:bg-surface/60 text-fg-1"
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="conversation-active-stripe"
+                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-brand shadow-glow-brand"
+                      transition={{ type: "spring", stiffness: 360, damping: 32 }}
+                      aria-hidden
+                    />
+                  )}
+                  <Sparkles
+                    size={13}
+                    strokeWidth={2.2}
+                    className={`flex-none mt-[3px] ${isActive ? "text-brand" : "text-fg-3 group-hover:text-fg-2"}`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div
+                      className={`text-[13px] leading-snug truncate ${
+                        isActive ? "font-bold text-ink" : "font-medium text-fg-1"
+                      }`}
+                    >
+                      {fullTitle}
+                    </div>
+                    {conv.last_message_at && (
+                      <div className="text-[10.5px] text-fg-3 mt-0.5 font-medium">
+                        {formatRelative(conv.last_message_at)}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={(e) => onDelete(e, conv)}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity flex-none w-6 h-6 grid place-items-center rounded hover:bg-not-worked-bg/60 text-fg-3 hover:text-not-worked-strong pressable"
+                    aria-label="Borrar conversación"
+                    tabIndex={isActive ? 0 : -1}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </motion.button>
+              </Tooltip>
+            );
+          })}
+        </AnimatePresence>
       </div>
-    </aside>
+    </div>
   );
 }
 

@@ -1,4 +1,10 @@
-/** Tarjeta de documento en la lista (Fase 10.2). */
+/** DocumentCard (Fase 13.9.A — rediseño).
+ *
+ * Aplica el mismo patrón que InvoiceCard: rounded-[18px], stripe izquierda
+ * (color por extensión), motion entrance, hover refinado, chip de buses
+ * con bg-bg-deep.
+ */
+import { motion } from "framer-motion";
 import type { LibraryDocument } from "@/lib/types";
 import {
   expiryBadge,
@@ -6,8 +12,10 @@ import {
   formatFileSize,
   iconForExtension,
   isImageExtension,
+  stripeForExtension,
 } from "./shared";
 import { api } from "@/lib/api";
+import Tooltip from "@/components/Tooltip";
 
 interface BusesById {
   get(id: number): string | undefined;
@@ -16,15 +24,18 @@ interface BusesById {
 export default function DocumentCard({
   document,
   busesById,
+  index = 0,
   onClick,
 }: {
   document: LibraryDocument;
   busesById: BusesById;
+  index?: number;
   onClick: () => void;
 }) {
   const { Icon, color } = iconForExtension(document.file_extension);
   const showThumb = isImageExtension(document.file_extension);
   const badge = expiryBadge(document.fecha_vencimiento);
+  const stripe = stripeForExtension(document.file_extension);
 
   // Buses asociados: 1, varios o "todos"
   let busesLabel: string | null = null;
@@ -39,12 +50,27 @@ export default function DocumentCard({
   }
 
   return (
-    <button
-      onClick={onClick}
-      className="text-left bg-surface rounded-[16px] border border-line shadow-1 p-3.5 flex gap-3.5 hover:border-brand-200 hover:shadow-2 transition-all duration-150 w-full"
-    >
+    <Tooltip label={document.name} side="top" block>
+      <motion.button
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: 0.22,
+          delay: Math.min(index * 0.025, 0.3),
+          ease: [0.2, 0.8, 0.2, 1],
+        }}
+        whileHover={{ y: -2 }}
+        onClick={onClick}
+        className="group pressable relative text-left bg-surface rounded-[18px] border border-line shadow-1 p-3.5 pl-4 flex gap-3.5 hover:border-brand/30 hover:shadow-glow-soft transition-all duration-200 w-full overflow-hidden"
+      >
+      {/* Stripe izquierda con color del tipo de archivo */}
+      <span
+        className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full ${stripe}`}
+        aria-hidden
+      />
+
       {/* Thumbnail / icono */}
-      <div className="w-16 h-16 flex-none rounded-md overflow-hidden bg-bg-deep border border-line grid place-items-center">
+      <div className="w-16 h-16 flex-none rounded-md overflow-hidden bg-bg-deep border border-line-2 grid place-items-center transition-transform duration-200 group-hover:scale-[1.03]">
         {showThumb ? (
           <img
             src={api.documentFileUrl(document.id)}
@@ -53,19 +79,19 @@ export default function DocumentCard({
             className="w-full h-full object-cover"
           />
         ) : (
-          <Icon size={26} className={color} />
+          <Icon size={24} className={color} strokeWidth={2.2} />
         )}
       </div>
 
       {/* Contenido */}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 flex flex-col gap-1.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-fg-1 truncate">
+            <div className="text-[13.5px] font-bold text-fg-1 truncate leading-tight">
               {document.name}
             </div>
-            <div className="text-xs text-fg-3 mt-0.5 flex items-center gap-1.5 flex-wrap">
-              <span className="font-mono uppercase">
+            <div className="text-[11px] text-fg-3 mt-0.5 flex items-center gap-1.5 flex-wrap">
+              <span className="font-mono tabular uppercase">
                 {document.file_extension}
               </span>
               <span className="text-line-2">·</span>
@@ -77,7 +103,7 @@ export default function DocumentCard({
           {badge && (
             <span
               title={badge.fullLabel}
-              className={`px-2 py-0.5 rounded-pill text-[11px] font-bold flex-none whitespace-nowrap ${badge.tone}`}
+              className={`px-2 py-0.5 rounded-pill text-[10.5px] font-bold flex-none whitespace-nowrap ${badge.tone}`}
             >
               {badge.label}
             </span>
@@ -85,19 +111,20 @@ export default function DocumentCard({
         </div>
 
         {document.description && (
-          <div className="text-xs text-fg-2 mt-1.5 line-clamp-2">
+          <div className="text-[12px] text-fg-2 line-clamp-2 leading-snug">
             {document.description}
           </div>
         )}
 
         {busesLabel && (
-          <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-            <span className="px-2 py-0.5 rounded-pill bg-bg text-fg-2 border border-line text-[11px] font-mono font-bold lowercase truncate max-w-full">
+          <div className="mt-auto flex items-center gap-1.5 flex-wrap">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-pill bg-bg-deep text-fg-2 text-[10.5px] font-mono font-bold lowercase border border-line-2 truncate max-w-full">
               {busesLabel}
             </span>
           </div>
         )}
       </div>
-    </button>
+      </motion.button>
+    </Tooltip>
   );
 }

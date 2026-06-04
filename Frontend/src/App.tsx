@@ -12,35 +12,38 @@ import InvoicesPage from "@/pages/InvoicesPage";
 import LoginPage from "@/pages/LoginPage";
 import NotificationsPage from "@/pages/NotificationsPage";
 import { AuthProvider } from "@/lib/useAuth";
+import { ThemeProvider } from "@/lib/useTheme";
 
 export default function App() {
   return (
-    <AuthProvider>
-      <Routes>
-        {/* Pública */}
-        <Route path="/login" element={<LoginPage />} />
+    <ThemeProvider>
+      <AuthProvider>
+        <Routes>
+          {/* Pública */}
+          <Route path="/login" element={<LoginPage />} />
 
-        {/* Protegidas: requieren sesión válida */}
-        <Route
-          element={
-            <ProtectedRoute>
-              <AppLayout />
-            </ProtectedRoute>
-          }
-        >
-          <Route path="/" element={<Navigate to="/calendar" replace />} />
-          <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/gastos" element={<GastosPage />} />
-          <Route path="/invoices" element={<InvoicesPage />} />
-          <Route path="/documents" element={<DocumentsPage />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/buses" element={<BusesPage />} />
-          <Route path="/chat" element={<ChatPage />} />
-          <Route path="/business" element={<BusinessProfilePage />} />
-          <Route path="*" element={<Navigate to="/calendar" replace />} />
-        </Route>
-      </Routes>
-    </AuthProvider>
+          {/* Protegidas: requieren sesión válida */}
+          <Route
+            element={
+              <ProtectedRoute>
+                <AppLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/" element={<Navigate to="/calendar" replace />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/gastos" element={<GastosPage />} />
+            <Route path="/invoices" element={<InvoicesPage />} />
+            <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/buses" element={<BusesPage />} />
+            <Route path="/chat" element={<ChatPage />} />
+            <Route path="/business" element={<BusinessProfilePage />} />
+            <Route path="*" element={<Navigate to="/calendar" replace />} />
+          </Route>
+        </Routes>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

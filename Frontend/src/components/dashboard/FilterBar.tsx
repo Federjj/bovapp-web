@@ -1,10 +1,28 @@
+/** FilterBar del Dashboard (Fase 13.3.A — rediseño).
+ *
+ * Audit findings aplicados:
+ *  - Antes había DOS lenguajes para chips activos: `bg-ink` (Período) y
+ *    `bg-brand` (Buses). Unificamos en `bg-brand` para que el sistema sea
+ *    coherente: "lo activo es brand, punto."
+ *  - Botones inactivos con `bg-bg` quedaban invisibles en dark. Ahora
+ *    `bg-bg-deep` + border `line-2` → contraste consistente en ambos modos.
+ *  - Inputs de fecha sin `font-mono` (las fechas no son código).
+ *  - Active scale microfeedback con `.pressable` global.
+ *  - Glass-strong opcional cuando el container debe flotar sobre contenido.
+ */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Bus as BusIcon, Check } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatPeriod, presetRange, type PeriodRange } from "@/lib/format";
 
-type Preset = "this_month" | "last_month" | "last_3_months" | "last_6_months" | "this_year" | "custom";
+type Preset =
+  | "this_month"
+  | "last_month"
+  | "last_3_months"
+  | "last_6_months"
+  | "this_year"
+  | "custom";
 
 const PRESETS: { id: Exclude<Preset, "custom">; label: string }[] = [
   { id: "this_month", label: "Este mes" },
@@ -17,6 +35,16 @@ const PRESETS: { id: Exclude<Preset, "custom">; label: string }[] = [
 export interface FilterState {
   range: PeriodRange;
   busIds: number[]; // [] = todos
+}
+
+/* Estilo único para chips. Pasa `active` y listo. */
+function chipClass(active: boolean): string {
+  return [
+    "px-3 py-1.5 rounded-pill text-sm font-semibold transition-all duration-150 pressable",
+    active
+      ? "bg-brand text-white shadow-glow-brand"
+      : "bg-bg-deep text-fg-2 hover:bg-surface-2 hover:text-fg-1 border border-line-2",
+  ].join(" ");
 }
 
 export default function FilterBar({
@@ -49,61 +77,47 @@ export default function FilterBar({
 
   return (
     <div className="bg-surface rounded-[16px] border border-line shadow-1 p-5 flex flex-wrap items-center gap-x-6 gap-y-4">
-      {/* Período */}
+      {/* ─── Período ─── */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mr-1">
-          <CalendarDays size={14} />
+          <CalendarDays size={13} />
           Período
         </div>
-        {PRESETS.map((p) => {
-          const active = preset === p.id;
-          return (
-            <button
-              key={p.id}
-              onClick={() => applyPreset(p.id)}
-              className={`px-3 py-1.5 rounded-pill text-sm font-semibold transition-colors ${
-                active
-                  ? "bg-ink text-white"
-                  : "bg-bg text-fg-2 hover:bg-surface-2 border border-line"
-              }`}
-            >
-              {p.label}
-            </button>
-          );
-        })}
+        {PRESETS.map((p) => (
+          <button
+            key={p.id}
+            onClick={() => applyPreset(p.id)}
+            className={chipClass(preset === p.id)}
+          >
+            {p.label}
+          </button>
+        ))}
         <div className="flex items-center gap-1.5 ml-1">
           <input
             type="date"
             value={state.range.desde}
             onChange={(e) => applyCustom("desde", e.target.value)}
-            className="px-2 py-1.5 rounded-md border border-line bg-bg text-sm font-mono"
+            className="px-2.5 py-1.5 rounded-md border border-line bg-bg-deep text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
           />
           <span className="text-fg-3 text-sm">–</span>
           <input
             type="date"
             value={state.range.hasta}
             onChange={(e) => applyCustom("hasta", e.target.value)}
-            className="px-2 py-1.5 rounded-md border border-line bg-bg text-sm font-mono"
+            className="px-2.5 py-1.5 rounded-md border border-line bg-bg-deep text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
           />
         </div>
       </div>
 
-      <div className="hidden lg:block w-px h-8 bg-line" />
+      <div className="hidden lg:block w-px h-8 bg-line-2" />
 
-      {/* Buses */}
+      {/* ─── Buses ─── */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mr-1">
-          <BusIcon size={14} />
+          <BusIcon size={13} />
           Buses
         </div>
-        <button
-          onClick={allBuses}
-          className={`px-3 py-1.5 rounded-pill text-sm font-semibold transition-colors ${
-            state.busIds.length === 0
-              ? "bg-brand text-white"
-              : "bg-bg text-fg-2 hover:bg-surface-2 border border-line"
-          }`}
-        >
+        <button onClick={allBuses} className={chipClass(state.busIds.length === 0)}>
           Todos
         </button>
         {busesQuery.data?.map((b) => {
@@ -112,13 +126,12 @@ export default function FilterBar({
             <button
               key={b.id}
               onClick={() => toggleBus(b.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-pill text-sm font-mono font-bold lowercase transition-colors ${
-                active
-                  ? "bg-brand text-white"
-                  : "bg-bg text-fg-2 hover:bg-surface-2 border border-line"
-              }`}
+              className={[
+                "inline-flex items-center gap-1.5 font-mono lowercase",
+                chipClass(active),
+              ].join(" ")}
             >
-              {active && <Check size={12} />}
+              {active && <Check size={12} strokeWidth={3} />}
               {b.alias}
             </button>
           );

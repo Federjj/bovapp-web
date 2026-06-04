@@ -4,9 +4,9 @@ import type { ExpenseCategory, InvoiceFileKind, InvoiceKind } from "@/lib/types"
 import { formatSoles } from "@/lib/format";
 
 export const INPUT_CLS =
-  "w-full px-3 py-2 rounded-md border border-line-2 bg-bg text-sm text-fg-1 focus:outline-none focus:border-brand";
+  "w-full px-3 py-2 rounded-md border border-line-2 bg-bg-deep text-[13.5px] text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
 export const FIELD_LABEL_CLS =
-  "text-[11px] font-bold text-fg-3 uppercase tracking-[0.04em]";
+  "text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]";
 
 export function Field({
   label,
@@ -25,22 +25,26 @@ export function Field({
 
 export const KIND_META: Record<
   InvoiceKind,
-  { label: string; badge: string; dot: string }
+  { label: string; badge: string; dot: string; stripe: string }
 > = {
   gasto: {
     label: "Gasto",
-    badge: "bg-not-worked-bg text-not-worked-strong border border-not-worked/30",
+    // Más sutil: bg-tinted/60 SIN border duro (rediseño language)
+    badge: "bg-not-worked-bg/60 text-not-worked-strong",
     dot: "bg-not-worked-strong",
+    stripe: "bg-not-worked",
   },
   ingreso: {
     label: "Ingreso",
-    badge: "bg-worked-bg text-worked-strong border border-worked/30",
+    badge: "bg-worked-bg/60 text-worked-strong",
     dot: "bg-worked-strong",
+    stripe: "bg-worked",
   },
   indeterminado: {
     label: "Sin clasificar",
-    badge: "bg-warn-bg text-fg-2 border border-warn/40",
+    badge: "bg-warn-bg/60 text-fg-2",
     dot: "bg-warn",
+    stripe: "bg-line-2",
   },
 };
 
@@ -76,7 +80,7 @@ export function KindBadge({ kind }: { kind: InvoiceKind }) {
   const meta = KIND_META[kind];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill text-xs font-bold ${meta.badge}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-pill text-[11px] font-bold ${meta.badge}`}
     >
       <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
       {meta.label}

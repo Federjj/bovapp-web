@@ -3,6 +3,7 @@ from bovapp.models.business_profile import REGIMENES_TRIBUTARIOS, BusinessProfil
 from bovapp.models.bus import Bus
 from bovapp.models.conversation import Conversation, Message, MessageRole
 from bovapp.models.daily_record import DailyRecord
+from bovapp.models.dashboard_insight_cache import DashboardInsightCache
 from bovapp.models.document import (
     DOCUMENT_BUS_SCOPES,
     Document,
@@ -29,6 +30,7 @@ __all__ = [
     "REGIMENES_TRIBUTARIOS",
     "Tarifa",
     "DailyRecord",
+    "DashboardInsightCache",
     "DOCUMENT_BUS_SCOPES",
     "Document",
     "DocumentBus",

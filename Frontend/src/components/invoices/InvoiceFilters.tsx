@@ -1,4 +1,18 @@
+/** InvoiceFilters (Fase 13.7.A — rediseño).
+ *
+ * Audit findings aplicados:
+ *  - Pills "Todas/Gastos/Ingresos/..." `bg-ink text-white` activo → ahora
+ *    `bg-brand + shadow-glow-brand` activo, `bg-bg-deep + border-line-2`
+ *    inactivo (consistencia con FilterBar del dashboard)
+ *  - Inputs date/number con `bg-bg + border-line` plano → ahora
+ *    `bg-bg-deep + border-line-2 + focus-visible:ring-brand/25`
+ *  - Container rounded-[16px] → 18px
+ *  - `.pressable` en todos los interactivos
+ *  - Bus pills mantienen lowercase mono pero con el nuevo lenguaje
+ *  - Limpiar filtros: more refined, AnimatePresence al aparecer/desaparecer
+ */
 import { useQuery } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
 import { Bus as BusIcon, CalendarDays, Coins, Tags, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { InvoiceKind, InvoiceListFilters } from "@/lib/types";
@@ -11,17 +25,23 @@ const KIND_OPTIONS: { id: InvoiceKind | "all"; label: string }[] = [
 ];
 
 const labelCls =
-  "flex items-center gap-1.5 text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em]";
-const pill = (active: boolean) =>
-  `px-3 py-1.5 rounded-pill text-sm font-semibold transition-colors ${
+  "inline-flex items-center gap-1.5 text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]";
+
+/** Pill consistente con el resto del rediseño. */
+function chipClass(active: boolean): string {
+  return [
+    "pressable px-3 py-1.5 rounded-pill text-[13px] font-semibold transition-all duration-150",
     active
-      ? "bg-ink text-white"
-      : "bg-bg text-fg-2 hover:bg-surface-2 border border-line"
-  }`;
-const dateCls =
-  "px-2 py-1.5 rounded-md border border-line bg-bg text-sm font-mono w-[140px]";
-const numCls =
-  "px-2 py-1.5 rounded-md border border-line bg-bg text-sm font-mono w-[110px]";
+      ? "bg-brand text-white shadow-glow-brand"
+      : "bg-bg-deep text-fg-2 border border-line-2 hover:text-fg-1 hover:bg-surface-2",
+  ].join(" ");
+}
+
+const inputCls =
+  "px-3 py-2 rounded-md border border-line-2 bg-bg-deep text-[13px] text-fg-1 font-mono tabular transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
+
+const dateCls = `${inputCls} w-[148px]`;
+const numCls = `${inputCls} w-[110px]`;
 
 export default function InvoiceFilters({
   filters,
@@ -46,13 +66,18 @@ export default function InvoiceFilters({
     !!filters.monto_max;
 
   return (
-    <div className="bg-surface rounded-[16px] border border-line shadow-1 p-5 flex flex-col gap-4">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-5 flex flex-col gap-4"
+    >
       {/* Tipo */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className={`${labelCls} mr-1`}>
-          <Tags size={14} />
+        <span className={`${labelCls} mr-1`}>
+          <Tags size={12} className="text-brand" />
           Tipo
-        </div>
+        </span>
         {KIND_OPTIONS.map((o) => {
           const active =
             o.id === "all" ? !filters.kind : filters.kind === o.id;
@@ -60,7 +85,7 @@ export default function InvoiceFilters({
             <button
               key={o.id}
               onClick={() => set({ kind: o.id === "all" ? null : o.id })}
-              className={pill(active)}
+              className={chipClass(active)}
             >
               {o.label}
             </button>
@@ -70,13 +95,13 @@ export default function InvoiceFilters({
 
       {/* Bus */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className={`${labelCls} mr-1`}>
-          <BusIcon size={14} />
+        <span className={`${labelCls} mr-1`}>
+          <BusIcon size={12} className="text-brand" />
           Bus
-        </div>
+        </span>
         <button
           onClick={() => set({ bus_id: null })}
-          className={pill(filters.bus_id == null)}
+          className={chipClass(filters.bus_id == null)}
         >
           Todos
         </button>
@@ -84,7 +109,7 @@ export default function InvoiceFilters({
           <button
             key={b.id}
             onClick={() => set({ bus_id: b.id })}
-            className={`${pill(filters.bus_id === b.id)} font-mono lowercase`}
+            className={`${chipClass(filters.bus_id === b.id)} font-mono lowercase`}
           >
             {b.alias}
           </button>
@@ -94,10 +119,10 @@ export default function InvoiceFilters({
       {/* Fechas + montos */}
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div className="flex flex-col gap-1.5">
-          <div className={labelCls}>
-            <CalendarDays size={14} />
+          <span className={labelCls}>
+            <CalendarDays size={12} className="text-brand" />
             Fecha factura
-          </div>
+          </span>
           <div className="flex items-center gap-1.5">
             <input
               type="date"
@@ -105,7 +130,7 @@ export default function InvoiceFilters({
               onChange={(e) => set({ fecha_desde: e.target.value || null })}
               className={dateCls}
             />
-            <span className="text-fg-3 text-sm">–</span>
+            <span className="text-fg-3 text-sm font-medium">–</span>
             <input
               type="date"
               value={filters.fecha_hasta ?? ""}
@@ -116,10 +141,10 @@ export default function InvoiceFilters({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className={labelCls}>
-            <CalendarDays size={14} />
+          <span className={labelCls}>
+            <CalendarDays size={12} className="text-brand" />
             Fecha de subida
-          </div>
+          </span>
           <div className="flex items-center gap-1.5">
             <input
               type="date"
@@ -127,7 +152,7 @@ export default function InvoiceFilters({
               onChange={(e) => set({ subida_desde: e.target.value || null })}
               className={dateCls}
             />
-            <span className="text-fg-3 text-sm">–</span>
+            <span className="text-fg-3 text-sm font-medium">–</span>
             <input
               type="date"
               value={filters.subida_hasta ?? ""}
@@ -138,10 +163,10 @@ export default function InvoiceFilters({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className={labelCls}>
-            <Coins size={14} />
+          <span className={labelCls}>
+            <Coins size={12} className="text-brand" />
             Monto (S/)
-          </div>
+          </span>
           <div className="flex items-center gap-1.5">
             <input
               type="number"
@@ -152,7 +177,7 @@ export default function InvoiceFilters({
               onChange={(e) => set({ monto_min: e.target.value || null })}
               className={numCls}
             />
-            <span className="text-fg-3 text-sm">–</span>
+            <span className="text-fg-3 text-sm font-medium">–</span>
             <input
               type="number"
               min={0}
@@ -165,16 +190,22 @@ export default function InvoiceFilters({
           </div>
         </div>
 
-        {hasAny && (
-          <button
-            onClick={() => onChange({})}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-pill text-sm font-semibold text-not-worked-strong hover:bg-not-worked-bg transition-colors"
-          >
-            <X size={14} />
-            Limpiar filtros
-          </button>
-        )}
+        <AnimatePresence>
+          {hasAny && (
+            <motion.button
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.92 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => onChange({})}
+              className="pressable inline-flex items-center gap-1.5 px-3 h-9 rounded-pill text-[13px] font-semibold text-not-worked-strong bg-not-worked-bg/40 hover:bg-not-worked-bg/70 transition-colors"
+            >
+              <X size={13} />
+              Limpiar filtros
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
-    </div>
+    </motion.div>
   );
 }

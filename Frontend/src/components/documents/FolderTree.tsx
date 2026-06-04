@@ -1,6 +1,7 @@
 /** Sidebar con árbol recursivo de carpetas (Fase 10.2). */
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronDown,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Folder } from "@/lib/types";
+import Tooltip from "@/components/Tooltip";
 import DeleteFolderDialog from "./DeleteFolderDialog";
 
 interface TreeNode {
@@ -199,60 +201,73 @@ export default function FolderTree({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="flex items-center justify-between px-3 py-3 border-b border-line">
-        <span className="text-xs font-bold text-fg-3 uppercase tracking-[0.06em]">
+      {/* Header con eyebrow consistente */}
+      <div className="flex items-center justify-between px-3 py-3 border-b border-line/40">
+        <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
           Carpetas
         </span>
-        <button
-          type="button"
-          onClick={() => startCreate(selectedFolderId ?? "root")}
-          className="text-fg-3 hover:text-brand transition-colors p-1 -mr-1"
-          aria-label={
+        <Tooltip
+          label={
             selectedFolderId == null
               ? "Nueva carpeta en raíz"
               : "Nueva carpeta dentro de la actual"
           }
-          title={
-            selectedFolderId == null
-              ? "Nueva carpeta en raíz"
-              : "Nueva carpeta dentro de la actual"
-          }
+          side="bottom"
         >
-          <Plus size={16} />
-        </button>
+          <button
+            type="button"
+            onClick={() => startCreate(selectedFolderId ?? "root")}
+            className="pressable w-7 h-7 grid place-items-center rounded-md text-fg-3 hover:bg-bg-deep hover:text-brand transition-colors"
+            aria-label={
+              selectedFolderId == null
+                ? "Nueva carpeta en raíz"
+                : "Nueva carpeta dentro de la actual"
+            }
+          >
+            <Plus size={14} strokeWidth={2.2} />
+          </button>
+        </Tooltip>
       </div>
 
       <div className="flex-1 overflow-auto py-1">
-        {/* Raíz */}
+        {/* Raíz — con stripe brand cuando activo */}
         <button
           type="button"
           onClick={() => onSelect(null)}
-          className={`w-full flex items-center gap-2 px-3 py-2 text-sm font-semibold transition-colors ${
+          className={`pressable relative w-full flex items-center gap-2 px-3 py-2 text-[13px] font-semibold transition-colors ${
             selectedFolderId === null
-              ? "bg-brand-50 text-brand-700"
-              : "text-fg-1 hover:bg-bg-deep"
+              ? "bg-brand-50/40 text-fg-1"
+              : "text-fg-1 hover:bg-bg-deep/60"
           }`}
         >
-          <Home size={15} className="text-fg-3" />
+          {selectedFolderId === null && (
+            <span
+              className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-brand"
+              aria-hidden
+            />
+          )}
+          <Home size={14} className={selectedFolderId === null ? "text-brand" : "text-fg-3"} strokeWidth={2.2} />
           Todos los documentos
         </button>
 
-        {creatingUnder === "root" && (
-          <NameEditor
-            placeholder="Nombre de la carpeta"
-            value={name}
-            onChange={setName}
-            onConfirm={handleConfirmCreate}
-            onCancel={() => {
-              setCreatingUnder(null);
-              setName("");
-              setError(null);
-            }}
-            pending={createMutation.isPending}
-            depth={0}
-          />
-        )}
+        <AnimatePresence initial={false}>
+          {creatingUnder === "root" && (
+            <NameEditor
+              key="root-editor"
+              placeholder="Nombre de la carpeta"
+              value={name}
+              onChange={setName}
+              onConfirm={handleConfirmCreate}
+              onCancel={() => {
+                setCreatingUnder(null);
+                setName("");
+                setError(null);
+              }}
+              pending={createMutation.isPending}
+              depth={0}
+            />
+          )}
+        </AnimatePresence>
 
         {tree.map((node) => (
           <TreeRow
@@ -365,13 +380,20 @@ function TreeRow(props: TreeRowProps) {
   return (
     <div>
       <div
-        className={`group relative flex items-center gap-1.5 pr-2 py-1.5 text-sm transition-colors ${
+        className={`group relative flex items-center gap-1.5 pr-2 py-1.5 text-[13px] transition-colors ${
           isSelected
-            ? "bg-brand-50 text-brand-700"
-            : "text-fg-1 hover:bg-bg-deep"
+            ? "bg-brand-50/40 text-fg-1"
+            : "text-fg-1 hover:bg-bg-deep/60"
         }`}
         style={{ paddingLeft: indent }}
       >
+        {/* Stripe brand para item activo */}
+        {isSelected && (
+          <span
+            className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-brand"
+            aria-hidden
+          />
+        )}
         <button
           type="button"
           onClick={(e) => {
@@ -412,56 +434,73 @@ function TreeRow(props: TreeRowProps) {
               <span className="truncate">{node.folder.name}</span>
             </button>
 
-            {/* Menu */}
+            {/* Menu — botón con tooltip + dropdown con AnimatePresence */}
             <div className="relative flex-none">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenuOpen((v) => !v);
-                }}
-                className="text-fg-3 hover:text-fg-1 opacity-0 group-hover:opacity-100 transition-opacity p-0.5"
-                aria-label="Acciones de carpeta"
-              >
-                <MoreVertical size={14} />
-              </button>
-              {menuOpen && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setMenuOpen(false)}
-                    className="fixed inset-0 z-10 cursor-default"
-                    aria-label="Cerrar menú"
-                  />
-                  <div className="absolute z-20 right-0 mt-1 w-40 bg-surface rounded-md border border-line shadow-2 py-1 text-fg-1">
-                    <MenuItem
-                      icon={<Plus size={12} />}
-                      label="Nueva subcarpeta"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onStartCreate(node.folder.id);
-                      }}
+              <Tooltip label="Acciones" side="left">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuOpen((v) => !v);
+                  }}
+                  className={`pressable w-6 h-6 grid place-items-center rounded text-fg-3 hover:text-fg-1 hover:bg-bg-deep transition-all ${
+                    menuOpen
+                      ? "opacity-100 bg-bg-deep text-fg-1"
+                      : "opacity-0 group-hover:opacity-100"
+                  }`}
+                  aria-label="Acciones de carpeta"
+                  aria-expanded={menuOpen}
+                >
+                  <MoreVertical size={13} strokeWidth={2.2} />
+                </button>
+              </Tooltip>
+              <AnimatePresence>
+                {menuOpen && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setMenuOpen(false)}
+                      className="fixed inset-0 z-10 cursor-default"
+                      aria-label="Cerrar menú"
                     />
-                    <MenuItem
-                      icon={<Pencil size={12} />}
-                      label="Renombrar"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onStartRename(node.folder);
-                      }}
-                    />
-                    <MenuItem
-                      icon={<Trash2 size={12} />}
-                      label="Eliminar"
-                      tone="danger"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onDelete(node.folder);
-                      }}
-                    />
-                  </div>
-                </>
-              )}
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.94, y: -4 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                      transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
+                      style={{ transformOrigin: "top right" }}
+                      className="absolute z-20 right-0 mt-1 w-44 bg-surface rounded-md border border-line shadow-2 py-1 text-fg-1"
+                      role="menu"
+                    >
+                      <MenuItem
+                        icon={<Plus size={12} strokeWidth={2.4} />}
+                        label="Nueva subcarpeta"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onStartCreate(node.folder.id);
+                        }}
+                      />
+                      <MenuItem
+                        icon={<Pencil size={12} strokeWidth={2.4} />}
+                        label="Renombrar"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onStartRename(node.folder);
+                        }}
+                      />
+                      <MenuItem
+                        icon={<Trash2 size={12} strokeWidth={2.4} />}
+                        label="Eliminar"
+                        tone="danger"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onDelete(node.folder);
+                        }}
+                      />
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
             </div>
           </>
         )}
@@ -470,17 +509,20 @@ function TreeRow(props: TreeRowProps) {
       {/* Hijos */}
       {isExpanded && (
         <>
-          {creatingUnder === node.folder.id && (
-            <NameEditor
-              placeholder="Nombre de la subcarpeta"
-              value={name}
-              onChange={setName}
-              onConfirm={onConfirmCreate}
-              onCancel={onCancelEdit}
-              pending={createPending}
-              depth={depth + 1}
-            />
-          )}
+          <AnimatePresence initial={false}>
+            {creatingUnder === node.folder.id && (
+              <NameEditor
+                key="sub-editor"
+                placeholder="Nombre de la subcarpeta"
+                value={name}
+                onChange={setName}
+                onConfirm={onConfirmCreate}
+                onCancel={onCancelEdit}
+                pending={createPending}
+                depth={depth + 1}
+              />
+            )}
+          </AnimatePresence>
           {node.children.map((child) => (
             <TreeRow
               key={child.folder.id}
@@ -508,13 +550,13 @@ function MenuItem({
 }) {
   const toneClass =
     tone === "danger"
-      ? "text-not-worked-strong hover:bg-not-worked-bg"
+      ? "text-not-worked-strong hover:bg-not-worked-bg/60"
       : "text-fg-1 hover:bg-bg-deep";
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs font-semibold ${toneClass}`}
+      className={`pressable w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] font-semibold transition-colors ${toneClass}`}
     >
       {icon}
       {label}
@@ -542,44 +584,55 @@ function NameEditor({
   inline?: boolean;
 }) {
   const indent = inline ? 0 : depth * 14 + 30;
+  // Animación de altura + opacity: entrada/salida suave.
+  // Para `inline` (renaming) no animamos height porque ya está en lugar.
   return (
-    <div
-      className={inline ? "flex-1 flex items-center gap-1" : "py-1.5 pr-2"}
-      style={inline ? undefined : { paddingLeft: indent }}
+    <motion.div
+      initial={inline ? { opacity: 0 } : { opacity: 0, height: 0 }}
+      animate={inline ? { opacity: 1 } : { opacity: 1, height: "auto" }}
+      exit={inline ? { opacity: 0 } : { opacity: 0, height: 0 }}
+      transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+      className={inline ? "flex-1 flex items-center gap-1" : "overflow-hidden"}
     >
-      <input
-        autoFocus
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            onConfirm();
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-        placeholder={placeholder}
-        disabled={pending}
-        className="flex-1 min-w-0 px-2 py-1 text-xs border border-brand-300 rounded-sm bg-surface text-fg-1 focus:outline-none focus:border-brand"
-      />
-      <button
-        type="button"
-        onClick={onConfirm}
-        disabled={pending || !value.trim()}
-        className="text-[11px] font-semibold text-brand hover:text-brand-700 disabled:opacity-40 px-1"
+      <div
+        className={inline ? "flex-1 flex items-center gap-1" : "py-1.5 pr-2 flex items-center gap-1"}
+        style={inline ? undefined : { paddingLeft: indent }}
       >
-        OK
-      </button>
-      <button
-        type="button"
-        onClick={onCancel}
-        disabled={pending}
-        className="text-[11px] font-semibold text-fg-3 hover:text-fg-1 px-1"
-      >
-        ✕
-      </button>
-    </div>
+        <input
+          autoFocus
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onConfirm();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onCancel();
+            }
+          }}
+          placeholder={placeholder}
+          disabled={pending}
+          className="flex-1 min-w-0 px-2.5 py-1 text-[12px] border border-brand/40 rounded-md bg-bg-deep text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+        />
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={pending || !value.trim()}
+          className="pressable text-[11px] font-bold text-brand hover:text-brand-500 disabled:opacity-40 px-1.5 py-1 rounded transition-colors"
+        >
+          OK
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={pending}
+          className="pressable w-5 h-5 grid place-items-center text-fg-3 hover:text-fg-1 disabled:opacity-40 rounded transition-colors"
+          aria-label="Cancelar"
+        >
+          ✕
+        </button>
+      </div>
+    </motion.div>
   );
 }

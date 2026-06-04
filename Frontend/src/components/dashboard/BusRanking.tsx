@@ -15,6 +15,17 @@ import { formatSoles } from "@/lib/format";
 
 const COLORS = ["var(--teal-400)", "var(--teal-300)", "var(--teal-200)", "var(--teal-500)"];
 
+/** Tooltip glass-strong — coherente con TrendChart/YearOverYear/ExpensesBreakdown. */
+const TOOLTIP_STYLE: React.CSSProperties = {
+  background: "var(--glass-bg-strong)",
+  backdropFilter: "var(--glass-blur)",
+  WebkitBackdropFilter: "var(--glass-blur)",
+  border: "1px solid var(--glass-border)",
+  borderRadius: 10,
+  fontSize: 12,
+  boxShadow: "var(--shadow-2)",
+};
+
 export default function BusRanking({
   buses,
   ranking,
@@ -55,10 +66,17 @@ export default function BusRanking({
               initial={{ opacity: 0, x: -8 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.32, delay: 0.05 * i, ease: [0.2, 0.8, 0.2, 1] }}
-              className="bg-surface rounded-[16px] border border-line shadow-1 p-4 flex items-center gap-4"
+              whileHover={{ y: -1, transition: { duration: 0.18 } }}
+              className="bg-surface rounded-[18px] border border-line shadow-1 p-4 flex items-center gap-4"
             >
-              <div className="w-12 h-12 rounded-md bg-brand-50 grid place-items-center flex-none">
-                <BusIcon size={22} className="text-brand" strokeWidth={2.2} />
+              <div
+                className="w-12 h-12 rounded-md grid place-items-center flex-none transition-transform duration-280 ease-out-soft group-hover:scale-105"
+                style={{
+                  background: "rgb(20 82 94 / 0.10)",
+                  color: "var(--teal-400)",
+                }}
+              >
+                <BusIcon size={22} strokeWidth={2.2} />
               </div>
 
               <div className="flex-1 min-w-0">
@@ -118,7 +136,12 @@ export default function BusRanking({
       </div>
 
       {/* Bar chart comparativo */}
-      <div className="bg-surface rounded-[16px] border border-line shadow-1 p-5 flex flex-col">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.32, delay: 0.12, ease: [0.2, 0.8, 0.2, 1] }}
+        className="bg-surface rounded-[18px] border border-line shadow-1 p-5 flex flex-col"
+      >
         <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3">
           Ingresos vs gastos por bus
         </div>
@@ -130,44 +153,60 @@ export default function BusRanking({
               margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
               barGap={2}
             >
-              <CartesianGrid horizontal={false} stroke="var(--line)" strokeDasharray="3 3" />
+              <CartesianGrid
+                horizontal={false}
+                stroke="var(--line)"
+                strokeDasharray="2 4"
+                strokeOpacity={0.6}
+              />
               <XAxis
                 type="number"
                 tick={{ fill: "var(--fg-3)", fontSize: 11 }}
-                axisLine={{ stroke: "var(--line)" }}
+                axisLine={{ stroke: "var(--line-2)" }}
                 tickLine={false}
                 tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))}
               />
               <YAxis
                 type="category"
                 dataKey="alias"
-                tick={{ fill: "var(--ink)", fontSize: 13, fontFamily: "JetBrains Mono", fontWeight: 700 }}
+                tick={{
+                  fill: "var(--ink)",
+                  fontSize: 13,
+                  fontFamily: "var(--font-mono, JetBrains Mono)",
+                  fontWeight: 700,
+                }}
                 axisLine={false}
                 tickLine={false}
                 width={50}
               />
               <Tooltip
-                cursor={{ fill: "var(--bg)" }}
-                contentStyle={{
-                  background: "var(--surface)",
-                  border: "1px solid var(--line)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                  fontFamily: "Manrope",
-                  boxShadow: "var(--shadow-2)",
-                }}
+                cursor={{ fill: "var(--bg-deep)", opacity: 0.5 }}
+                contentStyle={TOOLTIP_STYLE}
                 formatter={((v: unknown, name: unknown) => [
                   formatSoles(Number(v)),
                   labelFor(String(name)),
                 ]) as never}
                 labelFormatter={(l) => `Bus ${l}`}
               />
-              <Bar dataKey="ingresos" fill="var(--worked)" radius={[0, 4, 4, 0]}>
+              <Bar
+                dataKey="ingresos"
+                fill="var(--worked)"
+                radius={[0, 6, 6, 0]}
+                animationDuration={520}
+                animationEasing="ease-out"
+              >
                 {chartData.map((_, i) => (
                   <Cell key={i} fill={COLORS[i % COLORS.length]} />
                 ))}
               </Bar>
-              <Bar dataKey="gastos" fill="var(--not-worked)" radius={[0, 4, 4, 0]} />
+              <Bar
+                dataKey="gastos"
+                fill="var(--not-worked)"
+                radius={[0, 6, 6, 0]}
+                animationDuration={520}
+                animationBegin={80}
+                animationEasing="ease-out"
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -181,7 +220,7 @@ export default function BusRanking({
             Gastos
           </span>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -202,10 +241,12 @@ function Badge({
   icon?: React.ReactNode;
   tone: "worked" | "not-worked" | "brand";
 }) {
+  // Border tinted del mismo color para consistencia con KpiCard DeltaBadge
   const tones = {
-    worked: "bg-worked-bg text-worked-strong",
-    "not-worked": "bg-not-worked-bg text-not-worked-strong",
-    brand: "bg-brand-50 text-brand",
+    worked: "bg-worked-bg text-worked-strong border border-worked/20",
+    "not-worked":
+      "bg-not-worked-bg text-not-worked-strong border border-not-worked/20",
+    brand: "bg-brand-50 text-brand border border-brand/20",
   };
   return (
     <span

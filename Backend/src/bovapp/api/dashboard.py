@@ -703,7 +703,16 @@ def _insight_to_schema(result) -> DashboardInsight:
         period_hasta=result.period_hasta,
         markdown=result.markdown,
         snapshot=result.snapshot,
+        generated_at=result.generated_at,
+        cached=result.cached,
     )
+
+
+# Fase 14.A — Cache server-side:
+# Los 3 endpoints aceptan `force: bool = False`. Sin force, devuelven el
+# último análisis cacheado (si existe). Con `?force=true`, regeneran y
+# pisan el cache. El frontend dispara force=true solo en el botón
+# "Actualizar" del card; los reloads y cambios de filtros usan cache.
 
 
 @router.get("/insights/monthly", response_model=DashboardInsight)
@@ -711,12 +720,18 @@ async def get_monthly_insight(
     current_user: Annotated[User, Depends(get_current_user)],
     year: int = Query(..., ge=2000, le=2100),
     month: int = Query(..., ge=1, le=12),
+    force: bool = Query(False, description="Si True, regenera ignorando cache."),
     db: AsyncSession = Depends(get_db),
 ) -> DashboardInsight:
     """Análisis del mes con LLM: explica los movimientos importantes vs el
-    mes anterior. Pensado para la card 'Análisis del mes' del dashboard."""
-    from bovapp.services.dashboard_insights import monthly_analysis
-    result = await monthly_analysis(db, current_user.id, year, month)
+    mes anterior. Pensado para la card 'Análisis del mes' del dashboard.
+
+    Cache (Fase 14.A): el resultado se persiste por (user, year, month).
+    Reloads y cambios de filtros NO disparan al LLM — sólo `?force=true`."""
+    from bovapp.services.dashboard_insights import monthly_analysis_cached
+    result = await monthly_analysis_cached(
+        db, current_user.id, year, month, force=force
+    )
     return _insight_to_schema(result)
 
 
@@ -725,15 +740,20 @@ async def get_recommendations_insight(
     current_user: Annotated[User, Depends(get_current_user)],
     desde: date = Query(...),
     hasta: date = Query(...),
+    force: bool = Query(False, description="Si True, regenera ignorando cache."),
     db: AsyncSession = Depends(get_db),
 ) -> DashboardInsight:
-    """3-5 recomendaciones accionables basadas en los datos del período."""
+    """3-5 recomendaciones accionables basadas en los datos del período.
+
+    Cache por (user, desde, hasta)."""
     if hasta < desde:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "hasta debe ser >= desde"
         )
-    from bovapp.services.dashboard_insights import recommendations
-    result = await recommendations(db, current_user.id, desde, hasta)
+    from bovapp.services.dashboard_insights import recommendations_cached
+    result = await recommendations_cached(
+        db, current_user.id, desde, hasta, force=force
+    )
     return _insight_to_schema(result)
 
 
@@ -741,10 +761,15 @@ async def get_recommendations_insight(
 async def get_forecast_insight(
     current_user: Annotated[User, Depends(get_current_user)],
     months_lookback: int = Query(12, ge=3, le=24),
+    force: bool = Query(False, description="Si True, regenera ignorando cache."),
     db: AsyncSession = Depends(get_db),
 ) -> DashboardInsight:
     """Análisis cualitativo del histórico — tendencia, estacionalidad,
-    predicción para próximos 1-3 meses con rango y nivel de confianza."""
-    from bovapp.services.dashboard_insights import forecast_insights
-    result = await forecast_insights(db, current_user.id, months_lookback)
+    predicción para próximos 1-3 meses con rango y nivel de confianza.
+
+    Cache por (user, months_lookback)."""
+    from bovapp.services.dashboard_insights import forecast_insights_cached
+    result = await forecast_insights_cached(
+        db, current_user.id, months_lookback, force=force
+    )
     return _insight_to_schema(result)

@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
   Download,
   Eye,
+  Loader2,
   Pencil,
   Save,
   Trash2,
@@ -12,7 +14,8 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice, InvoiceKind, InvoiceUpdate } from "@/lib/types";
-import { Amount, Button, IconButton } from "@/components/ui";
+import { Amount, Button, IconButton, ModalShell } from "@/components/ui";
+import Tooltip from "@/components/Tooltip";
 import ConfirmInvoiceDeleteDialog from "./ConfirmInvoiceDeleteDialog";
 import EditMovementModal from "./EditMovementModal";
 import InvoicePreviewModal from "./InvoicePreviewModal";
@@ -83,6 +86,30 @@ export default function InvoiceDetailModal({
   });
   const setField = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((p) => ({ ...p, [k]: v }));
+
+  // ─── Detección de cambios sin guardar (dirty) ───
+  // Baseline = snapshot del último valor guardado en el servidor (current).
+  // Si `form` difiere, hay cambios pendientes y el botón cambia de estado.
+  // useMemo evita recomputar el JSON.stringify en cada keystroke salvo cuando
+  // `current` cambia (que es poco frecuente: al cargar, al guardar, al refetch).
+  const baseline = useMemo(
+    () =>
+      JSON.stringify({
+        emisor_razon_social: current.emisor_razon_social ?? "",
+        emisor_ruc: current.emisor_ruc ?? "",
+        serie: current.serie ?? "",
+        numero: current.numero ?? "",
+        fecha_factura: current.fecha_factura ?? "",
+        monto_total: current.monto_total ?? "",
+        moneda: current.moneda ?? "PEN",
+        descripcion: current.descripcion ?? "",
+        kind: current.kind,
+        bus_id: current.bus_id,
+        notes: current.notes ?? "",
+      }),
+    [current],
+  );
+  const isDirty = JSON.stringify(form) !== baseline;
 
   // ─── Estado del registro ───
   const registered =
@@ -212,11 +239,10 @@ export default function InvoiceDetailModal({
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div onClick={handleClose} className="absolute inset-0 bg-ink/45" />
-      <div className="relative w-[920px] max-w-[96vw] max-h-[92vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden">
+    <ModalShell open={true} onClose={handleClose} zIndex={50}>
+      <div className="relative w-[920px] max-w-[96vw] max-h-[92vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line flex-none">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line/40 flex-none">
           <div className="flex items-center gap-2.5 min-w-0">
             <FileIcon size={20} className="text-fg-3 flex-none" />
             <h3 className="m-0 text-lg font-bold truncate">
@@ -290,62 +316,81 @@ export default function InvoiceDetailModal({
               <div className="text-xs text-fg-3 italic">Nota del OCR: {ocr.notas_ocr}</div>
             )}
             {dupes.length > 0 && (
-              <div className="flex flex-col gap-2 bg-warn-bg border border-warn/40 rounded-md p-3">
-                <div className="flex items-start gap-2 text-xs text-fg-2">
-                  <AlertTriangle size={15} className="text-warn flex-none mt-0.5" />
+              <div className="flex flex-col gap-2 bg-warn-bg/70 border border-warn/30 rounded-md p-3">
+                <div className="flex items-start gap-2 text-[12.5px] text-fg-2 leading-snug">
+                  <AlertTriangle
+                    size={14}
+                    className="text-warn flex-none mt-0.5"
+                    strokeWidth={2.4}
+                  />
                   <span>
-                    Posible duplicado:{" "}
+                    <strong className="font-bold text-fg-1">
+                      Esta factura ya la habías subido antes.
+                    </strong>{" "}
                     {dupes.length === 1
-                      ? "ya tenés esta factura"
-                      : `ya tenés ${dupes.length} facturas`}{" "}
-                    con el mismo emisor, serie y número. Revisá antes de registrar
-                    para no duplicar el movimiento.
+                      ? "Hay 1 versión más antigua con el mismo emisor, serie y número."
+                      : `Hay ${dupes.length} versiones más antiguas con el mismo emisor, serie y número.`}{" "}
+                    Revisá antes de registrar para no duplicar el movimiento.
                   </span>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   {dupes.map((d) => {
                     const DupIcon = FILE_KIND_ICON[d.file_kind];
                     return (
-                      <button
+                      <Tooltip
                         key={d.id}
-                        onClick={() => setPreviewDup(d)}
-                        title="Ver la factura existente para comparar"
-                        className="flex items-center gap-2.5 bg-surface rounded-md border border-line p-2 text-left transition-colors hover:border-brand-200"
+                        label="Ver la factura existente para comparar"
+                        side="top"
+                        block
                       >
-                        <div className="w-10 h-10 flex-none rounded overflow-hidden bg-bg-deep border border-line grid place-items-center">
-                          {d.file_kind === "image" ? (
-                            <img
-                              src={api.invoiceFileUrl(d.id)}
-                              alt=""
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <DupIcon size={16} className="text-fg-3" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-fg-1 truncate">
-                            #{d.id} · {d.emisor_razon_social || d.original_filename}
-                          </div>
-                          <div className="text-[11px] text-fg-3">
-                            {d.serie && d.numero && (
-                              <span className="font-mono">
-                                {d.serie}-{d.numero} ·{" "}
-                              </span>
+                        <button
+                          onClick={() => setPreviewDup(d)}
+                          className="pressable flex items-center gap-2.5 bg-surface rounded-md border border-line-2 p-2 text-left transition-all hover:border-brand/30 hover:shadow-glow-soft w-full"
+                        >
+                          <div className="w-10 h-10 flex-none rounded overflow-hidden bg-bg-deep border border-line-2 grid place-items-center">
+                            {d.file_kind === "image" ? (
+                              <img
+                                src={api.invoiceFileUrl(d.id)}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <DupIcon
+                                size={16}
+                                className="text-fg-3"
+                                strokeWidth={2.2}
+                              />
                             )}
-                            subida {formatDate(d.fecha_subida)}
                           </div>
-                        </div>
-                        {d.monto_total != null && (
-                          <Amount
-                            value={d.monto_total}
-                            size="sm"
-                            prefix={d.moneda === "PEN" ? "S/" : d.moneda}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12.5px] font-bold text-fg-1 truncate">
+                              #{d.id} ·{" "}
+                              {d.emisor_razon_social || d.original_filename}
+                            </div>
+                            <div className="text-[11px] text-fg-3 mt-0.5">
+                              {d.serie && d.numero && (
+                                <span className="font-mono tabular">
+                                  {d.serie}-{d.numero} ·{" "}
+                                </span>
+                              )}
+                              subida {formatDate(d.fecha_subida)}
+                            </div>
+                          </div>
+                          {d.monto_total != null && (
+                            <Amount
+                              value={d.monto_total}
+                              size="sm"
+                              prefix={d.moneda === "PEN" ? "S/" : d.moneda}
+                            />
+                          )}
+                          <KindBadge kind={d.kind} />
+                          <Eye
+                            size={13}
+                            className="text-fg-3 flex-none"
+                            strokeWidth={2.2}
                           />
-                        )}
-                        <KindBadge kind={d.kind} />
-                        <Eye size={14} className="text-fg-3 flex-none" />
-                      </button>
+                        </button>
+                      </Tooltip>
                     );
                   })}
                 </div>
@@ -479,35 +524,83 @@ export default function InvoiceDetailModal({
               </div>
             </div>
 
-            <Button
-              variant={current.guardada ? "primary" : "secondary"}
-              icon={
-                savedFlash || current.guardada ? (
-                  <CheckCircle2 size={15} />
+            {/* ─── Save state machine ───
+                Cinco estados visuales según (guardada × dirty × isPending × savedFlash):
+
+                  1. Borrador (!guardada)                    → botón primary "Guardar datos"
+                  2. Guardada limpio (!dirty, !flash)         → indicador pasivo sutil
+                  3. Guardada con cambios (dirty)             → dot warn + botón "Actualizar datos"
+                  4. Guardando (isPending)                    → botón con spinner
+                  5. Recién guardada (flash 2s)               → "Cambios guardados ✓" + chequecito
+
+                El passive indicator NO es un botón: es un texto pequeño con un
+                check verde sutil. Esto rompe el patrón "success-state-as-button"
+                que se sentía muy IA. */}
+            <div className="self-start min-h-[42px] flex items-center gap-3 flex-wrap">
+              <AnimatePresence mode="wait" initial={false}>
+                {!current.guardada || isDirty || saveMutation.isPending ? (
+                  // Estados activos: hay algo que hacer → botón visible
+                  <motion.div
+                    key="save-button"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                    className="flex items-center gap-3"
+                  >
+                    {isDirty && current.guardada && !saveMutation.isPending && (
+                      <span className="inline-flex items-center gap-1.5 text-[11.5px] text-warn font-semibold">
+                        <span className="w-1.5 h-1.5 rounded-full bg-warn animate-pulse" />
+                        Cambios sin guardar
+                      </span>
+                    )}
+                    <Button
+                      variant="primary"
+                      icon={
+                        saveMutation.isPending ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : (
+                          <Save size={15} />
+                        )
+                      }
+                      onClick={() => saveMutation.mutate()}
+                      disabled={saveMutation.isPending}
+                    >
+                      {saveMutation.isPending
+                        ? "Guardando…"
+                        : current.guardada
+                          ? "Actualizar datos"
+                          : "Guardar datos"}
+                    </Button>
+                  </motion.div>
                 ) : (
-                  <Save size={15} />
-                )
-              }
-              onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending}
-              className={
-                current.guardada
-                  ? "self-start !bg-worked-strong hover:!opacity-90"
-                  : "self-start"
-              }
-            >
-              {savedFlash
-                ? "Guardado"
-                : saveMutation.isPending
-                  ? "Guardando…"
-                  : current.guardada
-                    ? "Datos guardados"
-                    : "Guardar datos de factura"}
-            </Button>
+                  // Estado pasivo: nada que hacer → indicador sutil de estado.
+                  // NO es un botón. Es solo un sello de "todo en orden".
+                  <motion.div
+                    key="save-indicator"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                    className="inline-flex items-center gap-1.5 text-[12.5px] text-fg-3"
+                    aria-live="polite"
+                  >
+                    <CheckCircle2
+                      size={13}
+                      className="text-worked-strong flex-none"
+                      strokeWidth={2.4}
+                    />
+                    <span>
+                      {savedFlash ? "Cambios guardados" : "Datos guardados"}
+                    </span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
             {!current.guardada && (
               <span className="text-[11px] text-fg-3 -mt-2">
-                La factura todavía está como borrador. Apretá "Guardar datos de
-                factura" o registrá el gasto/ingreso para archivarla en el módulo.
+                La factura está como borrador. Apretá "Guardar datos" o registrá
+                el gasto/ingreso para archivarla en el módulo.
               </span>
             )}
 
@@ -635,6 +728,6 @@ export default function InvoiceDetailModal({
           onClose={() => setViewMovement(null)}
         />
       )}
-    </div>
+    </ModalShell>
   );
 }

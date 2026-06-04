@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Bus, Folder, LibraryDocument } from "@/lib/types";
-import { Button, IconButton } from "@/components/ui";
+import { Button, IconButton, ModalShell } from "@/components/ui";
+import Tooltip from "@/components/Tooltip";
 import DocumentScopeFields, {
   type ScopeFieldsValue,
 } from "./DocumentScopeFields";
@@ -156,11 +157,10 @@ export default function DocumentDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[1000px] max-w-[97vw] h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col">
+    <ModalShell open={true} onClose={onClose} zIndex={50}>
+      <div className="relative w-[1000px] max-w-[97vw] h-[90vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-line">
+        <div className="flex items-center justify-between p-4 border-b border-line/40">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <Icon size={22} className={`${color} flex-none`} />
             <div className="min-w-0">
@@ -189,30 +189,34 @@ export default function DocumentDetailModal({
             </div>
           </div>
           <div className="flex items-center gap-2 flex-none">
-            <button
-              type="button"
-              onClick={handleDownload}
-              disabled={downloading}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 disabled:opacity-50 text-fg-2 transition-colors"
-              aria-label="Descargar archivo"
-              title="Descargar archivo"
-            >
-              {downloading ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Download size={16} />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenInNewTab}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2 transition-colors"
-              aria-label="Abrir en pestaña nueva"
-              title="Abrir en pestaña nueva (preview en grande)"
-            >
-              <ExternalLink size={16} />
-            </button>
-            <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+            <Tooltip label="Descargar archivo" side="bottom">
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={downloading}
+                className="pressable inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 disabled:opacity-50 text-fg-2 transition-colors"
+                aria-label="Descargar archivo"
+              >
+                {downloading ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Download size={16} />
+                )}
+              </button>
+            </Tooltip>
+            <Tooltip label="Abrir en pestaña nueva (preview en grande)" side="bottom">
+              <button
+                type="button"
+                onClick={handleOpenInNewTab}
+                className="pressable inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2 transition-colors"
+                aria-label="Abrir en pestaña nueva"
+              >
+                <ExternalLink size={16} />
+              </button>
+            </Tooltip>
+            <Tooltip label="Cerrar" side="bottom">
+              <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+            </Tooltip>
           </div>
         </div>
 
@@ -274,14 +278,14 @@ export default function DocumentDetailModal({
             )}
 
             {error && (
-              <div className="bg-not-worked-bg border border-not-worked text-not-worked-strong rounded-md p-3 text-sm">
+              <div className="bg-not-worked-bg/60 border border-not-worked/30 text-not-worked-strong rounded-md p-3 text-[13px]">
                 {error}
               </div>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }
 

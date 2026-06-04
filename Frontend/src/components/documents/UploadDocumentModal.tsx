@@ -15,7 +15,7 @@ import type {
   UploadNameConflict,
   UploadOnConflict,
 } from "@/lib/types";
-import { Button, IconButton } from "@/components/ui";
+import { Button, IconButton, ModalShell } from "@/components/ui";
 import DocumentScopeFields, {
   type ScopeFieldsValue,
 } from "./DocumentScopeFields";
@@ -125,12 +125,18 @@ export default function UploadDocumentModal({
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[640px] max-w-[95vw] max-h-[92vh] overflow-auto bg-surface rounded-lg p-6 shadow-3 flex flex-col gap-5">
+    <ModalShell open={true} onClose={onClose} zIndex={50}>
+      <div className="relative w-[640px] max-w-[95vw] max-h-[92vh] overflow-auto bg-surface rounded-[18px] border border-line shadow-2 p-6 flex flex-col gap-5">
         <div className="flex items-center justify-between">
-          <h3 className="m-0 text-lg font-bold text-fg-1">Subir documento</h3>
-          <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+          <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
+            Subir documento
+          </h3>
+          <IconButton
+            icon={<X size={16} />}
+            onClick={onClose}
+            ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
+          />
         </div>
 
         {/* Selector de archivo */}
@@ -283,7 +289,7 @@ export default function UploadDocumentModal({
           }}
         />
       )}
-    </div>
+    </ModalShell>
   );
 }
 
@@ -303,13 +309,14 @@ function NameConflictDialog({
   onKeepBoth: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div onClick={onCancel} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[520px] max-w-[95vw] bg-surface rounded-lg p-6 shadow-3 flex flex-col gap-4">
+    <ModalShell open={true} onClose={onCancel} zIndex={60}>
+      <div className="relative w-[520px] max-w-[95vw] bg-surface rounded-[18px] border border-line shadow-2 p-6 flex flex-col gap-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-warn">
-            <AlertTriangle size={20} />
-            <h3 className="m-0 text-lg font-bold text-fg-1">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-md bg-warn-bg/70 grid place-items-center shrink-0">
+              <AlertTriangle size={16} className="text-warn" strokeWidth={2.4} />
+            </div>
+            <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
               Ya existe un documento con ese nombre
             </h3>
           </div>
@@ -380,6 +387,6 @@ function NameConflictDialog({
           </div>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

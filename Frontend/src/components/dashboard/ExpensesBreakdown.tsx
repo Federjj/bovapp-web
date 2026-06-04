@@ -1,3 +1,4 @@
+import { motion } from "framer-motion";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Filter } from "lucide-react";
 import type {
@@ -5,6 +6,17 @@ import type {
   ExpenseCategory,
 } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
+
+/** Tooltip glass-strong — coherente con TrendChart / YearOverYear. */
+const TOOLTIP_STYLE: React.CSSProperties = {
+  background: "var(--glass-bg-strong)",
+  backdropFilter: "var(--glass-blur)",
+  WebkitBackdropFilter: "var(--glass-blur)",
+  border: "1px solid var(--glass-border)",
+  borderRadius: 10,
+  fontSize: 12,
+  boxShadow: "var(--shadow-2)",
+};
 
 // 8 categorías → 8 colores. Mantengo paleta cool/teal con un par de acentos cálidos para distinguir.
 const CATEGORY_COLORS: Record<string, string> = {
@@ -51,9 +63,9 @@ export default function ExpensesBreakdown({
 
   // Si onDrillDown está definido, el card es un button. Si no, un div estático.
   const containerInteractive = onDrillDown != null;
-  const containerClass = `bg-surface rounded-[16px] border border-line shadow-1 p-5 w-full text-left ${
+  const containerClass = `bg-surface rounded-[18px] border border-line shadow-1 p-5 w-full text-left transition-all duration-280 ease-out-soft ${
     containerInteractive
-      ? "hover:border-brand-200 hover:shadow-2 cursor-pointer transition-all"
+      ? "hover:border-brand-200 hover:shadow-glow-soft cursor-pointer"
       : ""
   }`;
 
@@ -98,14 +110,7 @@ export default function ExpensesBreakdown({
                   ))}
                 </Pie>
                 <Tooltip
-                  contentStyle={{
-                    background: "var(--surface)",
-                    border: "1px solid var(--line)",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    fontFamily: "Manrope",
-                    boxShadow: "var(--shadow-2)",
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                   formatter={((v: unknown, _n: unknown, p: { payload?: { name?: string } }) => [
                     formatSoles(Number(v)),
                     p?.payload?.name ?? "",
@@ -175,17 +180,29 @@ export default function ExpensesBreakdown({
     </>
   );
 
+  // Wrapper común con animación de entrada coherente con TrendChart/YoY
+  const motionProps = {
+    initial: { opacity: 0, y: 8 } as const,
+    animate: { opacity: 1, y: 0 } as const,
+    transition: { duration: 0.32, ease: [0.2, 0.8, 0.2, 1] as [number, number, number, number] },
+  };
+
   if (containerInteractive) {
     return (
-      <button
+      <motion.button
         type="button"
         onClick={() => onDrillDown!()}
         className={containerClass}
         aria-label="Ver detalle filtrable de gastos por categoría"
+        {...motionProps}
       >
         {inner}
-      </button>
+      </motion.button>
     );
   }
-  return <div className={containerClass}>{inner}</div>;
+  return (
+    <motion.div className={containerClass} {...motionProps}>
+      {inner}
+    </motion.div>
+  );
 }

@@ -233,18 +233,21 @@ export const api = {
     );
   },
 
-  // ─── Insights con IA del dashboard (Fase 12) ───
-  getMonthlyInsight: (year: number, month: number) =>
+  // ─── Insights con IA del dashboard (Fase 12, cache Fase 14.A) ───
+  // El backend cachea cada análisis por sus params. Pasar `force=true` para
+  // ignorar cache y regenerar (botón "Actualizar" del card). En reloads y
+  // cambios de filtros NO pasar force → usa cache.
+  getMonthlyInsight: (year: number, month: number, force = false) =>
     http<DashboardInsight>(
-      `/dashboard/insights/monthly?year=${year}&month=${month}`,
+      `/dashboard/insights/monthly?year=${year}&month=${month}${force ? "&force=true" : ""}`,
     ),
-  getRecommendationsInsight: (desde: string, hasta: string) =>
+  getRecommendationsInsight: (desde: string, hasta: string, force = false) =>
     http<DashboardInsight>(
-      `/dashboard/insights/recommendations?desde=${desde}&hasta=${hasta}`,
+      `/dashboard/insights/recommendations?desde=${desde}&hasta=${hasta}${force ? "&force=true" : ""}`,
     ),
-  getForecastInsight: (monthsLookback = 12) =>
+  getForecastInsight: (monthsLookback = 12, force = false) =>
     http<DashboardInsight>(
-      `/dashboard/insights/forecast?months_lookback=${monthsLookback}`,
+      `/dashboard/insights/forecast?months_lookback=${monthsLookback}${force ? "&force=true" : ""}`,
     ),
 
   yearlyReportUrl: (busId: number, year: number) =>

@@ -1,9 +1,28 @@
+/** DayDetail (Fase 13.5.D — rediseño).
+ *
+ * Side panel que aparece a la derecha del calendario al clickear un día.
+ * Audit findings aplicados:
+ *  - Slide-in animation (no entrada brusca)
+ *  - StatusButton: subtle tinted bg + ring (no border-2 saturado) + .pressable
+ *  - Items de gasto/ingreso: stripe izquierda consistente con calendar cells,
+ *    delete button hover-reveal (menos noise)
+ *  - AnimatePresence + layout para add/remove suave
+ *  - Focus rings en todos los inputs (accesibilidad)
+ *  - Save note button condicional (sólo si dirty) con AnimatePresence
+ *  - Empty states con mini-icono + copy con respiro
+ *  - Panel con shadow-left sutil para separarse del calendar
+ *  - Width 400px (en lugar de 380) para que el form de gastos respire
+ *  - Header con typography refinada + bus_alias como pill brand
+ */
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   CheckCircle2,
+  CircleOff,
   Plus,
+  Receipt,
   Trash2,
   TrendingUp,
   X,
@@ -32,6 +51,35 @@ const CATEGORIES: { value: ExpenseCategory; label: string }[] = [
   { value: "otro", label: "Otro" },
 ];
 
+const PANEL_VARIANTS = {
+  hidden: { opacity: 0, x: 24 },
+  visible: {
+    opacity: 1,
+    x: 0,
+    transition: { duration: 0.28, ease: [0.2, 0.8, 0.2, 1] as [number, number, number, number] },
+  },
+  exit: {
+    opacity: 0,
+    x: 24,
+    transition: { duration: 0.18, ease: [0.4, 0, 1, 1] as [number, number, number, number] },
+  },
+};
+
+const ITEM_VARIANTS = {
+  hidden: { opacity: 0, y: -4, scale: 0.98 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.22, ease: [0.2, 0.8, 0.2, 1] as [number, number, number, number] },
+  },
+  exit: {
+    opacity: 0,
+    x: 24,
+    transition: { duration: 0.16, ease: [0.4, 0, 1, 1] as [number, number, number, number] },
+  },
+};
+
 export default function DayDetail({
   data,
   day,
@@ -50,7 +98,6 @@ export default function DayDetail({
   const calendarKey = ["calendar", data.bus_id, data.year, data.month];
   const invalidate = () => queryClient.invalidateQueries({ queryKey: calendarKey });
 
-  // Movimiento (gasto/ingreso) abierto para editar en el modal.
   const [editMovement, setEditMovement] = useState<
     { kind: "gasto" | "ingreso"; id: number } | null
   >(null);
@@ -125,32 +172,54 @@ export default function DayDetail({
   };
 
   return (
-    <aside className="w-[380px] flex-none border-l border-line bg-surface flex flex-col overflow-auto">
-      <div className="px-5 pt-5 pb-4 border-b border-line flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="font-mono font-extrabold text-3xl text-ink">{day}</span>
-          <div>
-            <div className="text-sm font-semibold">
+    <motion.aside
+      key={fecha}
+      variants={PANEL_VARIANTS}
+      initial="hidden"
+      animate="visible"
+      exit="exit"
+      className="w-[400px] flex-none shrink-0 border-l border-line bg-surface flex flex-col overflow-auto"
+      style={{
+        // Sombra izquierda sutil — el panel se "levanta" del calendar sin
+        // necesidad de un divider duro. Tinted con el ink token para coherencia.
+        boxShadow: "-16px 0 32px -8px rgb(0 0 0 / 0.08)",
+      }}
+    >
+      {/* HEADER — sticky con backdrop sutil para que el día siempre sea visible
+          al scrollear la columna del panel. */}
+      <header className="sticky top-0 z-10 px-5 pt-5 pb-4 bg-surface/85 backdrop-blur-md border-b border-line/80 flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <span
+            className="font-mono font-extrabold text-[40px] leading-none text-ink tracking-tightest tabular"
+            aria-hidden
+          >
+            {day}
+          </span>
+          <div className="flex flex-col gap-1 pt-0.5 min-w-0">
+            <div className="text-[13px] font-semibold text-fg-1 leading-tight truncate">
               {new Date(fecha).toLocaleDateString("es-PE", {
+                weekday: "long",
                 day: "numeric",
                 month: "long",
-                year: "numeric",
               })}
             </div>
-            <span className="font-mono text-[13px] font-semibold text-brand lowercase">
+            <span className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-pill bg-brand-50 border border-brand/15 font-mono text-[11px] font-bold text-brand lowercase">
               {data.bus_alias}
             </span>
           </div>
         </div>
-        <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
-      </div>
+        <IconButton
+          icon={<X size={16} />}
+          onClick={onClose}
+          ariaLabel="Cerrar detalle del día"
+          className="!w-8 !h-8 shrink-0"
+        />
+      </header>
 
-      {/* Estado */}
-      <div className="px-5 py-4 border-b border-line">
-        <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-2.5">
-          Estado
-        </div>
-        <div className="grid grid-cols-2 gap-2">
+      {/* ESTADO */}
+      <section className="px-5 py-4 border-b border-line">
+        <SectionLabel>Estado del día</SectionLabel>
+        <div className="grid grid-cols-2 gap-2 mt-2.5">
           <StatusButton
             active={status === true}
             label="Trabajó"
@@ -169,69 +238,98 @@ export default function DayDetail({
           />
         </div>
         {(createRecord.isError || updateRecord.isError) && (
-          <div className="text-xs text-not-worked-strong mt-2">No se pudo guardar.</div>
-        )}
-      </div>
-
-      {/* Tarifa */}
-      <div className="px-5 py-3 border-b border-line flex items-center justify-between">
-        <div>
-          <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.04em]">
-            Tarifa
+          <div className="text-xs text-not-worked-strong mt-2.5">
+            No se pudo guardar. Reintenta.
           </div>
-          {dayData.tarifa_valor ? (
-            <Amount value={dayData.tarifa_valor} size="md" />
-          ) : (
-            <span className="text-fg-3 text-sm">Sin tarifa</span>
-          )}
+        )}
+      </section>
+
+      {/* TARIFA — mejor jerarquía: label + valor + hint cuando trabajó */}
+      <section className="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-md bg-brand-50 border border-brand/10 grid place-items-center shrink-0">
+            <Receipt size={14} className="text-brand" />
+          </div>
+          <div className="flex flex-col leading-tight min-w-0">
+            <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.06em]">
+              Tarifa aplicada
+            </span>
+            {dayData.tarifa_valor ? (
+              <Amount value={dayData.tarifa_valor} size="md" />
+            ) : (
+              <span className="text-fg-3 text-sm font-medium">Sin tarifa</span>
+            )}
+          </div>
         </div>
         {status === true && dayData.tarifa_valor && (
-          <span className="text-[13px] text-worked-strong font-semibold">
-            = {formatSoles(dayData.tarifa_valor)}
-          </span>
+          <motion.span
+            initial={{ opacity: 0, x: 8 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.22 }}
+            className="text-[12px] text-worked-strong font-semibold inline-flex items-center gap-1 shrink-0"
+          >
+            <span className="font-mono tabular">
+              +{formatSoles(dayData.tarifa_valor, { prefix: false })}
+            </span>
+            <span className="text-fg-3 font-medium">ingresó</span>
+          </motion.span>
         )}
-      </div>
+      </section>
 
-      {/* Gastos */}
-      <div className="px-5 py-4">
-        <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3">
-          Gastos del día ({dayExpenses.length})
-        </div>
+      {/* GASTOS */}
+      <section className="px-5 py-4 border-b border-line">
+        <SectionHeader
+          label="Gastos del día"
+          count={dayExpenses.length}
+          tone="not-worked"
+        />
 
         {dayExpenses.length === 0 ? (
-          <div className="text-sm text-fg-3 mb-3">Sin gastos registrados.</div>
+          <EmptyHint icon={<CircleOff size={12} />} text="Sin gastos registrados" />
         ) : (
           <ul className="flex flex-col gap-2 mb-3">
-            {dayExpenses.map((e) => (
-              <li
-                key={e.id}
-                onClick={() => setEditMovement({ kind: "gasto", id: e.id })}
-                className="flex items-center justify-between p-3 bg-bg rounded-md border border-line gap-2 cursor-pointer hover:border-brand-200 transition-colors"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-fg-1 truncate">
-                    {e.descripcion}
-                  </div>
-                  <div className="text-[11px] text-fg-3 capitalize">
-                    {e.categoria.replace("_", " ")}
-                  </div>
-                </div>
-                <span className="font-mono font-semibold text-sm text-not-worked-strong whitespace-nowrap">
-                  -{formatSoles(e.monto, { prefix: false })}
-                </span>
-                <button
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    deleteExpense.mutate(e.id);
-                  }}
-                  disabled={deleteExpense.isPending}
-                  className="w-8 h-8 grid place-items-center rounded border border-line bg-surface hover:bg-not-worked-bg text-fg-3 hover:text-not-worked-strong transition-colors disabled:opacity-40"
-                  aria-label="Borrar gasto"
+            <AnimatePresence initial={false}>
+              {dayExpenses.map((e) => (
+                <motion.li
+                  key={e.id}
+                  layout
+                  variants={ITEM_VARIANTS}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  onClick={() => setEditMovement({ kind: "gasto", id: e.id })}
+                  className="group relative flex items-center justify-between p-3 pl-4 bg-bg-deep rounded-md border border-line-2 gap-2 cursor-pointer hover:border-not-worked/40 hover:bg-bg-deep/60 transition-colors pressable"
                 >
-                  <Trash2 size={14} />
-                </button>
-              </li>
-            ))}
+                  {/* Stripe izquierda — color tinted del status */}
+                  <span
+                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-not-worked"
+                    aria-hidden
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-semibold text-fg-1 truncate">
+                      {e.descripcion}
+                    </div>
+                    <div className="text-[11px] text-fg-3 capitalize mt-0.5">
+                      {e.categoria.replace("_", " ")}
+                    </div>
+                  </div>
+                  <span className="font-mono tabular font-bold text-[13.5px] text-not-worked-strong whitespace-nowrap">
+                    −{formatSoles(e.monto, { prefix: false })}
+                  </span>
+                  <button
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      deleteExpense.mutate(e.id);
+                    }}
+                    disabled={deleteExpense.isPending}
+                    className="w-7 h-7 grid place-items-center rounded text-fg-3 hover:text-not-worked-strong hover:bg-not-worked-bg/60 transition-all opacity-0 group-hover:opacity-100 disabled:opacity-30 pressable"
+                    aria-label="Borrar gasto"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ul>
         )}
 
@@ -245,48 +343,62 @@ export default function DayDetail({
             )
           }
         />
-      </div>
+      </section>
 
-      {/* Ingresos extra del día */}
-      <div className="px-5 py-4 border-t border-line">
-        <div className="flex items-center justify-between mb-3">
-          <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] flex items-center gap-1.5">
-            <TrendingUp size={11} className="text-worked-strong" />
-            Ingresos extra del día ({dayExtras.length})
-          </div>
-        </div>
+      {/* INGRESOS EXTRA */}
+      <section className="px-5 py-4 border-b border-line">
+        <SectionHeader
+          label="Ingresos extra"
+          count={dayExtras.length}
+          tone="worked"
+          icon={<TrendingUp size={11} className="text-worked-strong" />}
+        />
 
         {dayExtras.length === 0 ? (
-          <div className="text-sm text-fg-3 mb-3">Sin ingresos extra registrados.</div>
+          <EmptyHint
+            icon={<TrendingUp size={12} />}
+            text="Sin ingresos extra registrados"
+          />
         ) : (
           <ul className="flex flex-col gap-2 mb-3">
-            {dayExtras.map((ei) => (
-              <li
-                key={ei.id}
-                onClick={() => setEditMovement({ kind: "ingreso", id: ei.id })}
-                className="flex items-center justify-between p-3 bg-worked-bg/40 rounded-md border border-worked-bg gap-2 cursor-pointer hover:border-worked transition-colors"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-fg-1 truncate">
-                    {ei.descripcion}
-                  </div>
-                </div>
-                <span className="font-mono font-semibold text-sm text-worked-strong whitespace-nowrap">
-                  +{formatSoles(ei.monto, { prefix: false })}
-                </span>
-                <button
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    deleteExtra.mutate(ei.id);
-                  }}
-                  disabled={deleteExtra.isPending}
-                  className="w-8 h-8 grid place-items-center rounded border border-line bg-surface hover:bg-not-worked-bg text-fg-3 hover:text-not-worked-strong transition-colors disabled:opacity-40"
-                  aria-label="Borrar ingreso extra"
+            <AnimatePresence initial={false}>
+              {dayExtras.map((ei) => (
+                <motion.li
+                  key={ei.id}
+                  layout
+                  variants={ITEM_VARIANTS}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                  onClick={() => setEditMovement({ kind: "ingreso", id: ei.id })}
+                  className="group relative flex items-center justify-between p-3 pl-4 bg-bg-deep rounded-md border border-line-2 gap-2 cursor-pointer hover:border-worked/40 hover:bg-bg-deep/60 transition-colors pressable"
                 >
-                  <Trash2 size={14} />
-                </button>
-              </li>
-            ))}
+                  <span
+                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-worked"
+                    aria-hidden
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-semibold text-fg-1 truncate">
+                      {ei.descripcion}
+                    </div>
+                  </div>
+                  <span className="font-mono tabular font-bold text-[13.5px] text-worked-strong whitespace-nowrap">
+                    +{formatSoles(ei.monto, { prefix: false })}
+                  </span>
+                  <button
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      deleteExtra.mutate(ei.id);
+                    }}
+                    disabled={deleteExtra.isPending}
+                    className="w-7 h-7 grid place-items-center rounded text-fg-3 hover:text-not-worked-strong hover:bg-not-worked-bg/60 transition-all opacity-0 group-hover:opacity-100 disabled:opacity-30 pressable"
+                    aria-label="Borrar ingreso extra"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ul>
         )}
 
@@ -300,39 +412,50 @@ export default function DayDetail({
             )
           }
         />
-      </div>
+      </section>
 
-      {/* Notas del día */}
-      <div className="px-5 py-4 border-t border-line">
-        <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3">
-          Notas del día
-        </div>
+      {/* NOTAS */}
+      <section className="px-5 py-4">
+        <SectionLabel>Notas del día</SectionLabel>
         {dayData.record_id === null ? (
-          <div className="text-sm text-fg-3">
+          <div className="text-sm text-fg-3 mt-2 italic">
             Marca primero el estado para añadir una nota.
           </div>
         ) : (
-          <>
+          <div className="mt-2.5">
             <textarea
               value={notesDraft}
               onChange={(e) => setNotesDraft(e.target.value)}
-              placeholder="Ej: Ruta extra a Zona Norte, día libre del operador, etc."
+              placeholder="Ej: ruta extra a Zona Norte, día libre del operador, llanta pinchada…"
               rows={3}
-              className="w-full px-3.5 py-2.5 rounded-md border border-line-2 bg-bg text-sm text-fg-1 resize-none focus:outline-none focus:border-brand"
+              className="w-full px-3.5 py-2.5 rounded-md border border-line-2 bg-bg-deep text-sm text-fg-1 placeholder:text-fg-3 resize-none transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
             />
-            <Button
-              type="button"
-              variant="primary"
-              icon={<Check size={16} />}
-              disabled={!notesDirty || updateRecord.isPending}
-              onClick={saveNotes}
-              className="w-full justify-center mt-2 h-10"
-            >
-              {updateRecord.isPending && notesDirty ? "Guardando…" : "Guardar nota"}
-            </Button>
-          </>
+            {/* Save button only when dirty — menos noise visual */}
+            <AnimatePresence>
+              {notesDirty && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="overflow-hidden"
+                >
+                  <Button
+                    type="button"
+                    variant="primary"
+                    icon={<Check size={14} />}
+                    disabled={updateRecord.isPending}
+                    onClick={saveNotes}
+                    className="w-full justify-center mt-2 !h-9 !text-[13px]"
+                  >
+                    {updateRecord.isPending ? "Guardando…" : "Guardar nota"}
+                  </Button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         )}
-      </div>
+      </section>
 
       {editMovement && (
         <EditMovementModal
@@ -346,9 +469,66 @@ export default function DayDetail({
           }}
         />
       )}
-    </aside>
+    </motion.aside>
   );
 }
+
+/* ============================================================
+ * Helpers de presentación
+ * ============================================================ */
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
+      {children}
+    </div>
+  );
+}
+
+function SectionHeader({
+  label,
+  count,
+  tone,
+  icon,
+}: {
+  label: string;
+  count: number;
+  tone: "worked" | "not-worked";
+  icon?: React.ReactNode;
+}) {
+  const countColor =
+    tone === "worked" ? "text-worked-strong" : "text-not-worked-strong";
+  return (
+    <div className="flex items-center justify-between mb-3">
+      <div className="inline-flex items-center gap-1.5">
+        {icon}
+        <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
+          {label}
+        </span>
+      </div>
+      {count > 0 && (
+        <span
+          className={`font-mono tabular font-bold text-[11px] ${countColor} bg-bg-deep border border-line-2 rounded-pill px-2 py-0.5`}
+        >
+          {count}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function EmptyHint({ icon, text }: { icon: React.ReactNode; text: string }) {
+  return (
+    <div className="flex items-center gap-2 mb-3 text-[12.5px] text-fg-3 italic">
+      <span className="opacity-60">{icon}</span>
+      {text}
+    </div>
+  );
+}
+
+/* ============================================================
+ * StatusButton — Worked / Not worked
+ * ============================================================ */
 
 function StatusButton({
   active,
@@ -365,12 +545,18 @@ function StatusButton({
   onClick: () => void;
   disabled?: boolean;
 }) {
+  // Active = tinted bg sutil + ring-1 tinted + texto fuerte.
+  // Antes era bg-worked-bg con border-2 (heavy/saturado).
   const tones = {
-    worked: { activeBg: "bg-worked-bg", activeFg: "text-worked-strong", activeBorder: "border-worked" },
+    worked: {
+      activeBg: "bg-worked-bg/60",
+      activeFg: "text-worked-strong",
+      activeRing: "ring-1 ring-worked/40",
+    },
     "not-worked": {
-      activeBg: "bg-not-worked-bg",
+      activeBg: "bg-not-worked-bg/60",
       activeFg: "text-not-worked-strong",
-      activeBorder: "border-not-worked",
+      activeRing: "ring-1 ring-not-worked/40",
     },
   } as const;
   const t = tones[tone];
@@ -378,17 +564,24 @@ function StatusButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`flex items-center justify-center gap-2 py-3.5 rounded-md font-bold text-[15px] transition-colors disabled:opacity-50 ${
+      className={`pressable inline-flex items-center justify-center gap-2 py-3 rounded-md font-bold text-[14px] transition-all duration-150 disabled:opacity-50 ${
         active
-          ? `${t.activeBg} ${t.activeFg} border-2 ${t.activeBorder}`
-          : "bg-bg text-fg-2 border border-line hover:bg-surface-2"
+          ? `${t.activeBg} ${t.activeFg} ${t.activeRing}`
+          : "bg-bg-deep text-fg-2 border border-line-2 hover:bg-surface-2 hover:text-fg-1 hover:border-brand-200"
       }`}
     >
-      <Icon size={18} strokeWidth={active ? 2.4 : 2} />
+      <Icon size={16} strokeWidth={active ? 2.4 : 2} />
       {label}
     </button>
   );
 }
+
+/* ============================================================
+ * AddExpenseForm
+ * ============================================================ */
+
+const INPUT_CLS =
+  "w-full px-3 py-2.5 rounded-md border border-line-2 bg-bg-deep text-[13.5px] text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
 
 function AddExpenseForm({
   submitting,
@@ -414,23 +607,21 @@ function AddExpenseForm({
     setCategoria("otro");
   };
 
-  const inputCls =
-    "w-full px-3.5 py-2.5 rounded-md border border-line-2 bg-bg text-sm text-fg-1 focus:outline-none focus:border-brand";
-
   return (
-    <form onSubmit={submit} className="border-t border-line pt-3 flex flex-col gap-2">
-      <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-1">
-        Añadir gasto
-      </div>
+    <form
+      onSubmit={submit}
+      className="border-t border-line-2/60 pt-3.5 mt-1 flex flex-col gap-2"
+    >
+      <SectionLabel>Añadir gasto</SectionLabel>
       <input
-        className={inputCls}
+        className={INPUT_CLS}
         placeholder="Descripción"
         value={descripcion}
         onChange={(e) => setDescripcion(e.target.value)}
       />
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-sm pointer-events-none">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-[12px] pointer-events-none">
             S/
           </span>
           <input
@@ -438,14 +629,14 @@ function AddExpenseForm({
             inputMode="decimal"
             step="0.01"
             min="0"
-            className={`${inputCls} pl-9 font-mono`}
+            className={`${INPUT_CLS} pl-8 font-mono tabular`}
             placeholder="0"
             value={monto}
             onChange={(e) => setMonto(e.target.value)}
           />
         </div>
         <select
-          className={`${inputCls} flex-1`}
+          className={`${INPUT_CLS} flex-1 cursor-pointer`}
           value={categoria}
           onChange={(e) => setCategoria(e.target.value as ExpenseCategory)}
         >
@@ -459,9 +650,9 @@ function AddExpenseForm({
       <Button
         type="submit"
         variant="primary"
-        icon={<Plus size={16} />}
+        icon={<Plus size={14} />}
         disabled={!valid || submitting}
-        className="w-full justify-center h-11"
+        className="w-full justify-center !h-10 !text-[13px]"
       >
         {submitting ? "Guardando…" : "Añadir gasto"}
       </Button>
@@ -471,6 +662,10 @@ function AddExpenseForm({
     </form>
   );
 }
+
+/* ============================================================
+ * AddExtraIncomeForm
+ * ============================================================ */
 
 function AddExtraIncomeForm({
   submitting,
@@ -494,22 +689,20 @@ function AddExtraIncomeForm({
     setMonto("");
   };
 
-  const inputCls =
-    "w-full px-3.5 py-2.5 rounded-md border border-line-2 bg-bg text-sm text-fg-1 focus:outline-none focus:border-brand";
-
   return (
-    <form onSubmit={submit} className="border-t border-line pt-3 flex flex-col gap-2">
-      <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-1">
-        Añadir ingreso extra
-      </div>
+    <form
+      onSubmit={submit}
+      className="border-t border-line-2/60 pt-3.5 mt-1 flex flex-col gap-2"
+    >
+      <SectionLabel>Añadir ingreso extra</SectionLabel>
       <input
-        className={inputCls}
-        placeholder="Ej: Ruta extra a Zona Norte"
+        className={INPUT_CLS}
+        placeholder="Ej: ruta extra a Zona Norte"
         value={descripcion}
         onChange={(e) => setDescripcion(e.target.value)}
       />
       <div className="relative">
-        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-sm pointer-events-none">
+        <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-[12px] pointer-events-none">
           S/
         </span>
         <input
@@ -517,7 +710,7 @@ function AddExtraIncomeForm({
           inputMode="decimal"
           step="0.01"
           min="0"
-          className={`${inputCls} pl-9 font-mono`}
+          className={`${INPUT_CLS} pl-8 font-mono tabular`}
           placeholder="0"
           value={monto}
           onChange={(e) => setMonto(e.target.value)}
@@ -526,9 +719,9 @@ function AddExtraIncomeForm({
       <Button
         type="submit"
         variant="primary"
-        icon={<Plus size={16} />}
+        icon={<Plus size={14} />}
         disabled={!valid || submitting}
-        className="w-full justify-center h-11"
+        className="w-full justify-center !h-10 !text-[13px]"
       >
         {submitting ? "Guardando…" : "Añadir ingreso"}
       </Button>

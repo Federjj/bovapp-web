@@ -1,15 +1,24 @@
+/** BusModal (Fase 13.11.A — rediseño).
+ *
+ * Modal de crear/editar bus. Cambios:
+ *  - Migrado a ModalShell (entry/exit anim, ESC, scroll lock, portal)
+ *  - rounded-[18px] + border + shadow-2 consistente
+ *  - Inputs con focus-visible:ring-brand/25 + bg-bg-deep
+ *  - Field labels con [10px] tracking-[0.07em] consistente
+ *  - Error banner con AlertCircle
+ */
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, X } from "lucide-react";
+import { AlertCircle, Check, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Bus } from "@/lib/types";
-import { Button, IconButton } from "@/components/ui";
+import { Button, IconButton, ModalShell } from "@/components/ui";
 
 export default function BusModal({
   bus,
   onClose,
 }: {
-  bus: Bus | null; // null = crear, Bus = editar
+  bus: Bus | null;
   onClose: () => void;
 }) {
   const isEdit = bus !== null;
@@ -27,7 +36,11 @@ export default function BusModal({
 
   const create = useMutation({
     mutationFn: () =>
-      api.createBus({ placa: placa.trim(), alias: alias.trim(), modelo: modelo.trim() || null }),
+      api.createBus({
+        placa: placa.trim(),
+        alias: alias.trim(),
+        modelo: modelo.trim() || null,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["buses"] });
       onClose();
@@ -58,29 +71,38 @@ export default function BusModal({
   };
 
   const inputCls =
-    "w-full px-3.5 py-2.5 rounded-md border border-line-2 bg-bg text-sm text-fg-1 focus:outline-none focus:border-brand";
+    "w-full px-3.5 py-2.5 rounded-md border border-line-2 bg-bg-deep text-[13.5px] text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
+
+  const labelCls =
+    "text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]";
 
   const errorMessage = mutation.error?.message ?? null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div onClick={onClose} className="absolute inset-0 bg-ink/45" />
+    <ModalShell open={true} onClose={onClose} zIndex={50}>
       <form
         onSubmit={submit}
-        className="relative w-[440px] max-w-[95vw] bg-surface rounded-lg p-6 shadow-3"
+        className="relative w-[440px] max-w-[95vw] bg-surface rounded-[18px] border border-line shadow-2 overflow-hidden"
       >
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="m-0 text-[22px] font-bold">
+        {/* Header */}
+        <div className="px-6 pt-5 pb-4 border-b border-line/40 flex items-center justify-between">
+          <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
             {isEdit ? "Editar bus" : "Agregar bus"}
           </h3>
-          <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+          <IconButton
+            icon={<X size={16} />}
+            onClick={onClose}
+            ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
+          />
         </div>
 
-        <div className="flex flex-col gap-4">
+        {/* Body */}
+        <div className="px-6 py-5 flex flex-col gap-4">
           <label className="block">
-            <span className="text-xs font-semibold text-fg-2">Placa</span>
+            <span className={labelCls}>Placa</span>
             <input
-              className={`${inputCls} mt-1 font-mono uppercase`}
+              className={`${inputCls} mt-1.5 font-mono uppercase tabular`}
               value={placa}
               onChange={(e) => setPlaca(e.target.value.toUpperCase())}
               placeholder="K1R-417"
@@ -90,50 +112,58 @@ export default function BusModal({
           </label>
 
           <label className="block">
-            <span className="text-xs font-semibold text-fg-2">Alias</span>
+            <span className={labelCls}>Alias</span>
             <input
-              className={`${inputCls} mt-1 font-mono lowercase`}
+              className={`${inputCls} mt-1.5 font-mono lowercase`}
               value={alias}
               onChange={(e) => setAlias(e.target.value.toLowerCase())}
               placeholder="k1r"
               maxLength={20}
             />
-            <span className="text-[11px] text-fg-3 mt-1 block">
-              Como te referís al bus al hablar (ej: "k1r").
+            <span className="text-[11px] text-fg-3 mt-1.5 block leading-snug">
+              Cómo te referís al bus al hablar (ej: "k1r").
             </span>
           </label>
 
           <label className="block">
-            <span className="text-xs font-semibold text-fg-2">Modelo (opcional)</span>
+            <span className={labelCls}>Modelo (opcional)</span>
             <input
-              className={`${inputCls} mt-1`}
+              className={`${inputCls} mt-1.5`}
               value={modelo}
               onChange={(e) => setModelo(e.target.value)}
               placeholder="Mercedes Sprinter"
               maxLength={100}
             />
           </label>
-        </div>
 
-        {errorMessage && (
-          <div className="text-sm text-not-worked-strong mt-4">{errorMessage}</div>
-        )}
+          {errorMessage && (
+            <div className="flex items-start gap-2 px-3 py-2.5 rounded-md bg-not-worked-bg/60 border border-not-worked/30 text-[13px] text-not-worked-strong">
+              <AlertCircle size={14} className="shrink-0 mt-0.5" />
+              <span className="flex-1 leading-snug">{errorMessage}</span>
+            </div>
+          )}
 
-        <div className="flex gap-3 mt-6">
-          <Button variant="secondary" onClick={onClose} className="flex-1 justify-center">
-            Cancelar
-          </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            icon={<Check size={16} />}
-            disabled={!canSubmit || mutation.isPending}
-            className="flex-1 justify-center"
-          >
-            {mutation.isPending ? "Guardando…" : isEdit ? "Guardar" : "Crear"}
-          </Button>
+          {/* Botones */}
+          <div className="flex gap-2 mt-2">
+            <Button
+              variant="secondary"
+              onClick={onClose}
+              className="flex-1 justify-center"
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              icon={<Check size={16} />}
+              disabled={!canSubmit || mutation.isPending}
+              className="flex-1 justify-center"
+            >
+              {mutation.isPending ? "Guardando…" : isEdit ? "Guardar" : "Crear"}
+            </Button>
+          </div>
         </div>
       </form>
-    </div>
+    </ModalShell>
   );
 }

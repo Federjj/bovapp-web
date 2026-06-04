@@ -725,7 +725,7 @@ export default function RegisteredMovementCard({
       {previewInvoice && (
         <InvoicePreviewModal
           invoice={previewInvoice}
-          zClass="z-[80]"
+          zIndex={80}
           onClose={() => setPreviewInvoice(null)}
         />
       )}

@@ -10,7 +10,7 @@ import type {
   ExtraIncome,
 } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
-import { Amount, IconButton } from "@/components/ui";
+import { Amount, IconButton, ModalShell } from "@/components/ui";
 import { CATEGORY_LABELS, formatDate } from "./shared";
 
 const SCOPE_LABEL: Record<ExpenseScope, string> = {
@@ -26,13 +26,13 @@ const SCOPE_LABEL: Record<ExpenseScope, string> = {
 export default function MovementQuickViewModal({
   kind,
   movementId,
-  zClass = "z-[85]",
+  zIndex = 85,
   onClose,
 }: {
   kind: "gasto" | "ingreso";
   movementId: number;
-  /** Para apilar por encima de otros modales (default z-[85]). */
-  zClass?: string;
+  /** Para apilar por encima de otros modales (default 85). */
+  zIndex?: number;
   onClose: () => void;
 }) {
   const isExpense = kind === "gasto";
@@ -70,17 +70,17 @@ export default function MovementQuickViewModal({
   })();
 
   return (
-    <div
-      className={`fixed inset-0 ${zClass} flex items-center justify-center p-4`}
-    >
-      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[520px] max-w-[95vw] max-h-[90vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line flex-none">
-          <h3 className="m-0 text-lg font-bold">{titleId}</h3>
+    <ModalShell open={true} onClose={onClose} zIndex={zIndex}>
+      <div className="relative w-[520px] max-w-[95vw] max-h-[90vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line/40 flex-none">
+          <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
+            {titleId}
+          </h3>
           <IconButton
-            icon={<X size={18} />}
+            icon={<X size={16} />}
             onClick={onClose}
             ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
           />
         </div>
         <div className="p-5 overflow-auto flex flex-col gap-3">
@@ -174,6 +174,6 @@ export default function MovementQuickViewModal({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

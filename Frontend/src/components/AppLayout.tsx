@@ -1,13 +1,65 @@
-import { Outlet } from "react-router-dom";
+/** AppLayout (Fase 13.2 + page transitions Fase 13.4.B).
+ *
+ * Sidebar `fixed` izquierda + `<main>` con padding-left dinámico que sigue
+ * SOLO al estado pinned (no al hover temporal).
+ *
+ * Decisión clave: cuando el sidebar hace hover-expand, no empuja el main.
+ * Crece sobre el contenido como un drawer. Eso evita layout shift y se
+ * siente mucho más fluido (una expansión no disruptiva).
+ *
+ * Page transitions: el `<Outlet>` se envuelve en AnimatePresence + motion
+ * con `key={location.pathname}`. Cambiar de ruta hace un cross-fade suave
+ * (mode="wait" → la nueva ruta entra DESPUÉS de que la vieja salga). Sin
+ * page transitions el cambio se sentía abrupto.
+ */
+import { Outlet, useLocation } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import Sidebar from "./Sidebar";
+import SiaFab from "./SiaFab";
+import { SidebarPinProvider, useSidebarPin } from "@/lib/useSidebarPin";
+
+function LayoutShell() {
+  const { pinned } = useSidebarPin();
+  const location = useLocation();
+  return (
+    <div className="h-screen relative overflow-hidden bg-bg ambient-mesh">
+      <Sidebar />
+      <main
+        // padding-left controlado por pin state (no hover) → no shift.
+        // En touch-primary `pinned` siempre es false → padding mínimo 64px.
+        className="h-full flex flex-col overflow-hidden transition-[padding-left] duration-280 ease-out-soft"
+        style={{
+          paddingLeft: pinned ? "240px" : "64px",
+        }}
+      >
+        {/* Page transition: cada ruta entra con fade + slide-up sutil,
+            sale con fade + slide-down. mode="wait" evita overlap. */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+            className="h-full flex flex-col min-h-0"
+          >
+            <Outlet />
+          </motion.div>
+        </AnimatePresence>
+      </main>
+      {/* FAB global de Sia — presente en todas las páginas excepto /chat.
+          Se renderiza como hermano del main, por lo que su position:fixed
+          escapa al padding-left dinámico del sidebar (queda anclado al
+          viewport completo). */}
+      <SiaFab />
+    </div>
+  );
+}
 
 export default function AppLayout() {
   return (
-    <div className="h-screen flex overflow-hidden">
-      <Sidebar />
-      <main className="flex-1 flex flex-col overflow-hidden">
-        <Outlet />
-      </main>
-    </div>
+    <SidebarPinProvider>
+      <LayoutShell />
+    </SidebarPinProvider>
   );
 }

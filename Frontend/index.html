@@ -5,6 +5,38 @@
     <link rel="icon" type="image/svg+xml" href="/template/assets/logo-mark.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>bovApp</title>
+    <!--
+      Anti-flash de tema + warmth: corremos esto INLINE antes de que React
+      monte para que las clases ya estén aplicadas al <html> y el primer
+      render no haga "flash claro → oscuro" ni "frío → cálido". Lee las
+      mismas keys que useTheme.
+    -->
+    <script>
+      (function () {
+        try {
+          // ── Dark mode ──
+          var stored = localStorage.getItem("bov_theme");
+          var prefersDark = window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var resolved =
+            stored === "light"
+              ? "light"
+              : stored === "dark"
+              ? "dark"
+              : prefersDark
+              ? "dark"
+              : "light";
+          if (resolved === "dark") {
+            document.documentElement.classList.add("dark");
+          }
+          // ── Warmth ("True Tone") ──
+          var warmth = localStorage.getItem("bov_warmth");
+          if (warmth === "low" || warmth === "medium" || warmth === "high") {
+            document.documentElement.classList.add("warmth-" + warmth);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

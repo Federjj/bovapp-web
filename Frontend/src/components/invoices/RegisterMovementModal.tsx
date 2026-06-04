@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Divide, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ExpenseCategory, ExpenseScope, Invoice } from "@/lib/types";
 import { toISODate } from "@/lib/format";
-import { Button, IconButton } from "@/components/ui";
+import { Button, IconButton, ModalShell } from "@/components/ui";
 import {
   CATEGORIES,
   CATEGORY_LABELS,
@@ -174,14 +174,18 @@ export default function RegisterMovementModal({
           : activeBusIds.length > 0 && sharesMatch;
 
   return (
-    <div className="fixed inset-0 z-[65] flex items-center justify-center p-4">
-      <div onClick={onClose} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[560px] max-w-[95vw] max-h-[92vh] bg-surface rounded-lg shadow-3 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-line flex-none">
-          <h3 className="m-0 text-lg font-bold">
+    <ModalShell open={true} onClose={onClose} zIndex={65}>
+      <div className="relative w-[560px] max-w-[95vw] max-h-[92vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-line/40 flex-none">
+          <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
             {mode === "ingreso" ? "Registrar ingreso" : "Registrar gasto"}
           </h3>
-          <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+          <IconButton
+            icon={<X size={16} />}
+            onClick={onClose}
+            ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
+          />
         </div>
 
         <div className="flex-1 overflow-auto p-5 flex flex-col gap-4">
@@ -420,6 +424,6 @@ export default function RegisterMovementModal({
           </Button>
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

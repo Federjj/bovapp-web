@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -8,14 +8,23 @@ from bovapp.models.expense import ExpenseCategory
 
 
 class DashboardInsight(BaseModel):
-    """Insight generado por LLM (Fase 12). `markdown` puede estar vacío si la
-    llamada al LLM falla — el frontend lo trata como error suave."""
+    """Insight generado por LLM (Fase 12, cache Fase 14.A).
+
+    `markdown` puede estar vacío si la llamada al LLM falla — el frontend lo
+    trata como error suave.
+
+    `generated_at` y `cached` se agregaron en Fase 14.A para soportar el
+    cache server-side: el frontend muestra "Generado hace X" y un indicador
+    sutil cuando el resultado viene de cache (vs recién regenerado por
+    `?force=true`)."""
 
     kind: str
     period_desde: str | None = None
     period_hasta: str | None = None
     markdown: str
     snapshot: dict[str, Any]
+    generated_at: datetime | None = None
+    cached: bool = False
 
 
 class DashboardBus(BaseModel):

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   FileText,
   Loader2,
   Mic,
   MicOff,
   Paperclip,
+  Plus,
   Receipt,
   SendHorizontal,
   Square,
@@ -12,7 +15,8 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Invoice, UploadInfo } from "@/lib/types";
-import { Button, IconButton } from "@/components/ui";
+import { Button, IconButton, ModalShell } from "@/components/ui";
+import Tooltip from "@/components/Tooltip";
 import InvoiceDuplicateDialog from "@/components/invoices/InvoiceDuplicateDialog";
 
 /** Sugerencia automática de tipo según el archivo: imágenes → factura,
@@ -411,9 +415,32 @@ export default function ChatInput({
   const canSend =
     (!!value.trim() || hasAttachments) && !disabled && !isRecording && !uploading;
 
+  // Estado del popover de attach (Plus → menu con 2 opciones).
+  // Consolida los 2 botones que había antes (Paperclip + Receipt) en uno
+  // solo, como hace Gemini. Reduce visual noise del input.
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (!attachMenuRef.current?.contains(e.target as Node)) {
+        setAttachMenuOpen(false);
+      }
+    };
+    const escHandler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAttachMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    document.addEventListener("keydown", escHandler);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("keydown", escHandler);
+    };
+  }, [attachMenuOpen]);
+
   return (
-    <div className="border-t border-line bg-bg px-5 py-3">
-      <div className="max-w-[900px] mx-auto">
+    <div className="bg-surface/70 backdrop-blur-md px-5 py-3.5 relative z-10">
+      <div className="max-w-[760px] mx-auto">
         {/* Chips de attachments */}
         {(hasAttachments || uploadError) && (
           <div className="mb-2 flex flex-wrap gap-1.5">
@@ -457,7 +484,7 @@ export default function ChatInput({
           </div>
         )}
 
-        <div className="flex items-end gap-2 bg-surface border border-line-2 rounded-[16px] px-3 py-2 shadow-1 focus-within:border-brand transition-colors">
+        <div className="flex items-end gap-2 bg-surface border border-line-2 rounded-[20px] px-3 py-2 shadow-1 transition-all duration-200 focus-within:border-brand/60 focus-within:shadow-glow-soft">
           <input
             ref={fileRef}
             type="file"
@@ -472,42 +499,82 @@ export default function ChatInput({
             onChange={onFacturaPick}
             className="hidden"
           />
-          {/* Adjuntar documento (para leer) */}
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={uploading || disabled}
-            title={uploading ? "Subiendo…" : "Adjuntar archivo (PDF, DOCX, PPTX, XLSX o XML)"}
-            className={`w-9 h-9 grid place-items-center rounded-md transition-colors ${
-              uploading
-                ? "text-brand bg-brand-50"
-                : "text-fg-2 hover:bg-bg hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed"
-            }`}
-            aria-label="Adjuntar archivo"
-          >
-            {uploading ? (
-              <Loader2 size={18} className="animate-spin" />
-            ) : (
-              <Paperclip size={18} />
-            )}
-          </button>
-          {/* Adjuntar factura/boleta (foto, PDF o XML) → OCR */}
-          <button
-            type="button"
-            onClick={() => facturaRef.current?.click()}
-            disabled={uploading || disabled}
-            title={
-              uploading
-                ? "Subiendo…"
-                : "Subir una factura/boleta (foto, PDF o XML) para registrarla"
-            }
-            className="w-9 h-9 grid place-items-center rounded-md text-fg-2 hover:bg-bg hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            aria-label="Subir factura"
-          >
-            <Receipt size={18} />
-          </button>
+          {/* Botón único `+` con popover menu — consolida los 2 botones anteriores
+              (Paperclip + Receipt) en uno solo, estilo Gemini. Reduce visual
+              noise del input + se siente "más pareja" la barra. */}
+          <div className="relative shrink-0" ref={attachMenuRef}>
+            <Tooltip
+              label={uploading ? "Subiendo…" : "Adjuntar"}
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={() => setAttachMenuOpen((v) => !v)}
+                disabled={uploading || disabled}
+                className={`pressable w-9 h-9 grid place-items-center rounded-md transition-all ${
+                  attachMenuOpen
+                    ? "bg-bg-deep text-brand"
+                    : uploading
+                      ? "text-brand bg-brand-50"
+                      : "text-fg-3 hover:bg-bg-deep hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed"
+                }`}
+                aria-label="Adjuntar archivo o factura"
+                aria-expanded={attachMenuOpen}
+              >
+                {uploading ? (
+                  <Loader2 size={17} className="animate-spin" />
+                ) : (
+                  <motion.span
+                    animate={{ rotate: attachMenuOpen ? 45 : 0 }}
+                    transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+                    className="inline-flex"
+                  >
+                    <Plus size={18} strokeWidth={2.4} />
+                  </motion.span>
+                )}
+              </button>
+            </Tooltip>
 
-          {/* Wrapper relativo para overlay del partial */}
+            {/* Popover menu — aparece arriba del botón con scale anim
+                desde bottom-left (origen lógico del `+`). */}
+            <AnimatePresence>
+              {attachMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92, y: 4 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.94, y: 4 }}
+                  transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                  style={{ transformOrigin: "bottom left" }}
+                  className="absolute bottom-full left-0 mb-2 w-[240px] bg-surface border border-line-2 rounded-[12px] shadow-2 backdrop-blur-md p-1 z-30"
+                  role="menu"
+                >
+                  <AttachMenuItem
+                    icon={<Paperclip size={15} strokeWidth={2.2} />}
+                    title="Adjuntar archivo"
+                    desc="PDF, DOCX, PPTX, XLSX, XML"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      fileRef.current?.click();
+                    }}
+                  />
+                  <AttachMenuItem
+                    icon={<Receipt size={15} strokeWidth={2.2} />}
+                    title="Subir factura"
+                    desc="Foto, PDF o XML → OCR"
+                    onClick={() => {
+                      setAttachMenuOpen(false);
+                      facturaRef.current?.click();
+                    }}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Wrapper relativo para overlay del partial.
+              Textarea con line-height EXACTO de 20px + py-2 (16px total) →
+              altura single-line = 36px = exact match con los botones h-9.
+              Eso garantiza alineación perfecta del texto con los iconos. */}
           <div className="flex-1 relative">
             <textarea
               ref={taRef}
@@ -527,7 +594,7 @@ export default function ChatInput({
               }
               rows={1}
               disabled={disabled || isRecording}
-              className={`w-full resize-none bg-transparent border-0 outline-none text-sm leading-relaxed py-2 placeholder:text-fg-3 disabled:opacity-70 ${
+              className={`block w-full resize-none bg-transparent border-0 outline-none text-[14px] leading-[20px] py-2 placeholder:text-fg-3 disabled:opacity-70 ${
                 isRecording ? "text-fg-3" : "text-fg-1"
               }`}
             />
@@ -538,106 +605,170 @@ export default function ChatInput({
             )}
           </div>
 
-          {/* Botón de mic STT */}
-          <button
-            type="button"
-            onClick={isRecording ? onStopRecording : onStartRecording}
-            disabled={(disabled && !isRecording) || uploading}
-            title={
+          {/* Botón de mic STT — con halo pulse cuando está escuchando */}
+          <Tooltip
+            label={
               recordingStatus === "error"
                 ? "Error con el micrófono"
                 : isRecording
                   ? "Parar de grabar"
                   : "Hablar a Sia"
             }
-            className={`w-9 h-9 grid place-items-center rounded-md transition-colors ${
-              recordingStatus === "listening"
-                ? "bg-not-worked text-white animate-pulse hover:bg-not-worked-strong"
-                : recordingStatus === "connecting" || recordingStatus === "finalizing"
-                  ? "bg-brand-50 text-brand"
-                  : recordingStatus === "error"
-                    ? "bg-not-worked-bg text-not-worked-strong hover:bg-not-worked-bg/70"
-                    : "text-fg-2 hover:bg-bg hover:text-brand"
-            }`}
-            aria-label={isRecording ? "Detener grabación" : "Iniciar grabación"}
+            side="top"
           >
-            {recordingStatus === "connecting" || recordingStatus === "finalizing" ? (
-              <Loader2 size={18} className="animate-spin" />
-            ) : recordingStatus === "listening" ? (
-              <Square size={16} fill="currentColor" />
-            ) : recordingStatus === "error" ? (
-              <MicOff size={18} />
-            ) : (
-              <Mic size={18} />
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={isRecording ? onStopRecording : onStartRecording}
+              disabled={(disabled && !isRecording) || uploading}
+              className={`pressable relative w-9 h-9 grid place-items-center rounded-md transition-all shrink-0 ${
+                recordingStatus === "listening"
+                  ? "bg-not-worked text-white hover:bg-not-worked-strong shadow-[0_0_0_4px_rgb(220_38_38/0.2)]"
+                  : recordingStatus === "connecting" || recordingStatus === "finalizing"
+                    ? "bg-brand-50 text-brand"
+                    : recordingStatus === "error"
+                      ? "bg-not-worked-bg text-not-worked-strong hover:bg-not-worked-bg/70"
+                      : "text-fg-3 hover:bg-bg-deep hover:text-brand"
+              }`}
+              aria-label={isRecording ? "Detener grabación" : "Iniciar grabación"}
+            >
+              {recordingStatus === "connecting" || recordingStatus === "finalizing" ? (
+                <Loader2 size={17} className="animate-spin" />
+              ) : recordingStatus === "listening" ? (
+                <Square size={14} fill="currentColor" />
+              ) : recordingStatus === "error" ? (
+                <MicOff size={17} strokeWidth={2.2} />
+              ) : (
+                <Mic size={17} strokeWidth={2.2} />
+              )}
+            </button>
+          </Tooltip>
 
-          <button
-            type="button"
-            onClick={send}
-            disabled={!canSend}
-            className="w-9 h-9 grid place-items-center rounded-md bg-brand text-white hover:bg-brand-500 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-            aria-label="Enviar"
-          >
-            <SendHorizontal size={18} strokeWidth={2.4} />
-          </button>
+          {/* Send button — Gemini-style: SÓLO aparece cuando hay algo que mandar.
+              AnimatePresence con scale+opacity → entra suave al escribir,
+              sale suave al limpiar (o tras enviar). Eso reduce visual noise
+              en el estado vacío. */}
+          <AnimatePresence initial={false}>
+            {canSend && (
+              <motion.div
+                key="send"
+                initial={{ opacity: 0, scale: 0.6, width: 0, marginLeft: 0 }}
+                animate={{ opacity: 1, scale: 1, width: 36, marginLeft: 0 }}
+                exit={{ opacity: 0, scale: 0.6, width: 0, marginLeft: 0 }}
+                transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                className="overflow-hidden shrink-0"
+              >
+                <Tooltip label="Enviar" side="top">
+                  <button
+                    type="button"
+                    onClick={send}
+                    className="pressable w-9 h-9 grid place-items-center rounded-full bg-brand text-white hover:bg-brand-500 shadow-glow-brand transition-all"
+                    aria-label="Enviar"
+                  >
+                    <SendHorizontal size={16} strokeWidth={2.5} />
+                  </button>
+                </Tooltip>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-        <div className="text-[11px] text-fg-3 text-center mt-1.5">
+        <div className="text-[11px] text-fg-3 text-center mt-2">
           {isRecording
-            ? "Tocá el botón rojo para detener la grabación · podés editar antes de enviar"
-            : "Enter para enviar · Shift+Enter para nueva línea · adjuntá un archivo (PDF, DOCX, PPTX, XLSX o XML) con el clip · Mic para hablar"}
+            ? "Tocá el botón rojo para detener · podés editar antes de enviar"
+            : "Enter para enviar · Shift+Enter para nueva línea · clip para adjuntar · Mic para hablar"}
         </div>
       </div>
 
-      {dupExisting && dupFile && (
-        <InvoiceDuplicateDialog
-          existing={dupExisting}
-          uploading={uploading}
-          onUploadAnyway={() => {
-            const f = dupFile;
-            setDupFile(null);
-            setDupExisting(null);
-            uploadAndAttach(f, true);
-          }}
-          // "Usar la existente" en el chat = adjuntar la que ya estaba en la BD,
-          // así Sia la lee directamente sin subir un duplicado.
-          onUseExisting={() => {
-            attachInvoice(dupExisting);
-            setDupFile(null);
-            setDupExisting(null);
-          }}
-          onCancel={() => {
-            setDupFile(null);
-            setDupExisting(null);
-          }}
-        />
-      )}
+      {/* Modales en PORTAL para escapar del containing block creado por
+          backdrop-blur-md (que rompe position:fixed). Sin esto, el modal se
+          renderizaba clipeado al fondo de la barra del input. */}
+      {dupExisting &&
+        dupFile &&
+        createPortal(
+          <InvoiceDuplicateDialog
+            existing={dupExisting}
+            uploading={uploading}
+            onUploadAnyway={() => {
+              const f = dupFile;
+              setDupFile(null);
+              setDupExisting(null);
+              uploadAndAttach(f, true);
+            }}
+            // "Usar la existente" en el chat = adjuntar la que ya estaba en la BD,
+            // así Sia la lee directamente sin subir un duplicado.
+            onUseExisting={() => {
+              attachInvoice(dupExisting);
+              setDupFile(null);
+              setDupExisting(null);
+            }}
+            onCancel={() => {
+              setDupFile(null);
+              setDupExisting(null);
+            }}
+          />,
+          document.body,
+        )}
 
-      {droppedFile && (
-        <AttachmentKindDialog
-          file={droppedFile}
-          onPickFactura={() => {
-            const f = droppedFile;
-            clearDroppedFile();
-            // Pasamos por la validación de tipo (PPTX/DOCX que no van como
-            // factura caen acá con mensaje amigable).
-            tryUploadAsFactura(f, false);
-          }}
-          onPickDocument={() => {
-            const f = droppedFile;
-            clearDroppedFile();
-            uploadAndAttachDocument(f);
-          }}
-          onCancel={clearDroppedFile}
-        />
-      )}
+      {droppedFile &&
+        createPortal(
+          <AttachmentKindDialog
+            file={droppedFile}
+            onPickFactura={() => {
+              const f = droppedFile;
+              clearDroppedFile();
+              // Pasamos por la validación de tipo (PPTX/DOCX que no van como
+              // factura caen acá con mensaje amigable).
+              tryUploadAsFactura(f, false);
+            }}
+            onPickDocument={() => {
+              const f = droppedFile;
+              clearDroppedFile();
+              uploadAndAttachDocument(f);
+            }}
+            onCancel={clearDroppedFile}
+          />,
+          document.body,
+        )}
     </div>
+  );
+}
+
+/** Item del popover menu del botón `+` del input. Icon + título + desc breve.
+ *  Hover/active matchean el lenguaje del resto del rediseño. */
+function AttachMenuItem({
+  icon,
+  title,
+  desc,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  desc: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      role="menuitem"
+      className="pressable w-full flex items-start gap-3 px-2.5 py-2 rounded-md text-left hover:bg-bg-deep transition-colors group"
+    >
+      <span className="w-7 h-7 rounded-md bg-brand-50 border border-brand/10 grid place-items-center text-brand shrink-0 mt-0.5 group-hover:bg-brand group-hover:text-white transition-colors">
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-semibold text-fg-1 leading-tight">
+          {title}
+        </div>
+        <div className="text-[11px] text-fg-3 mt-0.5 leading-tight">{desc}</div>
+      </div>
+    </button>
   );
 }
 
 /** Modal que aparece al hacer drop de un archivo en el chat: pregunta si va
  * como factura o como documento adjunto, con el más probable resaltado según
- * la extensión. */
+ * la extensión. Usa ModalShell para tener entry/exit anim consistente con
+ * el resto de modales de la app. */
 function AttachmentKindDialog({
   file,
   onPickFactura,
@@ -666,60 +797,74 @@ function AttachmentKindDialog({
   }) => (
     <button
       onClick={onClick}
-      className={`flex items-start gap-3 p-4 rounded-lg border-2 text-left transition-colors ${
+      className={`pressable flex items-start gap-3 p-4 rounded-md text-left transition-all duration-150 ${
         highlighted
-          ? "border-brand bg-brand-50"
-          : "border-line bg-bg hover:border-brand-200 hover:bg-surface-2"
+          ? "bg-brand-50/60 border border-brand/30 ring-1 ring-brand/15"
+          : "bg-bg-deep border border-line-2 hover:bg-surface-2 hover:border-brand-200"
       }`}
     >
-      <div className={highlighted ? "text-brand" : "text-fg-3"}>{icon}</div>
+      <div className={`shrink-0 ${highlighted ? "text-brand" : "text-fg-3"}`}>
+        {icon}
+      </div>
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-bold text-fg-1">{title}</div>
-        <div className="text-xs text-fg-3 mt-0.5">{desc}</div>
+        <div
+          className={`text-[14px] font-bold ${
+            highlighted ? "text-brand-500" : "text-fg-1"
+          }`}
+        >
+          {title}
+        </div>
+        <div className="text-[12px] text-fg-3 mt-0.5 leading-snug">{desc}</div>
       </div>
     </button>
   );
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div onClick={onCancel} className="absolute inset-0 bg-ink/55" />
-      <div className="relative w-[460px] max-w-[95vw] bg-surface rounded-lg p-6 shadow-3">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="m-0 text-lg font-bold">¿Cómo lo adjuntamos?</h3>
+    <ModalShell open={true} onClose={onCancel} zIndex={60}>
+      <div className="relative w-[460px] max-w-[95vw] bg-surface rounded-[18px] border border-line shadow-2 overflow-hidden">
+        <div className="px-6 pt-5 pb-4 border-b border-line/40 flex items-center justify-between">
+          <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
+            ¿Cómo lo adjuntamos?
+          </h3>
           <IconButton
-            icon={<X size={18} />}
+            icon={<X size={16} />}
             onClick={onCancel}
             ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
           />
         </div>
-        <p className="text-sm text-fg-2 mb-2 truncate" title={file.name}>
-          <strong>{file.name}</strong>
-        </p>
-        <p className="text-xs text-fg-3 mb-4">{sizeStr}</p>
-        <div className="flex flex-col gap-2.5 mb-4">
-          <Option
-            icon={<Receipt size={22} />}
-            title="Como factura"
-            desc="Sia corre OCR y te ofrece registrarla como gasto/ingreso."
-            highlighted={suggested === "factura"}
-            onClick={onPickFactura}
-          />
-          <Option
-            icon={<FileText size={22} />}
-            title="Como documento"
-            desc="Sia lee el contenido y responde según lo que le pidas."
-            highlighted={suggested === "document"}
-            onClick={onPickDocument}
-          />
+        <div className="px-6 py-5">
+          <div className="mb-4">
+            <div className="text-[13.5px] text-fg-1 font-semibold truncate" title={file.name}>
+              {file.name}
+            </div>
+            <div className="text-[11px] text-fg-3 mt-0.5 font-mono tabular">{sizeStr}</div>
+          </div>
+          <div className="flex flex-col gap-2 mb-4">
+            <Option
+              icon={<Receipt size={20} strokeWidth={2.2} />}
+              title="Como factura"
+              desc="Sia corre OCR y te ofrece registrarla como gasto/ingreso."
+              highlighted={suggested === "factura"}
+              onClick={onPickFactura}
+            />
+            <Option
+              icon={<FileText size={20} strokeWidth={2.2} />}
+              title="Como documento"
+              desc="Sia lee el contenido y responde según lo que le pidas."
+              highlighted={suggested === "document"}
+              onClick={onPickDocument}
+            />
+          </div>
+          <Button
+            variant="secondary"
+            onClick={onCancel}
+            className="w-full justify-center"
+          >
+            Cancelar
+          </Button>
         </div>
-        <Button
-          variant="secondary"
-          onClick={onCancel}
-          className="w-full justify-center"
-        >
-          Cancelar
-        </Button>
       </div>
-    </div>
+    </ModalShell>
   );
 }

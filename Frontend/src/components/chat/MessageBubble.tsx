@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Bot, Download, FileSpreadsheet, FileText, Receipt, User } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, Receipt, Sparkles } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
@@ -275,19 +275,23 @@ export default function MessageBubble({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-      className={`flex gap-3 ${isUser ? "justify-end" : "justify-start"}`}
+      transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
+      // min-w-0 permite que los flex children se encojan por debajo de su
+      // min-content (necesario para que strings largos sin espacios respeten
+      // max-w del bubble).
+      className={`flex gap-3 min-w-0 ${isUser ? "justify-end" : "justify-start"}`}
     >
+      {/* Avatar Sia — solo para assistant. Sparkles brand con border-brand/15. */}
       {!isUser && (
-        <div className="w-8 h-8 flex-none rounded-full bg-brand-50 text-brand grid place-items-center">
-          <Bot size={16} strokeWidth={2.2} />
+        <div className="w-8 h-8 flex-none rounded-full bg-brand-50 border border-brand/15 text-brand grid place-items-center mt-0.5">
+          <Sparkles size={14} strokeWidth={2.3} />
         </div>
       )}
 
       <div
-        className={`max-w-[680px] flex flex-col gap-1.5 ${isUser ? "items-end" : "items-start"}`}
+        className={`max-w-[680px] min-w-0 flex flex-col gap-2 ${isUser ? "items-end" : "items-start flex-1"}`}
       >
         {/* Adjuntos del usuario (chips arriba del bubble) */}
         {userAttachments.length > 0 && (
@@ -322,16 +326,20 @@ export default function MessageBubble({
           </div>
         )}
 
-        {/* Texto del mensaje (ya limpio de URLs si hay download cards después).
-            Para mensajes del usuario: texto plano. Para mensajes del asistente:
-            markdown (bold, listas, etc.) para que **algo** se vea como negrita
-            en vez de mostrar los asteriscos literales. */}
+        {/* Texto del mensaje. Gemini-style:
+             - USER: pill brand a la derecha con rounded-[18px] (sin border-radius corner cut)
+             - ASSISTANT: FLAT — sin bg, sin border, sólo prose fluyendo. Más
+               conversacional, menos "burbuja de chat".
+            Markdown habilitado solo en assistant.
+            max-w-full + [overflow-wrap:anywhere] + break-words = el bubble
+            nunca puede exceder al padre (680px). Si llega contenido sin
+            espacios (ej: dddddddd...), rompe en cualquier carácter. */}
         {visibleContent && (
           <div
-            className={`px-4 py-2.5 rounded-[14px] text-sm leading-relaxed break-words ${
+            className={`max-w-full text-[14.5px] leading-relaxed break-words [overflow-wrap:anywhere] ${
               isUser
-                ? "bg-brand text-white rounded-br-sm whitespace-pre-wrap"
-                : "bg-surface text-fg-1 border border-line shadow-1 rounded-bl-sm chat-markdown"
+                ? "px-4 py-2.5 rounded-[18px] bg-brand text-white whitespace-pre-wrap shadow-glow-soft"
+                : "text-fg-1 chat-markdown w-full"
             }`}
           >
             {isUser ? (
@@ -469,11 +477,8 @@ export default function MessageBubble({
         )}
       </div>
 
-      {isUser && (
-        <div className="w-8 h-8 flex-none rounded-full bg-ink text-white grid place-items-center">
-          <User size={16} strokeWidth={2.2} />
-        </div>
-      )}
+      {/* User: sin avatar — Gemini-style. La pill brand a la derecha es suficiente
+          indicador visual. Esto da más respiro y prose-like flow al chat. */}
     </motion.div>
   );
 }
@@ -505,19 +510,19 @@ function DownloadCard({
       href={url}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-3 max-w-full px-3 py-2.5 rounded-[12px] bg-surface border border-line shadow-1 hover:border-brand transition-colors group"
+      className="pressable inline-flex items-center gap-3 max-w-full px-3.5 py-3 rounded-[14px] bg-surface border border-line shadow-1 hover:border-brand/40 hover:shadow-glow-soft transition-all duration-200 group"
     >
-      <div className="w-10 h-10 flex-none grid place-items-center rounded-md bg-brand-50 text-brand">
+      <div className="w-11 h-11 flex-none grid place-items-center rounded-md bg-brand-50 border border-brand/10 text-brand">
         <Icon size={20} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-bold text-ink truncate">{title}</div>
-        <div className="text-[11px] text-fg-3 truncate">
+        <div className="text-[13.5px] font-bold text-ink truncate">{title}</div>
+        <div className="text-[11px] text-fg-3 truncate mt-0.5">
           Tocá para descargar · expira en 24 h
         </div>
       </div>
-      <div className="text-brand group-hover:translate-x-0.5 transition-transform flex-none">
-        <Download size={18} />
+      <div className="text-brand group-hover:translate-x-1 transition-transform flex-none">
+        <Download size={18} strokeWidth={2.3} />
       </div>
     </a>
   );

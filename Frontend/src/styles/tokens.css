@@ -1,12 +1,20 @@
 /* ============================================================
- * bovApp design tokens — copia del Frontend/template/colors_and_type.css
- * Si el template cambia, sincronizar aquí.
+ * bovApp design tokens (Fase 13.1 — rediseño)
+ *
+ * Sistema de tokens dual claro/oscuro. El frontend togglea entre los dos
+ * agregando/quitando `.dark` en `<html>` (configurado en tailwind como
+ * `darkMode: 'class'`).
+ *
+ * Filosofía: la paleta brand (azul petróleo) se mantiene en ambos modos.
+ * Cambian los neutrals, las superficies y las shadows para mantener el
+ * mismo "feel" en oscuro pero con presencia ambient (glass, glows, mesh).
  * ============================================================ */
 
-@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap");
+/* Inter como font sans (estilo Apple/SF Pro) + JetBrains Mono para números */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap");
 
 :root {
-  /* ---------- Color: brand · azul petróleo ---------- */
+  /* ──────────── Color: brand · azul petróleo (constante claro/oscuro) ──────────── */
   --teal-50:  #E6F0F2;
   --teal-100: #C5DDE2;
   --teal-200: #8FB7C0;
@@ -15,8 +23,11 @@
   --teal-500: #0E3D46;
   --teal-600: #0A2A31;
   --teal-700: #06181C;
+  /* "Hi" version: para hover/glow del brand en modo claro */
+  --teal-hi:  #1A6675;
 
-  /* ---------- Color: neutrals ---------- */
+  /* ──────────── Modo claro (default) ──────────── */
+  /* Neutrals */
   --ink:        #0F1A1D;
   --ink-2:      #1E2A2E;
   --ink-3:      #3D4A4F;
@@ -31,7 +42,7 @@
   --bg:         #F4F7F8;
   --bg-deep:    #E8EEF0;
 
-  /* ---------- Color: semantic ---------- */
+  /* Semánticos */
   --worked:        #2F8F66;
   --worked-bg:     #E0F0E8;
   --worked-strong: #1F6A47;
@@ -49,18 +60,135 @@
   --warn:    #CC8A1F;
   --warn-bg: #F6ECD4;
 
-  /* ---------- Glass (iOS-style) ---------- */
+  /* Glass (iOS-style) */
   --glass-bg:        rgba(255, 255, 255, 0.72);
   --glass-bg-strong: rgba(255, 255, 255, 0.86);
   --glass-bg-thin:   rgba(255, 255, 255, 0.55);
   --glass-bg-dark:   rgba(15, 26, 29, 0.55);
   --glass-bg-tinted: rgba(20, 82, 94, 0.10);
+  --glass-border:    rgba(255, 255, 255, 0.60);
   --glass-blur:      blur(24px) saturate(180%);
   --glass-blur-lg:   blur(40px) saturate(200%);
 
-  /* ---------- Shadows ---------- */
+  /* Shadows físicas */
   --shadow-1: 0 1px 2px rgb(15 26 29 / 0.06), 0 1px 1px rgb(15 26 29 / 0.04);
   --shadow-2: 0 8px 24px rgb(15 26 29 / 0.10), 0 2px 6px rgb(15 26 29 / 0.06);
   --shadow-3: 0 20px 50px rgb(15 26 29 / 0.18), 0 6px 16px rgb(15 26 29 / 0.08);
   --shadow-mic: 0 12px 32px rgb(20 82 94 / 0.40), 0 4px 10px rgb(20 82 94 / 0.25);
+
+  /* ── PRESENCIA VISUAL (Fase 13.1): glows, gradient mesh, ambient ── */
+  /* Glows ambient para realzar elementos brand sin agregar peso */
+  --shadow-glow-brand: 0 0 60px rgb(20 82 94 / 0.18), 0 0 30px rgb(20 82 94 / 0.10);
+  --shadow-glow-soft:  0 0 80px rgb(78 133 144 / 0.10);
+
+  /* Gradient para títulos "AI hero" tipo "Hola, soy Sia" del chat.
+   * En light: ink (oscuro) → teal mid → teal-hi. Look serio empresarial.
+   * En dark: ink (blanco) → teal-200 (claro) → teal-hi. Look luminoso AI.
+   * Se sobreescribe en .dark más abajo. */
+  --hero-text-gradient: linear-gradient(120deg,
+    var(--ink) 0%,
+    var(--teal-400) 45%,
+    var(--teal-hi) 100%);
+
+  /* Gradient mesh para backgrounds de página — sutil, ambient */
+  --gradient-mesh-1:
+    radial-gradient(at 18% 12%, rgba(20, 82, 94, 0.10) 0px, transparent 50%),
+    radial-gradient(at 88% 8%, rgba(143, 183, 192, 0.18) 0px, transparent 50%),
+    radial-gradient(at 50% 92%, rgba(20, 82, 94, 0.06) 0px, transparent 50%);
+
+  /* Gradient mesh para sección Sia (más cálido, intenso) */
+  --gradient-mesh-sia:
+    radial-gradient(at 30% 20%, rgba(20, 82, 94, 0.22) 0px, transparent 55%),
+    radial-gradient(at 80% 70%, rgba(78, 133, 144, 0.20) 0px, transparent 55%);
+
+  /* Ring focus accesible — para inputs y botones */
+  --ring-focus: 0 0 0 3px rgba(20, 82, 94, 0.18);
+}
+
+/* ──────────── Modo oscuro ──────────── */
+.dark {
+  /* Neutrals — paleta dark calibrada (referencia Linear/Vercel mix) */
+  --ink:        #FFFFFF;            /* títulos importantes */
+  --ink-2:      #E8EEF0;
+  --ink-3:      #C2CDD3;
+  --fg-1:       #E8EEF0;            /* texto principal */
+  --fg-2:       #A8B5BD;            /* secundario */
+  --fg-3:       #6B7B85;            /* terciario / metadata */
+  --fg-4:       #455058;            /* muted */
+  --line:       #1F282D;            /* divisores sutiles */
+  --line-2:     #2A363D;            /* bordes prominentes */
+  --surface:    #11171A;            /* cards */
+  --surface-2:  #1A2226;            /* cards anidadas / hover */
+  --bg:         #0A0E10;            /* fondo de página */
+  --bg-deep:    #050709;            /* fondo más profundo */
+
+  /* Semánticos en dark — bajamos saturación y subimos luminosidad */
+  --worked:        #3FAA7A;
+  --worked-bg:     rgba(63, 170, 122, 0.12);
+  --worked-strong: #56C28F;
+
+  --not-worked:    #E06868;
+  --not-worked-bg: rgba(224, 104, 104, 0.12);
+  --not-worked-strong: #F08585;
+
+  --no-record:     #6B7B85;
+  --no-record-bg:  rgba(107, 123, 133, 0.12);
+
+  --info:    var(--teal-300);       /* en dark el brand "claro" lee mejor */
+  --info-bg: rgba(78, 133, 144, 0.14);
+
+  --warn:    #E0A040;
+  --warn-bg: rgba(224, 160, 64, 0.14);
+
+  /* Glass adaptado a dark */
+  --glass-bg:        rgba(17, 23, 26, 0.72);
+  --glass-bg-strong: rgba(17, 23, 26, 0.88);
+  --glass-bg-thin:   rgba(17, 23, 26, 0.55);
+  --glass-bg-dark:   rgba(0, 0, 0, 0.55);
+  --glass-bg-tinted: rgba(78, 133, 144, 0.14);
+  --glass-border:    rgba(255, 255, 255, 0.08);
+
+  /* Shadows en dark son más prominentes (no se ven sobre fondo claro) */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.40), 0 1px 1px rgb(0 0 0 / 0.20);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.50), 0 2px 6px rgb(0 0 0 / 0.25);
+  --shadow-3: 0 20px 50px rgb(0 0 0 / 0.65), 0 6px 16px rgb(0 0 0 / 0.35);
+  --shadow-mic: 0 12px 32px rgb(78 133 144 / 0.50), 0 4px 10px rgb(78 133 144 / 0.30);
+
+  /* Glows + gradients ambient en dark — MÁS intensos para crear presencia */
+  --shadow-glow-brand: 0 0 80px rgb(78 133 144 / 0.32), 0 0 40px rgb(78 133 144 / 0.20);
+
+  /* Hero gradient para dark — usa colores luminosos para legibilidad
+   * en fondos oscuros. Va de blanco (ink) → teal-200 (claro) → teal-hi. */
+  --hero-text-gradient: linear-gradient(120deg,
+    var(--ink) 0%,
+    var(--teal-200) 50%,
+    var(--teal-hi) 100%);
+  --shadow-glow-soft:  0 0 100px rgb(78 133 144 / 0.18);
+
+  --gradient-mesh-1:
+    radial-gradient(at 18% 12%, rgba(20, 82, 94, 0.30) 0px, transparent 50%),
+    radial-gradient(at 88% 8%, rgba(78, 133, 144, 0.20) 0px, transparent 50%),
+    radial-gradient(at 50% 92%, rgba(14, 61, 70, 0.30) 0px, transparent 50%);
+
+  --gradient-mesh-sia:
+    radial-gradient(at 30% 20%, rgba(78, 133, 144, 0.45) 0px, transparent 55%),
+    radial-gradient(at 80% 70%, rgba(20, 82, 94, 0.50) 0px, transparent 55%);
+
+  /* Ring focus en dark — más visible */
+  --ring-focus: 0 0 0 3px rgba(78, 133, 144, 0.40);
+}
+
+/* ──────────── Transición suave entre modos ──────────── */
+/* Cuando el user togglea el tema, queremos que el cambio sea suave
+   (no un flash). Limitamos a propiedades que importan para que no
+   afecte animaciones de interacción. */
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition:
+    background-color 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    color 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 280ms cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
