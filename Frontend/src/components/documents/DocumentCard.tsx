@@ -1,10 +1,17 @@
-/** DocumentCard (Fase 13.9.A — rediseño).
+/** DocumentCard (Fase 13.9.A — rediseño + Fase 13.4.J long-press).
  *
  * Aplica el mismo patrón que InvoiceCard: rounded-[18px], stripe izquierda
  * (color por extensión), motion entrance, hover refinado, chip de buses
  * con bg-bg-deep.
+ *
+ * Fase 13.4.J: long-press / right-click → menú contextual con Editar,
+ * Renombrar y Eliminar. "Editar" abre el detalle igual que el tap normal
+ * pero lo incluimos para que el menú sea consistente con FolderCard y para
+ * que en mobile aparezca como acción explícita.
  */
+import { useState } from "react";
 import { motion } from "framer-motion";
+import { Eye, Pencil, Trash2 } from "lucide-react";
 import type { LibraryDocument } from "@/lib/types";
 import {
   expiryBadge,
@@ -15,7 +22,10 @@ import {
   stripeForExtension,
 } from "./shared";
 import { api } from "@/lib/api";
+import { useLongPress, type LongPressPosition } from "@/lib/useLongPress";
+import { useReducedMotionPref } from "@/lib/useMediaQuery";
 import Tooltip from "@/components/Tooltip";
+import CardContextMenu from "./CardContextMenu";
 
 interface BusesById {
   get(id: number): string | undefined;
@@ -26,12 +36,25 @@ export default function DocumentCard({
   busesById,
   index = 0,
   onClick,
+  onRename,
+  onDelete,
 }: {
   document: LibraryDocument;
   busesById: BusesById;
   index?: number;
   onClick: () => void;
+  /** Opcional. Si no se pasa, no aparece "Renombrar" en el menú. */
+  onRename?: (doc: LibraryDocument) => void;
+  /** Opcional. Si no se pasa, no aparece "Eliminar" en el menú. */
+  onDelete?: (doc: LibraryDocument) => void;
 }) {
+  const reduce = useReducedMotionPref();
+  const [menuPos, setMenuPos] = useState<LongPressPosition | null>(null);
+  const hasActions = !!onRename || !!onDelete;
+  const longPress = useLongPress((pos) => {
+    if (!hasActions) return;
+    setMenuPos(pos);
+  });
   const { Icon, color } = iconForExtension(document.file_extension);
   const showThumb = isImageExtension(document.file_extension);
   const badge = expiryBadge(document.fecha_vencimiento);
@@ -52,16 +75,30 @@ export default function DocumentCard({
   return (
     <Tooltip label={document.name} side="top" block>
       <motion.button
-        initial={{ opacity: 0, y: 6 }}
+        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{
-          duration: 0.22,
-          delay: Math.min(index * 0.025, 0.3),
+          duration: reduce ? 0.12 : 0.22,
+          delay: reduce ? 0 : Math.min(index * 0.025, 0.3),
           ease: [0.2, 0.8, 0.2, 1],
         }}
-        whileHover={{ y: -2 }}
-        onClick={onClick}
-        className="group pressable relative text-left bg-surface rounded-[18px] border border-line shadow-1 p-3.5 pl-4 flex gap-3.5 hover:border-brand/30 hover:shadow-glow-soft transition-all duration-200 w-full overflow-hidden"
+        whileHover={reduce ? undefined : { y: -2 }}
+        // ORDEN IMPORTANTE: spread los handlers PRIMERO y el onClick
+        // combinado DESPUÉS para que no quede sobrescrito. Si el último
+        // gesto fue un long-press, consumeClick() devuelve true y
+        // suprimimos onClick para no abrir el detalle tras elegir una
+        // opción del menú contextual.
+        {...longPress.handlers}
+        onClick={(e) => {
+          if (longPress.consumeClick()) {
+            e.preventDefault();
+            return;
+          }
+          onClick();
+        }}
+        className={`group pressable relative text-left bg-surface rounded-[18px] border border-line shadow-1 p-3.5 pl-4 flex gap-3.5 hover:border-brand/30 hover:shadow-glow-soft transition-all duration-200 w-full overflow-hidden ${
+          longPress.pressing ? "scale-[0.985] border-brand/30" : ""
+        }`}
       >
       {/* Stripe izquierda con color del tipo de archivo */}
       <span
@@ -125,6 +162,40 @@ export default function DocumentCard({
         )}
       </div>
       </motion.button>
+      <CardContextMenu
+        open={menuPos !== null}
+        position={menuPos}
+        onClose={() => setMenuPos(null)}
+        items={[
+          {
+            key: "edit",
+            label: "Ver / editar",
+            icon: <Eye size={13} strokeWidth={2.4} />,
+            onSelect: onClick,
+          },
+          ...(onRename
+            ? [
+                {
+                  key: "rename",
+                  label: "Renombrar",
+                  icon: <Pencil size={13} strokeWidth={2.4} />,
+                  onSelect: () => onRename(document),
+                },
+              ]
+            : []),
+          ...(onDelete
+            ? [
+                {
+                  key: "delete",
+                  label: "Eliminar",
+                  icon: <Trash2 size={13} strokeWidth={2.4} />,
+                  onSelect: () => onDelete(document),
+                  danger: true,
+                },
+              ]
+            : []),
+        ]}
+      />
     </Tooltip>
   );
 }

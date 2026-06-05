@@ -37,6 +37,7 @@ import type {
   ExtraIncome,
 } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
+import { useIsMobile } from "@/lib/useMediaQuery";
 import { Amount, Button, IconButton } from "@/components/ui";
 import EditMovementModal from "@/components/invoices/EditMovementModal";
 
@@ -90,6 +91,10 @@ export default function DayDetail({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  // Mobile: el panel debe ser un drawer overlay sobre TODA la pantalla,
+  // no un side panel dentro del row del calendar (no caben 400px en 380px
+  // de viewport). En sm+ se mantiene como side panel embebido.
+  const isMobile = useIsMobile();
   const fecha = `${data.year}-${String(data.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   const dayData = data.days.find((d) => d.fecha === fecha);
   const dayExpenses = data.expenses.filter((e) => e.fecha === fecha);
@@ -172,19 +177,42 @@ export default function DayDetail({
   };
 
   return (
-    <motion.aside
-      key={fecha}
-      variants={PANEL_VARIANTS}
-      initial="hidden"
-      animate="visible"
-      exit="exit"
-      className="w-[400px] flex-none shrink-0 border-l border-line bg-surface flex flex-col overflow-auto"
-      style={{
-        // Sombra izquierda sutil — el panel se "levanta" del calendar sin
-        // necesidad de un divider duro. Tinted con el ink token para coherencia.
-        boxShadow: "-16px 0 32px -8px rgb(0 0 0 / 0.08)",
-      }}
-    >
+    <>
+      {/* Backdrop solo en mobile: tappeable para cerrar el drawer.
+          En desktop el panel vive embebido en el row del calendar, no
+          necesita backdrop. */}
+      {isMobile && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          onClick={onClose}
+          className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-sm"
+          aria-hidden
+        />
+      )}
+      <motion.aside
+        key={fecha}
+        variants={PANEL_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        className={
+          isMobile
+            ? // Mobile: drawer overlay full-height pegado a la derecha,
+              // con un margen izquierdo (max-w) para que el contenido del
+              // calendar siga visible un poco por debajo.
+              "fixed inset-y-0 right-0 z-50 w-full max-w-[420px] border-l border-line bg-surface flex flex-col overflow-auto"
+            : // Desktop: side panel embebido en el row del calendar.
+              "w-[400px] flex-none shrink-0 border-l border-line bg-surface flex flex-col overflow-auto"
+        }
+        style={{
+          // Sombra izquierda sutil — el panel se "levanta" del calendar sin
+          // necesidad de un divider duro. Tinted con el ink token para coherencia.
+          boxShadow: "-16px 0 32px -8px rgb(0 0 0 / 0.08)",
+        }}
+      >
       {/* HEADER — sticky con backdrop sutil para que el día siempre sea visible
           al scrollear la columna del panel. */}
       <header className="sticky top-0 z-10 px-5 pt-5 pb-4 bg-surface/85 backdrop-blur-md border-b border-line/80 flex items-start justify-between gap-3">
@@ -470,6 +498,7 @@ export default function DayDetail({
         />
       )}
     </motion.aside>
+    </>
   );
 }
 

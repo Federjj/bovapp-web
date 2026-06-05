@@ -33,13 +33,15 @@ function chipClass(active: boolean): string {
   ].join(" ");
 }
 
+// Inputs base. En mobile reducimos font + padding + width como en
+// InvoiceFilters para que entren cómodos en cards estrechos.
 const inputCls =
-  "px-3 py-2 rounded-md border border-line-2 bg-bg-deep text-[13px] text-fg-1 font-mono tabular transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
+  "px-2 sm:px-3 py-1.5 sm:py-2 rounded-md border border-line-2 bg-bg-deep text-xs sm:text-[13px] text-fg-1 font-mono tabular transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
 
-const dateCls = `${inputCls} w-[148px]`;
-const numCls = `${inputCls} w-[110px]`;
+const dateCls = `${inputCls} w-[126px] sm:w-[148px]`;
+const numCls = `${inputCls} w-[88px] sm:w-[110px]`;
 const selectCls =
-  "px-3 py-2 rounded-md border border-line-2 bg-bg-deep text-[13px] text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer";
+  "px-2 sm:px-3 py-1.5 sm:py-2 rounded-md border border-line-2 bg-bg-deep text-xs sm:text-[13px] text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer";
 
 export default function GastoFilters({
   filters,
@@ -76,7 +78,7 @@ export default function GastoFilters({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-      className="bg-surface rounded-[18px] border border-line shadow-1 p-5 flex flex-col gap-4"
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4"
     >
       {/* Búsqueda */}
       <div className="relative">
@@ -138,7 +140,7 @@ export default function GastoFilters({
       </div>
 
       {/* Categoría + factura + fechas + montos */}
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <div className="flex flex-wrap items-end gap-x-4 sm:gap-x-6 gap-y-3">
         <div className="flex flex-col gap-1.5">
           <span className={labelCls}>
             <Tags size={12} className="text-brand" />

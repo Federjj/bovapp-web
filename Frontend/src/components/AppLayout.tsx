@@ -17,10 +17,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import Sidebar from "./Sidebar";
 import SiaFab from "./SiaFab";
 import { SidebarPinProvider, useSidebarPin } from "@/lib/useSidebarPin";
+import { useReducedMotionPref } from "@/lib/useMediaQuery";
 
 function LayoutShell() {
   const { pinned } = useSidebarPin();
   const location = useLocation();
+  const reduce = useReducedMotionPref();
   return (
     <div className="h-screen relative overflow-hidden bg-bg ambient-mesh">
       <Sidebar />
@@ -33,14 +35,18 @@ function LayoutShell() {
         }}
       >
         {/* Page transition: cada ruta entra con fade + slide-up sutil,
-            sale con fade + slide-down. mode="wait" evita overlap. */}
+            sale con fade + slide-down. mode="wait" evita overlap.
+            Si el usuario pidió reduced-motion → crossfade plano sin Y. */}
         <AnimatePresence mode="wait">
           <motion.div
             key={location.pathname}
-            initial={{ opacity: 0, y: 4 }}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{
+              duration: reduce ? 0.12 : 0.2,
+              ease: [0.2, 0.8, 0.2, 1],
+            }}
             className="h-full flex flex-col min-h-0"
           >
             <Outlet />

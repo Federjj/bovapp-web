@@ -15,6 +15,7 @@ import { Area, AreaChart, ResponsiveContainer } from "recharts";
 import { TrendingDown, TrendingUp, Minus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Amount } from "@/components/ui";
+import { useReducedMotionPref } from "@/lib/useMediaQuery";
 
 export interface KpiSpark {
   value: number;
@@ -94,17 +95,30 @@ export default function KpiCard({
   const palette = PALETTES[accent];
   const hasSpark = spark && spark.length > 1;
   const gradId = `spark-grad-${accent}-${index}`;
+  const reduce = useReducedMotionPref();
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8, boxShadow: "var(--shadow-1)" }}
+      initial={
+        reduce
+          ? { opacity: 0 }
+          : { opacity: 0, y: 8, boxShadow: "var(--shadow-1)" }
+      }
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, delay: index * 0.06, ease: [0.2, 0.8, 0.2, 1] }}
-      whileHover={{
-        y: -2,
-        boxShadow: palette.glow,
-        transition: { duration: 0.2, ease: [0.2, 0.8, 0.2, 1] },
+      transition={{
+        duration: reduce ? 0.15 : 0.32,
+        delay: reduce ? 0 : index * 0.06,
+        ease: [0.2, 0.8, 0.2, 1],
       }}
+      whileHover={
+        reduce
+          ? undefined
+          : {
+              y: -2,
+              boxShadow: palette.glow,
+              transition: { duration: 0.2, ease: [0.2, 0.8, 0.2, 1] },
+            }
+      }
       // pb aumentado (pb-10 = 40px) para reservar espacio para la sparkline
       // sin que el texto se pise. Antes era pb-7 (28px) y el chart h-12 (48px)
       // extendía 20px arriba del límite del contenido → overlap.

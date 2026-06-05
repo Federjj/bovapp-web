@@ -46,3 +46,35 @@ export function useTouchPrimary(): boolean {
 export function useIsMobile(): boolean {
   return useMediaQuery("(max-width: 767px)");
 }
+
+/** Conveniencia: tablet-y-arriba (≥ 768px). Útil para condicionar layouts
+ *  que requieren al menos 2 columnas o un sidebar permanente. */
+export function useIsTabletUp(): boolean {
+  return useMediaQuery("(min-width: 768px)");
+}
+
+/** prefers-reduced-motion (Fase 13.4.E).
+ *
+ *  Hay una regla CSS global que mata `animation`/`transition` cuando el
+ *  usuario lo pide. Pero framer-motion NO usa CSS para sus animaciones
+ *  (usa Web Animations API), así que esa regla no las apaga.
+ *
+ *  Este hook permite condicionar variants de framer en componentes
+ *  estratégicos (page transitions, stagger heavy en listas, brand-pulse
+ *  intenso, etc).
+ *
+ *  Patrón de uso:
+ *     const reduce = useReducedMotionPref();
+ *     <motion.div
+ *       initial={reduce ? false : { opacity: 0, y: 8 }}
+ *       animate={{ opacity: 1, y: 0 }}
+ *       transition={{ duration: reduce ? 0 : 0.3 }}
+ *     />
+ *
+ *  Framer-motion ya exporta su `useReducedMotion`, pero centralizamos acá
+ *  para tener una API consistente con `useIsMobile`/`useTouchPrimary` y
+ *  para poder cambiar la implementación si hace falta (ej. añadir un
+ *  override desde settings del usuario en el futuro). */
+export function useReducedMotionPref(): boolean {
+  return useMediaQuery("(prefers-reduced-motion: reduce)");
+}

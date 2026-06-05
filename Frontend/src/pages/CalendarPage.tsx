@@ -13,7 +13,8 @@ import { api } from "@/lib/api";
 import type { Bus, CalendarDay, CalendarMonth } from "@/lib/types";
 import { formatSoles, padStart } from "@/lib/format";
 import TopBar from "@/components/TopBar";
-import { Button, Card, IconButton } from "@/components/ui";
+import { Button, Card } from "@/components/ui";
+import { useIsMobile } from "@/lib/useMediaQuery";
 import DayDetail from "@/components/calendar/DayDetail";
 import DownloadReportModal from "@/components/calendar/DownloadReportModal";
 import { DailyNotesList, MonthNotesPanel } from "@/components/calendar/Notes";
@@ -118,6 +119,7 @@ export default function CalendarPage() {
 
   const isCurrentMonth =
     year === TODAY.getFullYear() && month === TODAY.getMonth() + 1;
+  const isMobile = useIsMobile();
 
   return (
     <>
@@ -125,7 +127,7 @@ export default function CalendarPage() {
         eyebrow="Sección"
         title="Calendario"
         action={
-          <div className="flex items-center gap-2">
+          <>
             {/* Mini-container glass para nav: agrupa visualmente prev/valor/next.
                 Antes eran 6 botones sueltos con un divider invisible. Ahora
                 son 2 grupos claramente diferenciados (año / mes). */}
@@ -171,33 +173,38 @@ export default function CalendarPage() {
               </AnimatePresence>
             </div>
 
-            <div className="w-px h-7 bg-line-2 mx-1" />
+            {/* Tarifa + Descargar: en mobile se mueven a una ActionBar más
+                abajo (para no saturar el TopBar). En md+ se quedan acá al
+                lado de la navegación. */}
+            <div className="hidden md:flex items-center gap-2">
+              <div className="w-px h-7 bg-line-2 mx-1" />
 
-            <Button
-              variant="secondary"
-              icon={<Receipt size={16} />}
-              onClick={() => setTarifaModalOpen(true)}
-              disabled={activeBusId === null}
-            >
-              Tarifa
-            </Button>
-            <Button
-              variant="primary"
-              icon={<FileSpreadsheet size={16} />}
-              onClick={() => setDownloadModalOpen(true)}
-            >
-              Descargar informe
-            </Button>
-          </div>
+              <Button
+                variant="secondary"
+                icon={<Receipt size={16} />}
+                onClick={() => setTarifaModalOpen(true)}
+                disabled={activeBusId === null}
+              >
+                Tarifa
+              </Button>
+              <Button
+                variant="primary"
+                icon={<FileSpreadsheet size={16} />}
+                onClick={() => setDownloadModalOpen(true)}
+              >
+                Descargar informe
+              </Button>
+            </div>
+          </>
         }
       />
 
       <div className="flex-1 flex overflow-hidden">
-        <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
+        <div className="flex-1 p-4 sm:p-5 lg:p-7 overflow-auto flex flex-col gap-4 sm:gap-5">
           {/* Anchor visual: mes + año GRANDES para ubicarse rápido en el scroll.
               AnimatePresence + key={month-year} hace que cambiar de mes
-              transicione suave (no snap brusco). */}
-          <div className="flex items-baseline gap-3 pb-3 border-b border-line/60">
+              transicione suave (no snap brusco). En mobile texto más chico. */}
+          <div className="flex items-baseline flex-wrap gap-x-3 gap-y-1 pb-3 border-b border-line/60">
             <AnimatePresence mode="wait" initial={false}>
               <motion.h2
                 key={`${year}-${month}`}
@@ -205,7 +212,7 @@ export default function CalendarPage() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -12 }}
                 transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-                className="text-[34px] font-bold text-ink leading-none tracking-tightest"
+                className="text-[24px] sm:text-[34px] font-bold text-ink leading-none tracking-tightest"
               >
                 {MONTH_NAMES_ES[month - 1]}
               </motion.h2>
@@ -217,7 +224,7 @@ export default function CalendarPage() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -8 }}
                 transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-                className="text-[34px] font-mono font-extrabold text-brand leading-none tabular"
+                className="text-[24px] sm:text-[34px] font-mono font-extrabold text-brand leading-none tabular"
               >
                 {year}
               </motion.span>
@@ -233,6 +240,30 @@ export default function CalendarPage() {
               </motion.span>
             )}
           </div>
+
+          {/* ActionBar mobile: Tarifa + Descargar — solo se muestra en mobile.
+              En md+ están en el TopBar. Aquí ocupan full-width compartido. */}
+          {isMobile && (
+            <div className="flex gap-2 md:hidden">
+              <Button
+                variant="secondary"
+                icon={<Receipt size={16} />}
+                onClick={() => setTarifaModalOpen(true)}
+                disabled={activeBusId === null}
+                className="flex-1 justify-center"
+              >
+                Tarifa
+              </Button>
+              <Button
+                variant="primary"
+                icon={<FileSpreadsheet size={16} />}
+                onClick={() => setDownloadModalOpen(true)}
+                className="flex-1 justify-center"
+              >
+                Descargar
+              </Button>
+            </div>
+          )}
 
           <BusTabs
             buses={busesQuery.data ?? []}
@@ -335,6 +366,9 @@ function BusTabs({
   totals: CalendarMonth["totals"] | undefined;
 }) {
   return (
+    // En mobile los totales bajan a su propia fila (basis-full) y los chips
+    // de bus quedan arriba. `ml-auto` solo aplica en md+ para que en mobile
+    // los totales no intenten flotar a la derecha (no caben).
     <div className="flex items-center gap-2 flex-wrap">
       {buses.map((b) => {
         const active = b.id === activeBusId;
@@ -342,7 +376,7 @@ function BusTabs({
           <button
             key={b.id}
             onClick={() => onChange(b.id)}
-            className={`relative flex items-center gap-2 px-4 py-2 rounded-md font-mono font-bold text-base transition-all duration-200 pressable ${
+            className={`relative flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-md font-mono font-bold text-sm sm:text-base transition-all duration-200 pressable ${
               active
                 ? "bg-brand text-white shadow-glow-brand"
                 : "bg-surface text-fg-1 border border-line hover:border-brand-200 hover:bg-surface-2"
@@ -358,17 +392,17 @@ function BusTabs({
         );
       })}
       {totals && (
-        <div className="ml-auto flex items-center gap-4 text-[13px] font-semibold text-fg-2">
+        <div className="basis-full md:basis-auto md:ml-auto flex items-center gap-3 sm:gap-4 text-[12px] sm:text-[13px] font-semibold text-fg-2">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-worked" />
-            <span className="font-extrabold text-ink text-lg font-mono tabular">
+            <span className="font-extrabold text-ink text-base sm:text-lg font-mono tabular">
               {totals.dias_trabajados}
             </span>{" "}
             <span className="text-fg-3">trabajados</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-not-worked" />
-            <span className="font-extrabold text-not-worked-strong text-lg font-mono tabular">
+            <span className="font-extrabold text-not-worked-strong text-base sm:text-lg font-mono tabular">
               {totals.dias_no_trabajados}
             </span>{" "}
             <span className="text-fg-3">no trabajados</span>
@@ -420,14 +454,17 @@ function CalendarGrid({
 
   return (
     <div className="bg-surface rounded-[18px] border border-line shadow-1 overflow-hidden flex flex-col shrink-0">
-      {/* Header de días — fondo muy sutil para diferenciarlo */}
+      {/* Header de días — fondo muy sutil para diferenciarlo.
+          Labels en mobile son 1 char (L/M/X/J/V/S/D) para no overflow celdas
+          de ~50px. En sm+ vuelven a la versión completa (Lun/Mar/...). */}
       <div className="grid grid-cols-7 bg-bg-deep/40 border-b border-line">
         {DAY_LABELS.map((label) => (
           <div
             key={label}
-            className="py-3 text-center text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em]"
+            className="py-2 sm:py-3 text-center text-[10px] sm:text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em]"
           >
-            {label}
+            <span className="sm:hidden">{label.charAt(0)}</span>
+            <span className="hidden sm:inline">{label}</span>
           </div>
         ))}
       </div>
@@ -448,7 +485,7 @@ function CalendarGrid({
           {Array.from({ length: pad }).map((_, i) => (
             <div
               key={`p-${i}`}
-              className="min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
+              className="min-h-[64px] sm:min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
             />
           ))}
 
@@ -475,7 +512,7 @@ function CalendarGrid({
           {Array.from({ length: endPad }).map((_, i) => (
             <div
               key={`e-${i}`}
-              className="min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
+              className="min-h-[64px] sm:min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
             />
           ))}
         </motion.div>
@@ -525,7 +562,7 @@ function DayCell({
   return (
     <button
       onClick={onClick}
-      className={`relative min-h-[96px] p-2.5 border-r border-b border-line/50 text-left flex flex-col items-start gap-1.5 cursor-pointer transition-all duration-150 pressable group ${
+      className={`relative min-h-[64px] sm:min-h-[96px] p-1.5 sm:p-2.5 border-r border-b border-line/50 text-left flex flex-col items-start gap-1 sm:gap-1.5 cursor-pointer transition-all duration-150 pressable group ${
         isSelected
           ? "bg-brand-50 ring-2 ring-brand ring-inset"
           : "bg-surface hover:bg-bg-deep/40"
@@ -542,30 +579,46 @@ function DayCell({
       )}
 
       <div className="flex items-center justify-between w-full">
-        {/* Número del día — si es HOY, viene con bg pill brand */}
+        {/* Número del día — si es HOY, viene con bg pill brand.
+            En mobile el pill de "hoy" se achica (24px vs 28px). */}
         {isToday ? (
-          <span className="font-mono font-bold text-base w-7 h-7 rounded-full bg-brand text-white grid place-items-center -m-1 shadow-glow-brand">
+          <span className="font-mono font-bold text-sm sm:text-base w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-brand text-white grid place-items-center -m-0.5 sm:-m-1 shadow-glow-brand">
             {dayNum}
           </span>
         ) : (
-          <span className={`font-mono font-bold text-lg tabular ${numberColor}`}>
+          <span className={`font-mono font-bold text-base sm:text-lg tabular ${numberColor}`}>
             {dayNum}
           </span>
         )}
       </div>
 
-      {/* Counts abajo: indicador chico tipo chip */}
+      {/* Counts abajo. En mobile son solo DOTS para no sobrecargar celdas
+          de ~50px. En sm+ vuelven a ser chips con el número. */}
       {(expensesCount > 0 || extrasCount > 0) && (
-        <div className="text-[10px] font-bold mt-auto flex items-center gap-1.5 flex-wrap">
+        <div className="mt-auto flex items-center gap-1 sm:gap-1.5 flex-wrap text-[10px] font-bold">
           {expensesCount > 0 && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-pill bg-not-worked-bg text-not-worked-strong border border-not-worked/15 tabular">
-              −{expensesCount}
-            </span>
+            <>
+              {/* Dot only (mobile) */}
+              <span
+                className="sm:hidden w-1.5 h-1.5 rounded-full bg-not-worked"
+                aria-label={`${expensesCount} gasto${expensesCount === 1 ? "" : "s"}`}
+              />
+              {/* Chip with count (sm+) */}
+              <span className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-pill bg-not-worked-bg text-not-worked-strong border border-not-worked/15 tabular">
+                −{expensesCount}
+              </span>
+            </>
           )}
           {extrasCount > 0 && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-pill bg-worked-bg text-worked-strong border border-worked/15 tabular">
-              +{extrasCount}
-            </span>
+            <>
+              <span
+                className="sm:hidden w-1.5 h-1.5 rounded-full bg-worked"
+                aria-label={`${extrasCount} ingreso${extrasCount === 1 ? "" : "s"} extra`}
+              />
+              <span className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-pill bg-worked-bg text-worked-strong border border-worked/15 tabular">
+                +{extrasCount}
+              </span>
+            </>
           )}
         </div>
       )}
@@ -579,9 +632,11 @@ function TotalsBar({ totals }: { totals: CalendarMonth["totals"] }) {
   const hasExtras = Number(totals.extra_incomes_total) > 0;
 
   return (
-    <div className="px-5 py-3.5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line bg-bg-deep/30">
-      {/* Leyenda — color dots + labels */}
-      <div className="flex items-center gap-4 text-[11px] font-medium text-fg-3">
+    // En mobile la leyenda queda arriba y los stats se distribuyen
+    // entre 3 columnas iguales. En sm+ vuelven a flex con divider.
+    <div className="px-4 sm:px-5 py-3 sm:py-3.5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line bg-bg-deep/30">
+      {/* Leyenda — color dots + labels (full-width en mobile, inline en sm+) */}
+      <div className="flex items-center gap-3 sm:gap-4 text-[11px] font-medium text-fg-3 basis-full sm:basis-auto">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-worked" />
           Trabajó
@@ -596,10 +651,9 @@ function TotalsBar({ totals }: { totals: CalendarMonth["totals"] }) {
         </span>
       </div>
 
-      {/* Totales como mini-stats — separados por divider real, no pipes.
-          Cada stat: eyebrow + monto big. Mismo lenguaje que las stat cards
-          del Dashboard (ProjectionStat). */}
-      <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
+      {/* Totales: en mobile grid 3-col (sin dividers, padding interno),
+          en sm+ flex con dividers reales como antes. */}
+      <div className="basis-full sm:basis-auto sm:ml-auto grid grid-cols-3 gap-2 sm:gap-0 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
         <MiniStat
           eyebrow="Ingresos"
           value={totals.ganancia_bruta_total}
@@ -609,13 +663,13 @@ function TotalsBar({ totals }: { totals: CalendarMonth["totals"] }) {
               : undefined
           }
         />
-        <div className="w-px h-7 bg-line-2" />
+        <div className="hidden sm:block w-px h-7 bg-line-2" />
         <MiniStat
           eyebrow="Gastos"
           value={totals.total_gastos}
           colorClass="text-not-worked-strong"
         />
-        <div className="w-px h-7 bg-line-2" />
+        <div className="hidden sm:block w-px h-7 bg-line-2" />
         <MiniStat
           eyebrow="Ganancia"
           value={totals.ganancia_liquida}

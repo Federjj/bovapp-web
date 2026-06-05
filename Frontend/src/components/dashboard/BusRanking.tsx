@@ -12,6 +12,7 @@ import {
 import { Bus as BusIcon, Trophy, TrendingDown, Wallet } from "lucide-react";
 import type { DashboardBus, DashboardRanking } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
+import { useReducedMotionPref } from "@/lib/useMediaQuery";
 
 const COLORS = ["var(--teal-400)", "var(--teal-300)", "var(--teal-200)", "var(--teal-500)"];
 
@@ -33,6 +34,7 @@ export default function BusRanking({
   buses: DashboardBus[];
   ranking: DashboardRanking;
 }) {
+  const reduce = useReducedMotionPref();
   if (buses.length === 0) {
     return (
       <div className="bg-surface rounded-[16px] border border-line shadow-1 p-8 text-center text-fg-3">
@@ -63,11 +65,15 @@ export default function BusRanking({
           return (
             <motion.div
               key={bus.bus_id}
-              initial={{ opacity: 0, x: -8 }}
+              initial={reduce ? { opacity: 0 } : { opacity: 0, x: -8 }}
               animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.32, delay: 0.05 * i, ease: [0.2, 0.8, 0.2, 1] }}
-              whileHover={{ y: -1, transition: { duration: 0.18 } }}
-              className="bg-surface rounded-[18px] border border-line shadow-1 p-4 flex items-center gap-4"
+              transition={{
+                duration: reduce ? 0.15 : 0.32,
+                delay: reduce ? 0 : 0.05 * i,
+                ease: [0.2, 0.8, 0.2, 1],
+              }}
+              whileHover={reduce ? undefined : { y: -1, transition: { duration: 0.18 } }}
+              className="bg-surface rounded-[18px] border border-line shadow-1 p-3.5 sm:p-4 flex items-center gap-3 sm:gap-4"
             >
               <div
                 className="w-12 h-12 rounded-md grid place-items-center flex-none transition-transform duration-280 ease-out-soft group-hover:scale-105"
@@ -101,7 +107,7 @@ export default function BusRanking({
                     </Badge>
                   )}
                 </div>
-                <div className="flex gap-4 text-[11px] text-fg-3 font-medium">
+                <div className="flex flex-wrap gap-x-3 sm:gap-x-4 gap-y-0.5 text-[11px] text-fg-3 font-medium">
                   <span>
                     <span className="text-fg-1 font-bold">{bus.dias_trabajados}</span>{" "}
                     trabajados
@@ -137,9 +143,13 @@ export default function BusRanking({
 
       {/* Bar chart comparativo */}
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
+        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.32, delay: 0.12, ease: [0.2, 0.8, 0.2, 1] }}
+        transition={{
+          duration: reduce ? 0.15 : 0.32,
+          delay: reduce ? 0 : 0.12,
+          ease: [0.2, 0.8, 0.2, 1],
+        }}
         className="bg-surface rounded-[18px] border border-line shadow-1 p-5 flex flex-col"
       >
         <div className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mb-3">

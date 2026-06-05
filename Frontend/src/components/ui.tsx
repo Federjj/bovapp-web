@@ -94,12 +94,16 @@ export function Amount({
   prefix?: string | null;
   className?: string;
 }) {
+  // Sizes responsive (Fase 13.4.F): los tamaños grandes (xl/hero) son
+  // los que se desbordan en mobile cuando el card es estrecho. Escala
+  // gradual mobile → tablet → desktop. `sm`/`md`/`lg` son chicos y caben
+  // bien en todos lados.
   const sizeClass = {
     sm: "text-sm",
     md: "text-lg",
-    lg: "text-2xl",
-    xl: "text-[38px]",
-    hero: "text-[56px]",
+    lg: "text-xl sm:text-2xl",
+    xl: "text-[28px] sm:text-[32px] lg:text-[38px]",
+    hero: "text-[36px] sm:text-[44px] lg:text-[56px]",
   }[size];
   const n = typeof value === "string" ? Number(value) : value;
   const formatted = Number.isNaN(n)

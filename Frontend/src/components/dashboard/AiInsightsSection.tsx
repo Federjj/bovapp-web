@@ -34,6 +34,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Tooltip from "@/components/Tooltip";
 import { api } from "@/lib/api";
+import { useReducedMotionPref } from "@/lib/useMediaQuery";
 import type { DashboardInsight } from "@/lib/types";
 
 /** "hace X" en español compacto. Usado en el subtítulo "Generado hace X"
@@ -206,14 +207,15 @@ function InsightCard({
 
   const isWorking = query.isFetching || refreshMut.isPending;
   const generatedRel = formatRelativeEs(query.data?.generated_at);
+  const reduce = useReducedMotionPref();
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
-        duration: 0.32,
-        delay: index * 0.06,
+        duration: reduce ? 0.15 : 0.32,
+        delay: reduce ? 0 : index * 0.06,
         ease: [0.2, 0.8, 0.2, 1],
       }}
       className="relative bg-surface rounded-[18px] border border-line shadow-1 p-5 overflow-hidden flex flex-col"
@@ -403,6 +405,7 @@ function AskAssistantCard({
   onAsk: (question: string) => void;
 }) {
   const [value, setValue] = useState("");
+  const reduce = useReducedMotionPref();
 
   const submit = () => {
     const v = value.trim();
@@ -412,19 +415,23 @@ function AskAssistantCard({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
-        duration: 0.32,
-        delay: index * 0.06,
+        duration: reduce ? 0.15 : 0.32,
+        delay: reduce ? 0 : index * 0.06,
         ease: [0.2, 0.8, 0.2, 1],
       }}
-      whileHover={{
-        y: -2,
-        boxShadow:
-          "0 0 0 1px rgb(20 82 94 / 0.18), 0 12px 36px rgb(20 82 94 / 0.18)",
-        transition: { duration: 0.2 },
-      }}
+      whileHover={
+        reduce
+          ? undefined
+          : {
+              y: -2,
+              boxShadow:
+                "0 0 0 1px rgb(20 82 94 / 0.18), 0 12px 36px rgb(20 82 94 / 0.18)",
+              transition: { duration: 0.2 },
+            }
+      }
       className="relative ambient-mesh-sia rounded-[18px] border border-brand/20 shadow-1 p-5 overflow-hidden flex flex-col bg-surface"
     >
       <div className="flex items-start gap-3 mb-3 relative">

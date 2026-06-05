@@ -136,7 +136,9 @@ export default function DashboardPage() {
         eyebrow="Dashboard"
       />
 
-      <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
+      {/* Responsive padding (Fase 13.4.F): en mobile reducimos p-4 para no
+          comerse el 15-20% del width en márgenes. Tablet p-5, desktop p-7. */}
+      <div className="flex-1 p-4 sm:p-5 lg:p-7 overflow-auto flex flex-col gap-4 sm:gap-5">
         <FilterBar state={filter} onChange={setFilter} />
 
         {error && (
@@ -145,8 +147,8 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* KPIs */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {/* KPIs — 1col móvil / 2col tablet / 4col desktop */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
           <KpiCard
             label="Ganancia bruta"
             value={ingresosNow}

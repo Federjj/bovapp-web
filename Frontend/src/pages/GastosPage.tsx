@@ -124,7 +124,7 @@ export default function GastosPage() {
       />
       <TopBar title="Gastos" eyebrow="Registrados" />
 
-      <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
+      <div className="flex-1 p-4 sm:p-5 lg:p-7 overflow-auto flex flex-col gap-4 sm:gap-5">
         <GastoFilters filters={filters} onChange={setFilters} />
 
         {/* Error banners con AlertCircle + AnimatePresence */}
@@ -290,7 +290,7 @@ function EmptyState({ hasFilters }: { hasFilters: boolean }) {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-      className="bg-surface rounded-[18px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center"
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-8 sm:p-12 flex flex-col items-center gap-4 text-center"
     >
       <div className="relative w-16 h-16">
         <span
@@ -357,7 +357,10 @@ function GastoRow({
         ease: [0.2, 0.8, 0.2, 1],
       }}
       {...(canAccept ? dropHandlers : {})}
-      className={`relative bg-surface rounded-[14px] border shadow-1 p-3.5 pl-4 flex items-center gap-3 transition-all duration-150 hover:shadow-glow-soft ${
+      // En mobile el row pasa a column: main info arriba, footer
+      // (button factura + monto) abajo. En sm+ vuelve a ser row con
+      // todo alineado vertical en el centro.
+      className={`relative bg-surface rounded-[14px] border shadow-1 p-3.5 pl-4 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 transition-all duration-150 hover:shadow-glow-soft ${
         dragOver && canAccept
           ? "border-brand border-dashed bg-brand-50/60"
           : "border-line hover:border-brand/20"
@@ -407,34 +410,38 @@ function GastoRow({
         </div>
       </div>
 
-      {/* Factura */}
-      {e.invoice_id != null ? (
-        <button
-          onClick={() => onOpenInvoice(e.invoice_id as number)}
-          title="Ver la factura vinculada"
-          className="pressable inline-flex items-center gap-1.5 px-2.5 h-8 rounded-pill bg-brand-50/60 text-brand text-[12px] font-semibold hover:bg-brand-50 transition-colors flex-none"
-        >
-          <Receipt size={12} strokeWidth={2.4} />
-          Ver factura
-        </button>
-      ) : (
-        <button
-          onClick={() => onUploadInvoice(e.id)}
-          disabled={uploading}
-          title="Subir una factura y vincularla a este gasto"
-          className="pressable inline-flex items-center gap-1.5 px-2.5 h-8 rounded-pill bg-bg-deep border border-line-2 text-fg-3 text-[12px] font-semibold hover:text-brand hover:border-brand/30 disabled:opacity-50 transition-colors flex-none"
-        >
-          {uploading ? (
-            <Loader2 size={12} className="animate-spin" />
-          ) : (
-            <Upload size={12} strokeWidth={2.4} />
-          )}
-          {uploading ? "Subiendo…" : "Subir factura"}
-        </button>
-      )}
+      {/* Footer del row con button factura + monto.
+          En mobile: fila propia con justify-between (botón a la izquierda,
+          monto a la derecha). En sm+ contents se inlinean con el main info. */}
+      <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 sm:contents">
+        {e.invoice_id != null ? (
+          <button
+            onClick={() => onOpenInvoice(e.invoice_id as number)}
+            title="Ver la factura vinculada"
+            className="pressable inline-flex items-center gap-1.5 px-2.5 h-8 rounded-pill bg-brand-50/60 text-brand text-[12px] font-semibold hover:bg-brand-50 transition-colors flex-none"
+          >
+            <Receipt size={12} strokeWidth={2.4} />
+            Ver factura
+          </button>
+        ) : (
+          <button
+            onClick={() => onUploadInvoice(e.id)}
+            disabled={uploading}
+            title="Subir una factura y vincularla a este gasto"
+            className="pressable inline-flex items-center gap-1.5 px-2.5 h-8 rounded-pill bg-bg-deep border border-line-2 text-fg-3 text-[12px] font-semibold hover:text-brand hover:border-brand/30 disabled:opacity-50 transition-colors flex-none"
+          >
+            {uploading ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <Upload size={12} strokeWidth={2.4} />
+            )}
+            {uploading ? "Subiendo…" : "Subir factura"}
+          </button>
+        )}
 
-      <div className="flex-none text-right min-w-[90px]">
-        <Amount value={e.monto} size="sm" />
+        <div className="flex-none text-right min-w-[90px]">
+          <Amount value={e.monto} size="sm" />
+        </div>
       </div>
     </motion.div>
   );

@@ -7,14 +7,18 @@
  * Drag&drop global → abre `UploadDocumentModal` con el archivo precargado.
  */
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   ArrowLeft,
   ChevronRight,
   FileText,
+  FolderPlus,
+  FolderTree as FolderTreeIcon,
+  Loader2,
   Search,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -27,14 +31,17 @@ import type {
   LibraryDocument,
 } from "@/lib/types";
 import { useFileDrop } from "@/lib/useFileDrop";
+import { useIsMobile } from "@/lib/useMediaQuery";
 import TopBar from "@/components/TopBar";
 import Tooltip from "@/components/Tooltip";
-import { Button } from "@/components/ui";
+import { Button, ModalShell } from "@/components/ui";
 import FolderTree from "@/components/documents/FolderTree";
 import FolderCard from "@/components/documents/FolderCard";
 import DocumentCard from "@/components/documents/DocumentCard";
 import UploadDocumentModal from "@/components/documents/UploadDocumentModal";
 import DocumentDetailModal from "@/components/documents/DocumentDetailModal";
+import DeleteFolderDialog from "@/components/documents/DeleteFolderDialog";
+import RenameDialog from "@/components/documents/RenameDialog";
 
 type VencFilter = "todos" | "vencidos" | "proximos_30";
 
@@ -55,6 +62,82 @@ export default function DocumentsPage() {
     open: false,
   });
   const [selected, setSelected] = useState<LibraryDocument | null>(null);
+  // Mobile-only: drawer del FolderTree. En desktop el aside vive siempre.
+  const [folderDrawerOpen, setFolderDrawerOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const queryClient = useQueryClient();
+
+  // Long-press → menu contextual: estado para los modales que se abren al
+  // elegir Renombrar / Eliminar en una FolderCard o DocumentCard.
+  const [renameFolder, setRenameFolder] = useState<Folder | null>(null);
+  const [deleteFolder, setDeleteFolder] = useState<Folder | null>(null);
+  const [renameDoc, setRenameDoc] = useState<LibraryDocument | null>(null);
+  const [deleteDoc, setDeleteDoc] = useState<LibraryDocument | null>(null);
+  // Crear nueva carpeta desde mobile (botón sobre la lista).
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
+  const renameFolderMutation = useMutation({
+    mutationFn: (vars: { id: number; name: string }) =>
+      api.updateFolder(vars.id, { name: vars.name }),
+    onSuccess: () => {
+      setRenameFolder(null);
+      setRenameError(null);
+      queryClient.invalidateQueries({ queryKey: ["library", "folders"] });
+    },
+    onError: (e: Error) => setRenameError(e.message),
+  });
+
+  const renameDocMutation = useMutation({
+    mutationFn: (vars: { id: number; name: string }) =>
+      api.updateDocument(vars.id, { name: vars.name }),
+    onSuccess: () => {
+      setRenameDoc(null);
+      setRenameError(null);
+      queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+    },
+    onError: (e: Error) => setRenameError(e.message),
+  });
+
+  const deleteDocMutation = useMutation({
+    mutationFn: (id: number) => api.deleteDocument(id),
+    onSuccess: () => {
+      setDeleteDoc(null);
+      queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+    },
+  });
+
+  const createFolderMutation = useMutation({
+    mutationFn: (name: string) =>
+      api.createFolder({
+        name,
+        parent_folder_id: selectedFolderId,
+      }),
+    onSuccess: (folder) => {
+      setCreatingFolder(false);
+      setRenameError(null);
+      queryClient.invalidateQueries({ queryKey: ["library", "folders"] });
+      // Saltar a la nueva carpeta para que el usuario vea que se creó.
+      setSelectedFolderId(folder.id);
+    },
+    onError: (e: Error) => setRenameError(e.message),
+  });
+
+  const deleteFolderMutation = useMutation({
+    mutationFn: (vars: { id: number; cascade: boolean }) =>
+      api.deleteFolder(vars.id, vars.cascade),
+    onSuccess: (_void, vars) => {
+      // Si estabas dentro de la carpeta borrada, te subimos al padre.
+      const wasSelected = selectedFolderId === vars.id;
+      const parent =
+        foldersQuery.data?.find((f) => f.id === vars.id)?.parent_folder_id ??
+        null;
+      setDeleteFolder(null);
+      queryClient.invalidateQueries({ queryKey: ["library", "folders"] });
+      queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+      if (wasSelected) setSelectedFolderId(parent);
+    },
+  });
 
   const foldersQuery = useQuery({
     queryKey: ["library", "folders"],
@@ -220,23 +303,67 @@ export default function DocumentsPage() {
       />
 
       <div className="flex-1 flex min-h-0">
-        {/* Sidebar carpetas */}
-        <aside className="w-64 flex-none border-r border-line/40 bg-bg-deep/40 backdrop-blur-sm">
-          <FolderTree
-            folders={folders}
-            selectedFolderId={selectedFolderId}
-            onSelect={(id) => {
-              setSelectedFolderId(id);
-              setGlobalSearch(false);
-            }}
-          />
-        </aside>
+        {/* Sidebar carpetas — drawer en mobile, embebido en md+. */}
+        {/* Backdrop solo en mobile cuando el drawer está abierto. */}
+        <AnimatePresence>
+          {isMobile && folderDrawerOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setFolderDrawerOpen(false)}
+              className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-sm md:hidden"
+              aria-hidden
+            />
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {(!isMobile || folderDrawerOpen) && (
+            <motion.aside
+              key="folder-aside"
+              initial={isMobile ? { x: -280 } : false}
+              animate={{ x: 0 }}
+              exit={isMobile ? { x: -280 } : { x: 0 }}
+              transition={{ duration: 0.24, ease: [0.2, 0.8, 0.2, 1] }}
+              className={
+                isMobile
+                  ? "fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-line bg-surface backdrop-blur-sm flex flex-col md:hidden"
+                  : "w-64 flex-none border-r border-line/40 bg-bg-deep/40 backdrop-blur-sm hidden md:block"
+              }
+            >
+              <FolderTree
+                folders={folders}
+                selectedFolderId={selectedFolderId}
+                onSelect={(id) => {
+                  setSelectedFolderId(id);
+                  setGlobalSearch(false);
+                  // Cerrar el drawer en mobile al elegir una carpeta para
+                  // que el usuario vea inmediatamente el contenido.
+                  if (isMobile) setFolderDrawerOpen(false);
+                }}
+              />
+            </motion.aside>
+          )}
+        </AnimatePresence>
 
         {/* Main */}
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           {/* Breadcrumbs + búsqueda global */}
-          <div className="flex items-center justify-between px-6 py-3 border-b border-line/40">
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-line/40 flex-wrap">
             <div className="flex items-center gap-2 text-[13px] min-w-0 flex-1">
+              {/* Botón "Carpetas" — solo en mobile, abre el drawer del tree.
+                  En md+ el aside ya está visible permanentemente. */}
+              <Tooltip label="Ver árbol de carpetas" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setFolderDrawerOpen(true)}
+                  className="pressable md:hidden flex-none w-7 h-7 grid place-items-center rounded-md text-fg-3 hover:bg-bg-deep hover:text-fg-1 transition-colors"
+                  aria-label="Abrir carpetas"
+                >
+                  <FolderTreeIcon size={14} strokeWidth={2.2} />
+                </button>
+              </Tooltip>
               {(() => {
                 const canGoBack = !globalSearch && selectedFolderId !== null;
                 const parentId = selectedFolder?.parent_folder_id ?? null;
@@ -306,7 +433,7 @@ export default function DocumentsPage() {
           </div>
 
           {/* Filtros — bg-surface tinted con border sutil */}
-          <div className="flex items-center gap-2 px-6 py-3 border-b border-line/40 flex-wrap">
+          <div className="flex items-center gap-2 px-4 sm:px-6 py-3 border-b border-line/40 flex-wrap">
             <div className="relative flex-1 min-w-[200px]">
               <Search
                 size={13}
@@ -366,7 +493,7 @@ export default function DocumentsPage() {
 
           {/* Chips de buses — chipClass consistente */}
           {buses.length > 0 && (
-            <div className="flex items-center gap-2 px-6 py-2.5 border-b border-line/40 bg-bg-deep/40 overflow-x-auto">
+            <div className="flex items-center gap-2 px-4 sm:px-6 py-2.5 border-b border-line/40 bg-bg-deep/40 overflow-x-auto">
               <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] flex-none">
                 Buses:
               </span>
@@ -391,7 +518,50 @@ export default function DocumentsPage() {
           )}
 
           {/* Lista */}
-          <div className="flex-1 overflow-auto p-6">
+          <div className="flex-1 overflow-auto p-4 sm:p-5 lg:p-6">
+            {/* Action bar mobile — SOLO se ve en mobile.
+                Reúne 2 acciones que en desktop viven en el FolderTree
+                sidebar (que en mobile vive en el drawer y queda lejos):
+                  · Volver a la carpeta padre (cuando estás dentro de una)
+                  · Crear nueva carpeta acá (al lado de los documentos)
+                Layout: ambos botones en una fila, "Volver" a la izquierda,
+                "Nueva carpeta" a la derecha. Si NO estás dentro de una
+                carpeta (raíz), solo aparece "Nueva carpeta" alineado a la
+                izquierda. */}
+            <div className="md:hidden mb-4 flex items-center gap-2 flex-wrap">
+              {!globalSearch && selectedFolderId !== null && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedFolderId(
+                      selectedFolder?.parent_folder_id ?? null
+                    )
+                  }
+                  className="pressable inline-flex items-center gap-2 px-3 py-2 rounded-md bg-bg-deep border border-line-2 text-[13px] font-semibold text-fg-2 hover:text-fg-1 hover:border-brand/30 transition-colors min-w-0"
+                >
+                  <ArrowLeft size={14} strokeWidth={2.4} className="text-brand flex-none" />
+                  <span className="truncate">
+                    Volver a{" "}
+                    {selectedFolder?.parent_folder_id == null
+                      ? "Raíz"
+                      : breadcrumbs[breadcrumbs.length - 2]?.name ?? "Raíz"}
+                  </span>
+                </button>
+              )}
+              {!globalSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenameError(null);
+                    setCreatingFolder(true);
+                  }}
+                  className="pressable ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-brand-50 border border-brand/20 text-[13px] font-semibold text-brand hover:bg-brand-50/80 transition-colors flex-none"
+                >
+                  <FolderPlus size={14} strokeWidth={2.4} />
+                  Nueva carpeta
+                </button>
+              )}
+            </div>
             <AnimatePresence>
               {documentsQuery.error && (
                 <motion.div
@@ -449,6 +619,11 @@ export default function DocumentsPage() {
                             childCount={childCountByFolderId.get(f.id) ?? 0}
                             index={i}
                             onOpen={() => setSelectedFolderId(f.id)}
+                            onRename={(folder) => {
+                              setRenameError(null);
+                              setRenameFolder(folder);
+                            }}
+                            onDelete={(folder) => setDeleteFolder(folder)}
                           />
                         ))}
                       </div>
@@ -477,6 +652,11 @@ export default function DocumentsPage() {
                             busesById={busesById}
                             index={i}
                             onClick={() => setSelected(d)}
+                            onRename={(doc) => {
+                              setRenameError(null);
+                              setRenameDoc(doc);
+                            }}
+                            onDelete={(doc) => setDeleteDoc(doc)}
                           />
                         ))}
                       </div>
@@ -508,7 +688,142 @@ export default function DocumentsPage() {
           onClose={() => setSelected(null)}
         />
       )}
+
+      {/* Long-press / right-click → menú contextual → modales */}
+      <RenameDialog
+        open={renameFolder !== null}
+        title="Renombrar carpeta"
+        initialName={renameFolder?.name ?? ""}
+        submitting={renameFolderMutation.isPending}
+        error={renameError}
+        onClose={() => {
+          setRenameFolder(null);
+          setRenameError(null);
+        }}
+        onSubmit={(name) =>
+          renameFolder &&
+          renameFolderMutation.mutate({ id: renameFolder.id, name })
+        }
+      />
+
+      <RenameDialog
+        open={renameDoc !== null}
+        title="Renombrar documento"
+        initialName={renameDoc?.name ?? ""}
+        submitting={renameDocMutation.isPending}
+        error={renameError}
+        onClose={() => {
+          setRenameDoc(null);
+          setRenameError(null);
+        }}
+        onSubmit={(name) =>
+          renameDoc && renameDocMutation.mutate({ id: renameDoc.id, name })
+        }
+      />
+
+      <RenameDialog
+        open={creatingFolder}
+        title={
+          selectedFolderId == null
+            ? "Nueva carpeta en raíz"
+            : `Nueva carpeta en "${selectedFolder?.name ?? ""}"`
+        }
+        initialName=""
+        submitting={createFolderMutation.isPending}
+        error={renameError}
+        onClose={() => {
+          setCreatingFolder(false);
+          setRenameError(null);
+        }}
+        onSubmit={(name) => createFolderMutation.mutate(name)}
+      />
+
+      {/* Eliminar carpeta — reusa el diálogo existente con summary.
+          DeleteFolderDialog maneja internamente si está vacía o tiene
+          contenido y muestra el resumen apropiado. cascade=true siempre
+          (si está vacía da igual; si tiene contenido el dialog ya advirtió). */}
+      {deleteFolder && (
+        <DeleteFolderDialog
+          folder={deleteFolder}
+          pending={deleteFolderMutation.isPending}
+          onCancel={() => setDeleteFolder(null)}
+          onConfirm={() =>
+            deleteFolderMutation.mutate({ id: deleteFolder.id, cascade: true })
+          }
+        />
+      )}
+
+      {/* Eliminar documento — confirmación simple (no necesita summary). */}
+      {deleteDoc && (
+        <DeleteDocConfirm
+          documentName={deleteDoc.name}
+          pending={deleteDocMutation.isPending}
+          onCancel={() => setDeleteDoc(null)}
+          onConfirm={() => deleteDocMutation.mutate(deleteDoc.id)}
+        />
+      )}
     </div>
+  );
+}
+
+/** Mini confirm dialog para eliminar un documento. Más simple que
+ *  DeleteFolderDialog porque no hay contenido anidado de qué advertir. */
+function DeleteDocConfirm({
+  documentName,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  documentName: string;
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <ModalShell open={true} onClose={onCancel} zIndex={50}>
+      <div className="w-[440px] max-w-[95vw] bg-surface rounded-[18px] border border-line shadow-2 overflow-hidden">
+        <div className="px-6 pt-5 pb-4 border-b border-line/40 flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-md bg-not-worked-bg/70 grid place-items-center text-not-worked-strong">
+            <Trash2 size={15} strokeWidth={2.2} />
+          </div>
+          <h3 className="m-0 text-[17px] font-bold text-ink tracking-tightest">
+            Eliminar documento
+          </h3>
+        </div>
+        <div className="px-6 py-5">
+          <p className="text-[13.5px] text-fg-2 leading-relaxed mb-1">
+            Vas a eliminar{" "}
+            <strong className="font-bold text-fg-1">"{documentName}"</strong>.
+          </p>
+          <p className="text-[12.5px] text-fg-3 leading-snug">
+            El archivo se borra de la biblioteca y de cualquier referencia.
+            Esta acción no se puede deshacer.
+          </p>
+        </div>
+        <div className="px-6 pb-5 flex gap-2 justify-end">
+          <Button
+            variant="secondary"
+            onClick={onCancel}
+            disabled={pending}
+          >
+            Cancelar
+          </Button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={pending}
+            className="pressable inline-flex items-center justify-center gap-2 px-4 h-10 rounded-md font-semibold text-sm text-white bg-not-worked-strong hover:opacity-90 disabled:opacity-40 transition-all"
+          >
+            {pending ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Trash2 size={14} />
+            )}
+            Eliminar
+          </button>
+        </div>
+      </div>
+    </ModalShell>
   );
 }
 
@@ -569,7 +884,7 @@ function EmptyState({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-      className="bg-surface rounded-[18px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center"
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-8 sm:p-12 flex flex-col items-center gap-4 text-center"
     >
       <div className="relative w-16 h-16">
         <span

@@ -76,9 +76,9 @@ export default function FilterBar({
   const allBuses = () => onChange({ ...state, busIds: [] });
 
   return (
-    <div className="bg-surface rounded-[16px] border border-line shadow-1 p-5 flex flex-wrap items-center gap-x-6 gap-y-4">
+    <div className="bg-surface rounded-[16px] border border-line shadow-1 p-4 sm:p-5 flex flex-wrap items-center gap-x-5 sm:gap-x-6 gap-y-3 sm:gap-y-4">
       {/* ─── Período ─── */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mr-1">
           <CalendarDays size={13} />
           Período
@@ -92,19 +92,24 @@ export default function FilterBar({
             {p.label}
           </button>
         ))}
-        <div className="flex items-center gap-1.5 ml-1">
+        <div className="flex items-center gap-1.5 ml-0 sm:ml-1">
+          {/* Inputs date — más compactos en mobile (Fase 13.4.F).
+              Un `<input type="date">` natural en Chrome mide ~165px (icon +
+              padding + texto). Dos de esos + "-" llenan casi 350px, que es
+              prácticamente el ancho del card en mobile. Reducimos font y
+              padding en mobile para que respiren. */}
           <input
             type="date"
             value={state.range.desde}
             onChange={(e) => applyCustom("desde", e.target.value)}
-            className="px-2.5 py-1.5 rounded-md border border-line bg-bg-deep text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
+            className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md border border-line bg-bg-deep text-xs sm:text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
           />
           <span className="text-fg-3 text-sm">–</span>
           <input
             type="date"
             value={state.range.hasta}
             onChange={(e) => applyCustom("hasta", e.target.value)}
-            className="px-2.5 py-1.5 rounded-md border border-line bg-bg-deep text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
+            className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md border border-line bg-bg-deep text-xs sm:text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
           />
         </div>
       </div>
@@ -112,7 +117,7 @@ export default function FilterBar({
       <div className="hidden lg:block w-px h-8 bg-line-2" />
 
       {/* ─── Buses ─── */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-bold text-fg-3 uppercase tracking-[0.06em] mr-1">
           <BusIcon size={13} />
           Buses

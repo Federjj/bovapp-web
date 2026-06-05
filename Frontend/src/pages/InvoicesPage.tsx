@@ -184,7 +184,7 @@ export default function InvoicesPage() {
         }
       />
 
-      <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
+      <div className="flex-1 p-4 sm:p-5 lg:p-7 overflow-auto flex flex-col gap-4 sm:gap-5">
         <InvoiceFilters filters={filters} onChange={setFilters} />
 
         {/* Error banners con AlertCircle + tinted treatment + AnimatePresence */}
@@ -267,7 +267,7 @@ export default function InvoicesPage() {
             onUpload={() => fileInputRef.current?.click()}
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
             {invoices.map((inv, i) => (
               <InvoiceCard
                 key={inv.id}
@@ -357,7 +357,7 @@ function EmptyState({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-      className="bg-surface rounded-[18px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center"
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-8 sm:p-12 flex flex-col items-center gap-4 text-center"
     >
       <div className="relative w-16 h-16">
         <span
