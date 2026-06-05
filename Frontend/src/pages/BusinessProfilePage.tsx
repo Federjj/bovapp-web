@@ -254,8 +254,8 @@ export default function BusinessProfilePage() {
         }
       />
 
-      <div className="flex-1 overflow-auto px-7 py-6">
-        <div className="max-w-[920px] mx-auto flex flex-col gap-5">
+      <div className="flex-1 overflow-auto px-4 sm:px-6 lg:px-7 py-4 sm:py-6">
+        <div className="max-w-[920px] mx-auto flex flex-col gap-4 sm:gap-5">
           {/* Header hero con summary y % de completitud */}
           <motion.div
             initial={{ opacity: 0, y: 8 }}
@@ -470,11 +470,11 @@ export default function BusinessProfilePage() {
 
           <Section title="Assets visuales" index={5}>
             {/* Logo */}
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <div className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] mb-2.5">
                 Logo
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-col items-start sm:flex-row sm:items-center gap-3 sm:gap-4">
                 {profile?.has_logo ? (
                   <img
                     src={`${api.businessLogoUrl()}?cb=${profile ? "1" : "0"}`}
@@ -527,7 +527,7 @@ export default function BusinessProfilePage() {
               <div className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] mb-2.5">
                 Hoja membretada
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-col items-start sm:flex-row sm:items-center gap-3 sm:gap-4">
                 <div
                   className={`w-24 h-24 grid place-items-center rounded-md border transition-colors ${
                     profile?.has_letterhead
@@ -633,7 +633,7 @@ function Section({
       <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-fg-3 mb-3">
         {title}
       </div>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">{children}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3.5">{children}</div>
     </motion.div>
   );
 }
@@ -650,7 +650,7 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className={full ? "col-span-2" : ""}>
+    <div className={full ? "sm:col-span-2" : ""}>
       <div className="flex items-baseline justify-between mb-1.5">
         <label className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
           {label}

@@ -92,7 +92,7 @@ export default function FilterBar({
             {p.label}
           </button>
         ))}
-        <div className="flex items-center gap-1.5 ml-0 sm:ml-1">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 ml-0 sm:ml-1 w-full sm:w-auto">
           {/* Inputs date — más compactos en mobile (Fase 13.4.F).
               Un `<input type="date">` natural en Chrome mide ~165px (icon +
               padding + texto). Dos de esos + "-" llenan casi 350px, que es
@@ -102,14 +102,14 @@ export default function FilterBar({
             type="date"
             value={state.range.desde}
             onChange={(e) => applyCustom("desde", e.target.value)}
-            className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md border border-line bg-bg-deep text-xs sm:text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
+            className="w-full sm:w-auto px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md border border-line bg-bg-deep text-xs sm:text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
           />
-          <span className="text-fg-3 text-sm">–</span>
+          <span className="hidden sm:inline text-fg-3 text-sm">–</span>
           <input
             type="date"
             value={state.range.hasta}
             onChange={(e) => applyCustom("hasta", e.target.value)}
-            className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md border border-line bg-bg-deep text-xs sm:text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
+            className="w-full sm:w-auto px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-md border border-line bg-bg-deep text-xs sm:text-sm text-fg-1 focus:outline-none focus:border-brand transition-colors ring-focus"
           />
         </div>
       </div>

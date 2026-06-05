@@ -19,6 +19,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { useTouchPrimary } from "@/lib/useMediaQuery";
 
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
@@ -64,6 +65,13 @@ export default function Tooltip({
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const wrapperRef = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // En dispositivos sin hover (touch-primary: celulares, tablets), los
+  // tooltips no aportan — un tap los dispara y se quedan "en el aire"
+  // hasta el próximo tap. El usuario los percibe como ruido. Detectamos
+  // `(hover: none)` para deshabilitar totalmente el renderizado y los
+  // handlers en mobile/touch, manteniendo el `aria-label` del children
+  // para accesibilidad. En desktop con mouse funciona como siempre.
+  const touchPrimary = useTouchPrimary();
 
   const compute = (): { top: number; left: number } | null => {
     if (!wrapperRef.current) return null;
@@ -83,6 +91,7 @@ export default function Tooltip({
   };
 
   const show = () => {
+    if (touchPrimary) return;
     timer.current = setTimeout(() => {
       setPos(compute());
       setOpen(true);
@@ -99,6 +108,17 @@ export default function Tooltip({
     },
     [],
   );
+
+  // Touch-primary: render solo el wrapper con sus children, sin handlers
+  // de hover ni portal del tooltip. Mantenemos el wrapper (con el `block`
+  // flag) para no cambiar el layout del DOM y romper estilos del caller.
+  if (touchPrimary) {
+    return (
+      <span className={block ? "flex w-full" : "inline-flex"}>
+        {children}
+      </span>
+    );
+  }
 
   return (
     <>

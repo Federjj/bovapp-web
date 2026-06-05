@@ -67,7 +67,7 @@ export default function BusesPage() {
         }
       />
 
-      <div className="flex-1 p-7 overflow-auto flex flex-col gap-5">
+      <div className="flex-1 p-4 sm:p-5 lg:p-7 overflow-auto flex flex-col gap-4 sm:gap-5">
         {/* Error banner del delete */}
         <AnimatePresence>
           {deleteBus.isError && (
@@ -101,90 +101,112 @@ export default function BusesPage() {
         {!busesQuery.isLoading && buses.length === 0 && <EmptyState onAdd={onAdd} />}
 
         {buses.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-            className="bg-surface rounded-[18px] border border-line shadow-1 overflow-hidden"
-          >
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-line/60 bg-bg-deep/40">
-                  <th className="text-left text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] py-3 px-5 w-[140px]">
-                    Alias
-                  </th>
-                  <th className="text-left text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] py-3 px-5">
-                    Placa
-                  </th>
-                  <th className="text-left text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] py-3 px-5">
-                    Modelo
-                  </th>
-                  <th className="w-[100px]" />
-                </tr>
-              </thead>
-              <tbody>
-                <AnimatePresence initial={true}>
-                  {buses.map((bus, i) => (
-                    <motion.tr
-                      key={bus.id}
-                      layout
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, x: 8 }}
-                      transition={{
-                        duration: 0.2,
-                        delay: Math.min(i * 0.03, 0.3),
-                        ease: [0.2, 0.8, 0.2, 1],
-                      }}
-                      className="border-b border-line/40 last:border-b-0 group hover:bg-bg-deep/40 transition-colors"
-                    >
-                      <td className="py-3 px-5">
-                        <span className="inline-flex items-center gap-2 font-mono font-bold text-[15px] text-ink lowercase">
-                          <BusIcon
-                            size={15}
-                            className="text-brand"
-                            strokeWidth={2.2}
-                          />
-                          {bus.alias}
-                        </span>
-                      </td>
-                      <td className="py-3 px-5 font-mono tabular text-[13.5px] text-fg-1">
-                        {bus.placa}
-                      </td>
-                      <td className="py-3 px-5 text-[13.5px] text-fg-2">
-                        {bus.modelo || (
-                          <span className="text-fg-4 italic">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-5">
-                        <div className="flex items-center gap-1 justify-end">
-                          <Tooltip label="Editar" side="top">
-                            <button
-                              onClick={() => onEdit(bus)}
-                              aria-label="Editar"
-                              className="pressable w-8 h-8 grid place-items-center rounded-md text-fg-3 hover:text-brand hover:bg-bg-deep transition-colors"
-                            >
-                              <Pencil size={13} strokeWidth={2.2} />
-                            </button>
-                          </Tooltip>
-                          <Tooltip label="Eliminar" side="top">
-                            <button
-                              onClick={() => setBusToDelete(bus)}
-                              disabled={deleteBus.isPending}
-                              aria-label="Borrar"
-                              className="pressable w-8 h-8 grid place-items-center rounded-md text-fg-3 hover:text-not-worked-strong hover:bg-not-worked-bg/40 disabled:opacity-40 transition-colors"
-                            >
-                              <Trash2 size={13} strokeWidth={2.2} />
-                            </button>
-                          </Tooltip>
-                        </div>
-                      </td>
-                    </motion.tr>
-                  ))}
-                </AnimatePresence>
-              </tbody>
-            </table>
-          </motion.div>
+          <>
+            {/* Desktop (md+): tabla tradicional.
+                Mobile (<md): stack de cards. Una tabla de 4 cols con padding
+                px-5 no entra en 380px de viewport — las cards leen mucho
+                mejor en celular y dan más espacio al alias + placa. */}
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+              className="hidden md:block bg-surface rounded-[18px] border border-line shadow-1 overflow-hidden"
+            >
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-line/60 bg-bg-deep/40">
+                    <th className="text-left text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] py-3 px-5 w-[140px]">
+                      Alias
+                    </th>
+                    <th className="text-left text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] py-3 px-5">
+                      Placa
+                    </th>
+                    <th className="text-left text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em] py-3 px-5">
+                      Modelo
+                    </th>
+                    <th className="w-[100px]" />
+                  </tr>
+                </thead>
+                <tbody>
+                  <AnimatePresence initial={true}>
+                    {buses.map((bus, i) => (
+                      <motion.tr
+                        key={bus.id}
+                        layout
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, x: 8 }}
+                        transition={{
+                          duration: 0.2,
+                          delay: Math.min(i * 0.03, 0.3),
+                          ease: [0.2, 0.8, 0.2, 1],
+                        }}
+                        className="border-b border-line/40 last:border-b-0 group hover:bg-bg-deep/40 transition-colors"
+                      >
+                        <td className="py-3 px-5">
+                          <span className="inline-flex items-center gap-2 font-mono font-bold text-[15px] text-ink lowercase">
+                            <BusIcon
+                              size={15}
+                              className="text-brand"
+                              strokeWidth={2.2}
+                            />
+                            {bus.alias}
+                          </span>
+                        </td>
+                        <td className="py-3 px-5 font-mono tabular text-[13.5px] text-fg-1">
+                          {bus.placa}
+                        </td>
+                        <td className="py-3 px-5 text-[13.5px] text-fg-2">
+                          {bus.modelo || (
+                            <span className="text-fg-4 italic">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-5">
+                          <div className="flex items-center gap-1 justify-end">
+                            <Tooltip label="Editar" side="top">
+                              <button
+                                onClick={() => onEdit(bus)}
+                                aria-label="Editar"
+                                className="pressable w-8 h-8 grid place-items-center rounded-md text-fg-3 hover:text-brand hover:bg-bg-deep transition-colors"
+                              >
+                                <Pencil size={13} strokeWidth={2.2} />
+                              </button>
+                            </Tooltip>
+                            <Tooltip label="Eliminar" side="top">
+                              <button
+                                onClick={() => setBusToDelete(bus)}
+                                disabled={deleteBus.isPending}
+                                aria-label="Borrar"
+                                className="pressable w-8 h-8 grid place-items-center rounded-md text-fg-3 hover:text-not-worked-strong hover:bg-not-worked-bg/40 disabled:opacity-40 transition-colors"
+                              >
+                                <Trash2 size={13} strokeWidth={2.2} />
+                              </button>
+                            </Tooltip>
+                          </div>
+                        </td>
+                      </motion.tr>
+                    ))}
+                  </AnimatePresence>
+                </tbody>
+              </table>
+            </motion.div>
+
+            {/* Mobile: cards */}
+            <div className="md:hidden flex flex-col gap-2.5">
+              <AnimatePresence initial={true}>
+                {buses.map((bus, i) => (
+                  <BusCardMobile
+                    key={bus.id}
+                    bus={bus}
+                    index={i}
+                    onEdit={onEdit}
+                    onDelete={setBusToDelete}
+                    deletePending={deleteBus.isPending}
+                  />
+                ))}
+              </AnimatePresence>
+            </div>
+          </>
         )}
       </div>
 
@@ -205,13 +227,88 @@ export default function BusesPage() {
   );
 }
 
+/** Card de bus para mobile (en md+ se usa la tabla).
+ *  Layout: orb icono brand a la izquierda, info en columna a la derecha
+ *  (alias mono lowercase grande + placa mono + modelo si existe), acciones
+ *  Editar/Eliminar como íconos a la derecha del todo. Mismo lenguaje
+ *  visual que las cards del resto del rediseño (stripe ya viene del border). */
+function BusCardMobile({
+  bus,
+  index,
+  onEdit,
+  onDelete,
+  deletePending,
+}: {
+  bus: Bus;
+  index: number;
+  onEdit: (bus: Bus) => void;
+  onDelete: (bus: Bus) => void;
+  deletePending: boolean;
+}) {
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, x: 8 }}
+      transition={{
+        duration: 0.2,
+        delay: Math.min(index * 0.03, 0.3),
+        ease: [0.2, 0.8, 0.2, 1],
+      }}
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-3.5 flex items-center gap-3"
+    >
+      <div className="w-12 h-12 flex-none rounded-md bg-brand-50 border border-brand/15 grid place-items-center text-brand">
+        <BusIcon size={20} strokeWidth={2.2} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="font-mono font-bold text-[16px] text-ink lowercase truncate">
+          {bus.alias}
+        </div>
+        <div className="text-[12px] text-fg-3 mt-0.5 flex items-center gap-1.5 flex-wrap">
+          <span className="font-mono tabular text-fg-2 font-semibold">
+            {bus.placa}
+          </span>
+          {bus.modelo && (
+            <>
+              <span className="text-line-2">·</span>
+              <span className="truncate">{bus.modelo}</span>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-1 flex-none">
+        <Tooltip label="Editar" side="top">
+          <button
+            onClick={() => onEdit(bus)}
+            aria-label="Editar"
+            className="pressable w-9 h-9 grid place-items-center rounded-md text-fg-3 hover:text-brand hover:bg-bg-deep transition-colors"
+          >
+            <Pencil size={14} strokeWidth={2.2} />
+          </button>
+        </Tooltip>
+        <Tooltip label="Eliminar" side="top">
+          <button
+            onClick={() => onDelete(bus)}
+            disabled={deletePending}
+            aria-label="Borrar"
+            className="pressable w-9 h-9 grid place-items-center rounded-md text-fg-3 hover:text-not-worked-strong hover:bg-not-worked-bg/40 disabled:opacity-40 transition-colors"
+          >
+            <Trash2 size={14} strokeWidth={2.2} />
+          </button>
+        </Tooltip>
+      </div>
+    </motion.div>
+  );
+}
+
 function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-      className="bg-surface rounded-[18px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center"
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-8 sm:p-12 flex flex-col items-center gap-4 text-center"
     >
       <div className="relative w-16 h-16">
         <span

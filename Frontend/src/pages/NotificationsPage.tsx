@@ -190,7 +190,7 @@ export default function NotificationsPage() {
         }
       />
 
-      <div className="flex-1 overflow-auto p-7 flex flex-col gap-5">
+      <div className="flex-1 overflow-auto p-4 sm:p-5 lg:p-7 flex flex-col gap-4 sm:gap-5">
         {notifsQuery.isLoading ? (
           <div className="bg-surface rounded-[18px] border border-line p-10 text-center text-fg-3 italic">
             Cargando notificaciones…
@@ -432,7 +432,7 @@ function EmptyState() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-      className="bg-surface rounded-[18px] border border-line shadow-1 p-12 flex flex-col items-center gap-4 text-center"
+      className="bg-surface rounded-[18px] border border-line shadow-1 p-8 sm:p-12 flex flex-col items-center gap-4 text-center"
     >
       <div className="relative w-16 h-16">
         <span

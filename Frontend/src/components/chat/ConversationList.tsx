@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Conversation } from "@/lib/types";
+import { useIsMobile } from "@/lib/useMediaQuery";
 import Tooltip from "@/components/Tooltip";
 
 const STORAGE_KEY = "bov_chat_sidebar_collapsed";
@@ -35,17 +36,26 @@ export default function ConversationList({
   onNew: () => void;
 }) {
   const queryClient = useQueryClient();
+  const isMobile = useIsMobile();
 
   // Estado de colapso persistido en localStorage. Default = expanded.
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
+  // EXCEPCIÓN mobile: el componente vive dentro de un drawer overlay
+  // controlado por ChatPage. El drawer ES la solución de colapsado en
+  // mobile — colapsarlo DENTRO del drawer no tiene sentido (perderías
+  // espacio y no podrías ver los chats). Forzamos `collapsed=false`
+  // cuando isMobile=true sin tocar el valor persistido (para que el
+  // desktop preserve la preferencia del usuario).
+  const [collapsedPref, setCollapsedPref] = useState<boolean>(() => {
     if (typeof localStorage === "undefined") return false;
     return localStorage.getItem(STORAGE_KEY) === "1";
   });
   useEffect(() => {
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(STORAGE_KEY, collapsed ? "1" : "0");
+      localStorage.setItem(STORAGE_KEY, collapsedPref ? "1" : "0");
     }
-  }, [collapsed]);
+  }, [collapsedPref]);
+  const collapsed = isMobile ? false : collapsedPref;
+  const setCollapsed = setCollapsedPref;
 
   const query = useQuery({
     queryKey: ["conversations"],
@@ -69,13 +79,22 @@ export default function ConversationList({
 
   return (
     <motion.aside
-      animate={{ width: collapsed ? 56 : 260 }}
+      // En mobile el width queda controlado por el drawer wrapper (que
+      // ya define max-w-[85vw]) — usamos width:auto + w-full. En desktop
+      // animamos entre 56 (collapsed) y 260 (expanded).
+      animate={isMobile ? undefined : { width: collapsed ? 56 : 260 }}
       transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
       // Cuando colapsada: sin bg → los iconos flotan sobre el page bg
       // (continuidad visual Gemini-like). Cuando expandida: tint sutil
       // bg-bg-deep/50 para diferenciar suavemente de la zona de mensajes.
+      // En mobile el drawer ya tiene bg-surface propio, así que somos
+      // transparentes para no apilar capas.
       className={`flex-none flex flex-col overflow-hidden transition-colors duration-200 ${
-        collapsed ? "bg-transparent" : "bg-bg-deep/50 backdrop-blur-md"
+        isMobile
+          ? "w-full bg-transparent"
+          : collapsed
+            ? "bg-transparent"
+            : "bg-bg-deep/50 backdrop-blur-md"
       }`}
       aria-label="Lista de conversaciones"
     >

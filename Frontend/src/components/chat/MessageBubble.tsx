@@ -281,17 +281,28 @@ export default function MessageBubble({
       // min-w-0 permite que los flex children se encojan por debajo de su
       // min-content (necesario para que strings largos sin espacios respeten
       // max-w del bubble).
-      className={`flex gap-3 min-w-0 ${isUser ? "justify-end" : "justify-start"}`}
+      //
+      // Mobile: stack vertical. El avatar de Sia va ARRIBA del content para
+      // que la respuesta use TODO el ancho del viewport. Con el layout flex
+      // horizontal anterior el content area quedaba en ~220px tras restar
+      // sidebar + padding + avatar + gap, demasiado angosto para tablas y
+      // markdown largo.
+      // Desktop (sm+): vuelve al layout row con el avatar a la izquierda.
+      className={`flex flex-col sm:flex-row gap-2 sm:gap-3 min-w-0 ${
+        isUser ? "items-end" : "items-start"
+      } ${isUser ? "sm:justify-end" : "sm:justify-start"}`}
     >
       {/* Avatar Sia — solo para assistant. Sparkles brand con border-brand/15. */}
       {!isUser && (
-        <div className="w-8 h-8 flex-none rounded-full bg-brand-50 border border-brand/15 text-brand grid place-items-center mt-0.5">
+        <div className="w-8 h-8 flex-none rounded-full bg-brand-50 border border-brand/15 text-brand grid place-items-center sm:mt-0.5">
           <Sparkles size={14} strokeWidth={2.3} />
         </div>
       )}
 
       <div
-        className={`max-w-[680px] min-w-0 flex flex-col gap-2 ${isUser ? "items-end" : "items-start flex-1"}`}
+        className={`w-full sm:w-auto max-w-full sm:max-w-[680px] min-w-0 flex flex-col gap-2 ${
+          isUser ? "items-end" : "items-start sm:flex-1"
+        }`}
       >
         {/* Adjuntos del usuario (chips arriba del bubble) */}
         {userAttachments.length > 0 && (
@@ -421,7 +432,7 @@ export default function MessageBubble({
 
         {/* Slide previews (modo Slides — carrusel inline con menú 3 puntos) */}
         {slidePreviews.length > 0 && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 w-full max-w-full min-w-0">
             {slidePreviews.map((p) => (
               <SlidePreviewCard
                 key={p.previewId}
@@ -435,7 +446,7 @@ export default function MessageBubble({
 
         {/* Tarjetas de factura (cuando Sia procesó un comprobante) */}
         {invoiceCards.length > 0 && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 w-full max-w-full min-w-0">
             {invoiceCards.map((inv) => (
               <InvoiceChatCard
                 key={inv.invoiceId}
@@ -451,7 +462,7 @@ export default function MessageBubble({
             / documento formal / ambos). Se deshabilita si ya hay tool_calls
             posteriores en el mensaje, asumiendo que ya se decidió. */}
         {formatChoices.length > 0 && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 w-full max-w-full min-w-0">
             {formatChoices.map((topic, i) => (
               <ReportFormatCard
                 key={`${topic}-${i}`}
@@ -464,7 +475,7 @@ export default function MessageBubble({
 
         {/* Download cards (cuando el assistant generó un documento) */}
         {downloads.length > 0 && (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5 w-full max-w-full min-w-0">
             {downloads.map((d) => (
               <DownloadCard
                 key={d.downloadId}
@@ -510,7 +521,7 @@ function DownloadCard({
       href={url}
       target="_blank"
       rel="noreferrer"
-      className="pressable inline-flex items-center gap-3 max-w-full px-3.5 py-3 rounded-[14px] bg-surface border border-line shadow-1 hover:border-brand/40 hover:shadow-glow-soft transition-all duration-200 group"
+      className="pressable flex items-center gap-3 w-full max-w-full px-3.5 py-3 rounded-[14px] bg-surface border border-line shadow-1 hover:border-brand/40 hover:shadow-glow-soft transition-all duration-200 group"
     >
       <div className="w-11 h-11 flex-none grid place-items-center rounded-md bg-brand-50 border border-brand/10 text-brand">
         <Icon size={20} />

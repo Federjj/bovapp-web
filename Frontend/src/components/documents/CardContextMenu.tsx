@@ -84,13 +84,16 @@ export default function CardContextMenu({
             exit={{ opacity: 0, scale: 0.96, y: -4 }}
             transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
             role="menu"
-            className="fixed z-[110] min-w-[180px] py-1.5 rounded-md bg-surface border border-line shadow-2"
+            className="fixed z-[110] min-w-[180px] py-1.5 rounded-md bg-surface border border-line shadow-2 select-none"
             style={{
               left: (clamped?.x ?? position.x) + "px",
               top: (clamped?.y ?? position.y) + "px",
               // Origen de la escala desde la esquina sup-izq → animación
               // parece "salir" del dedo del usuario.
               transformOrigin: "top left",
+              WebkitTouchCallout: "none",
+              WebkitUserSelect: "none",
+              userSelect: "none",
             }}
           >
             {items.map((it) => (

@@ -12,12 +12,14 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   ArrowLeft,
+  ChevronDown,
   ChevronRight,
   FileText,
   FolderPlus,
   FolderTree as FolderTreeIcon,
   Loader2,
   Search,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -64,6 +66,11 @@ export default function DocumentsPage() {
   const [selected, setSelected] = useState<LibraryDocument | null>(null);
   // Mobile-only: drawer del FolderTree. En desktop el aside vive siempre.
   const [folderDrawerOpen, setFolderDrawerOpen] = useState(false);
+  // Mobile-only: filtros avanzados (extensión + alcances + vencimiento +
+  // chips de buses) ocultos por default. Liberamos ~200px verticales para
+  // que las cards de carpetas/documentos tengan más espacio en pantalla.
+  // En sm+ los filtros viven inline como siempre.
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
 
@@ -421,7 +428,10 @@ export default function DocumentsPage() {
                 </div>
               )}
             </div>
-            <label className="inline-flex items-center gap-2 text-[11px] text-fg-3 cursor-pointer">
+            {/* En mobile el checkbox baja a su propia fila (basis-full)
+                para que no se solape con el breadcrumb. En sm+ vive
+                al lado derecho del breadcrumb como antes. */}
+            <label className="basis-full sm:basis-auto inline-flex items-center gap-2 text-[11px] text-fg-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={globalSearch}
@@ -432,63 +442,104 @@ export default function DocumentsPage() {
             </label>
           </div>
 
-          {/* Filtros — bg-surface tinted con border sutil */}
-          <div className="flex items-center gap-2 px-4 sm:px-6 py-3 border-b border-line/40 flex-wrap">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search
-                size={13}
-                strokeWidth={2.2}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-3 pointer-events-none"
-              />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Buscar por nombre o descripción…"
-                className="w-full pl-9 pr-3 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
-              />
-            </div>
-            <input
-              value={extension}
-              onChange={(e) => setExtension(e.target.value)}
-              placeholder="Extensión (pdf, jpg…)"
-              className="w-36 px-3 h-9 text-[13px] font-mono rounded-md border border-line-2 bg-bg-deep text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
-            />
-            <select
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value as DocumentScope | "")}
-              className="w-40 px-2 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer"
-            >
-              <option value="">Todos los alcances</option>
-              <option value="general">General</option>
-              <option value="un_bus">Un bus</option>
-              <option value="varios_buses">Varios buses</option>
-              <option value="todos_los_buses">Todos los buses</option>
-            </select>
-            <select
-              value={vencFilter}
-              onChange={(e) => setVencFilter(e.target.value as VencFilter)}
-              className="w-44 px-2 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer"
-            >
-              <option value="todos">Vencimiento: todos</option>
-              <option value="vencidos">Vencidos</option>
-              <option value="proximos_30">Vencen en ≤30 días</option>
-            </select>
-            <AnimatePresence>
-              {hasActiveFilters && (
-                <motion.button
-                  initial={{ opacity: 0, scale: 0.92 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.92 }}
-                  transition={{ duration: 0.18 }}
-                  type="button"
-                  onClick={clearFilters}
-                  className="pressable inline-flex items-center gap-1.5 px-3 h-9 rounded-pill text-[12px] font-semibold text-not-worked-strong bg-not-worked-bg/40 hover:bg-not-worked-bg/70 transition-colors"
+          {/* Filtros.
+              Mobile: search siempre visible + toggle "Filtros" para los
+              avanzados (extensión, alcances, vencimiento). Liberamos
+              ~200px verticales para las cards.
+              Desktop: todos visibles inline como antes. */}
+          <div className="flex flex-col gap-2 px-4 sm:px-6 py-3 border-b border-line/40">
+            {/* Fila principal: search + toggle "Filtros" (mobile) + limpiar */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative flex-1 min-w-[160px] sm:min-w-[200px]">
+                <Search
+                  size={13}
+                  strokeWidth={2.2}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-3 pointer-events-none"
+                />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Buscar por nombre o descripción…"
+                  className="w-full pl-9 pr-3 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+                />
+              </div>
+              {/* Toggle mobile-only "Filtros". Muestra punto brand cuando hay
+                  algún filtro avanzado activo para que se note que estamos
+                  filtrando aunque la sección esté colapsada. */}
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+                aria-expanded={mobileFiltersOpen}
+                className="pressable md:hidden relative inline-flex items-center gap-1.5 px-2.5 h-9 rounded-md text-[12px] font-semibold text-fg-2 bg-bg-deep border border-line-2 hover:text-fg-1 transition-colors flex-none"
+              >
+                <SlidersHorizontal size={13} strokeWidth={2.2} />
+                Filtros
+                <ChevronDown
+                  size={13}
+                  strokeWidth={2.4}
+                  className={`transition-transform duration-200 ${
+                    mobileFiltersOpen ? "rotate-180" : ""
+                  }`}
+                />
+                {(extension || scopeFilter || vencFilter !== "todos") && (
+                  <span
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-brand"
+                    aria-hidden
+                  />
+                )}
+              </button>
+              {/* Filtros avanzados — desktop SIEMPRE, mobile solo si abierto. */}
+              <div
+                className={`${
+                  mobileFiltersOpen
+                    ? "flex w-full flex-col gap-2"
+                    : "hidden"
+                } md:!flex md:!w-auto md:!flex-row md:!gap-2 md:items-center md:flex-wrap`}
+              >
+                <input
+                  value={extension}
+                  onChange={(e) => setExtension(e.target.value)}
+                  placeholder="Extensión (pdf, jpg…)"
+                  className="w-full md:w-36 px-3 h-9 text-[13px] font-mono rounded-md border border-line-2 bg-bg-deep text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+                />
+                <select
+                  value={scopeFilter}
+                  onChange={(e) => setScopeFilter(e.target.value as DocumentScope | "")}
+                  className="w-full md:w-40 px-2 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer"
                 >
-                  <X size={12} />
-                  Limpiar
-                </motion.button>
-              )}
-            </AnimatePresence>
+                  <option value="">Todos los alcances</option>
+                  <option value="general">General</option>
+                  <option value="un_bus">Un bus</option>
+                  <option value="varios_buses">Varios buses</option>
+                  <option value="todos_los_buses">Todos los buses</option>
+                </select>
+                <select
+                  value={vencFilter}
+                  onChange={(e) => setVencFilter(e.target.value as VencFilter)}
+                  className="w-full md:w-44 px-2 h-9 text-[13px] rounded-md border border-line-2 bg-bg-deep text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer"
+                >
+                  <option value="todos">Vencimiento: todos</option>
+                  <option value="vencidos">Vencidos</option>
+                  <option value="proximos_30">Vencen en ≤30 días</option>
+                </select>
+                <AnimatePresence>
+                  {hasActiveFilters && (
+                    <motion.button
+                      initial={{ opacity: 0, scale: 0.92 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.92 }}
+                      transition={{ duration: 0.18 }}
+                      type="button"
+                      onClick={clearFilters}
+                      className="pressable inline-flex items-center justify-center gap-1.5 px-3 h-9 rounded-pill text-[12px] font-semibold text-not-worked-strong bg-not-worked-bg/40 hover:bg-not-worked-bg/70 transition-colors"
+                    >
+                      <X size={12} />
+                      Limpiar
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
           </div>
 
           {/* Chips de buses — chipClass consistente */}

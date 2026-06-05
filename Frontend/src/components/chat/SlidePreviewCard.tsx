@@ -34,9 +34,11 @@ import Tooltip from "@/components/Tooltip";
 
 const SLIDE_W = 1280;
 const SLIDE_H = 720;
-// Tamaño del preview en el chat. El HTML real es 1280x720 → escalamos con CSS transform.
-const PREVIEW_W = 560;
-const PREVIEW_H = (PREVIEW_W * SLIDE_H) / SLIDE_W; // 315
+// Tamaño MÁXIMO del preview en el chat. En mobile el wrapper mide su ancho
+// real y escala dinámicamente — así no se sale del viewport. El alto se
+// mantiene proporcional 16:9.
+const PREVIEW_MAX_W = 560;
+const ASPECT_RATIO = SLIDE_H / SLIDE_W; // 0.5625 (9/16)
 
 export interface SlidePreviewCardProps {
   previewId: string;
@@ -63,6 +65,28 @@ export default function SlidePreviewCard({
   // y el listener mousedown disparaba ANTES del click del item, cerrando el menú
   // y haciendo que el click se perdiera (item desmontado).
   const menuWrapperRef = useRef<HTMLDivElement>(null);
+
+  // Ref + estado del ancho real del preview (responsive). En mobile el
+  // viewport puede ser <360px, así que el preview 560px fijo se salía.
+  // Medimos con ResizeObserver y aplicamos el scale del iframe SLIDE_W →
+  // ancho real disponible para que el slide se vea completo siempre.
+  const previewWrapperRef = useRef<HTMLDivElement>(null);
+  const [previewWidth, setPreviewWidth] = useState(PREVIEW_MAX_W);
+  useEffect(() => {
+    const el = previewWrapperRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = Math.min(el.clientWidth, PREVIEW_MAX_W);
+      if (w > 0) setPreviewWidth(w);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // previewHeight ya no se usa: el outer del carrusel define su altura
+  // por `aspect-ratio` CSS (16:9), no por JS. Eso evita layout shifts
+  // entre el initial render (previewWidth=560) y el ResizeObserver.
 
   useEffect(() => {
     let cancelled = false;
@@ -160,8 +184,8 @@ export default function SlidePreviewCard({
   if (!meta) {
     return (
       <div
-        className="rounded-[14px] bg-surface border border-line shadow-1 flex items-center justify-center text-fg-3 gap-2"
-        style={{ width: PREVIEW_W, height: PREVIEW_H }}
+        className="rounded-[14px] bg-surface border border-line shadow-1 flex items-center justify-center text-fg-3 gap-2 w-full"
+        style={{ maxWidth: PREVIEW_MAX_W, aspectRatio: `${SLIDE_W} / ${SLIDE_H}` }}
       >
         <Loader2 size={16} className="animate-spin" />
         <span className="text-[12px]">Preparando preview…</span>
@@ -174,7 +198,12 @@ export default function SlidePreviewCard({
   const canNext = activeIndex < slidesCount - 1;
 
   return (
-    <div className="flex flex-col gap-2">
+    // w-full + max-w-[560px] al wrapper outer. Sin esto, el flex-col
+    // crecía al ancho intrínseco de su content (el preview wrapper de
+    // 560px en su estado inicial), forzando scroll horizontal en mobile.
+    // Ahora el flex-col respeta el ancho del padre y el preview se mide
+    // correctamente con ResizeObserver.
+    <div className="flex flex-col gap-2 w-full max-w-[560px] min-w-0">
       {/* Header de la card: nombre + contador + menú */}
       <div className="flex items-center gap-2 px-1">
         <div className="w-7 h-7 rounded-md bg-brand-50 text-brand grid place-items-center flex-none">
@@ -228,17 +257,24 @@ export default function SlidePreviewCard({
         </div>
       </div>
 
-      {/* Carrusel */}
-      <div className="relative">
+      {/* Carrusel.
+          IMPORTANTE: el outer NO usa JS para su width — es 100% CSS para
+          que NUNCA renderice más ancho que el viewport. Antes el outer
+          tenía `style={{ width: previewWidth }}` que empezaba en 560
+          (state inicial) y el primer paint forzaba scroll horizontal
+          hasta que ResizeObserver corregía. Ahora `w-full max-w-[560px]`
+          + `aspect-ratio` mantienen la proporción 16:9 nativamente, y el
+          JS solo se usa para el scale del iframe interno. */}
+      <div ref={previewWrapperRef} className="relative w-full max-w-[560px] min-w-0">
         <div
-          className="rounded-[14px] overflow-hidden bg-surface border border-line shadow-1"
-          style={{ width: PREVIEW_W, height: PREVIEW_H }}
+          className="rounded-[14px] overflow-hidden bg-surface border border-line shadow-1 w-full"
+          style={{ aspectRatio: `${SLIDE_W} / ${SLIDE_H}` }}
         >
           <div
             style={{
               width: SLIDE_W,
               height: SLIDE_H,
-              transform: `scale(${PREVIEW_W / SLIDE_W})`,
+              transform: `scale(${previewWidth / SLIDE_W})`,
               transformOrigin: "top left",
             }}
           >
@@ -254,17 +290,27 @@ export default function SlidePreviewCard({
           </div>
         </div>
 
-        {/* Botón "agrandar" — esquina superior derecha */}
-        <Tooltip label="Ver más grande" side="left">
-          <button
-            type="button"
-            onClick={() => setFullscreen(true)}
-            className="pressable absolute right-2 top-2 w-8 h-8 grid place-items-center rounded-full bg-white/95 backdrop-blur shadow-2 text-ink hover:bg-white transition-colors"
-            aria-label="Agrandar slide"
-          >
-            <Maximize2 size={14} strokeWidth={2.2} />
-          </button>
-        </Tooltip>
+        {/* Botón "agrandar" — esquina superior derecha del preview.
+            NO envolver en Tooltip: el span del Tooltip es `relative
+            inline-flex`, lo que captura el `absolute` del button y lo
+            posiciona respecto al span (32×32) en lugar del wrapper del
+            preview, dejándolo afuera de la esquina superior. Los botones
+            de prev/next siguen el mismo patrón sin Tooltip por la misma
+            razón. El icono Maximize2 + aria-label son suficientes para
+            comunicar la acción.
+            Color: usamos tokens del design system (`bg-surface/95`,
+            `text-fg-1`) en lugar de `bg-white/95` para que en dark mode
+            no queden botones blancos brillantes que rompen la coherencia
+            visual con el resto de la app. */}
+        <button
+          type="button"
+          onClick={() => setFullscreen(true)}
+          title="Ver más grande"
+          className="pressable absolute right-2 top-2 w-8 h-8 grid place-items-center rounded-full bg-surface/95 backdrop-blur shadow-2 text-fg-1 hover:bg-surface transition-colors"
+          aria-label="Agrandar slide"
+        >
+          <Maximize2 size={14} strokeWidth={2.2} />
+        </button>
 
         {/* Flechas de navegación — solo si hay más de un slide */}
         {slidesCount > 1 && (
@@ -273,7 +319,7 @@ export default function SlidePreviewCard({
               type="button"
               disabled={!canPrev}
               onClick={() => canPrev && setActiveIndex((i) => i - 1)}
-              className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center rounded-full bg-white/95 backdrop-blur shadow-2 text-ink hover:bg-white disabled:opacity-30 disabled:cursor-not-allowed transition-opacity"
+              className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center rounded-full bg-surface/95 backdrop-blur shadow-2 text-fg-1 hover:bg-surface disabled:opacity-30 disabled:cursor-not-allowed transition-opacity"
               aria-label="Slide anterior"
             >
               <ChevronLeft size={18} />
@@ -282,7 +328,7 @@ export default function SlidePreviewCard({
               type="button"
               disabled={!canNext}
               onClick={() => canNext && setActiveIndex((i) => i + 1)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center rounded-full bg-white/95 backdrop-blur shadow-2 text-ink hover:bg-white disabled:opacity-30 disabled:cursor-not-allowed transition-opacity"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center rounded-full bg-surface/95 backdrop-blur shadow-2 text-fg-1 hover:bg-surface disabled:opacity-30 disabled:cursor-not-allowed transition-opacity"
               aria-label="Slide siguiente"
             >
               <ChevronRight size={18} />
@@ -402,6 +448,36 @@ function FullscreenViewer({
   onClose: () => void;
   onNavigate: (idx: number) => void;
 }) {
+  // Scale dinámico del iframe — calculado contra el viewport disponible
+  // (NO contra un container con aspect-ratio fijo). Antes el container
+  // tenía aspect-ratio 16:9 + maxHeight; cuando la pantalla era ancha
+  // pero no muy alta, el maxHeight ganaba y el container quedaba "más
+  // bajo" que su 16:9 nominal — el iframe se escalaba al alto disponible
+  // pero su ancho real era menor que el ancho del container, dejando
+  // espacio blanco a un costado.
+  //
+  // Solución: calculamos `slideScale` directamente desde
+  // `window.innerWidth × 0.92` (máximo permitido) y `window.innerHeight
+  // - chrome` (alto disponible tras header + controles), y al container
+  // le damos `width = SLIDE_W * scale, height = SLIDE_H * scale`. Así el
+  // container coincide exactamente con el área visual del iframe.
+  const [slideScale, setSlideScale] = useState(0);
+  useEffect(() => {
+    const update = () => {
+      const availableW = Math.min(window.innerWidth * 0.92, SLIDE_W);
+      // 160px aprox = padding del modal (48px) + header (60px) +
+      // controles bajo el slide (50px). Dejamos margen para no
+      // pegarse al borde.
+      const availableH = window.innerHeight - 160;
+      const scaleX = availableW / SLIDE_W;
+      const scaleY = availableH / SLIDE_H;
+      setSlideScale(Math.max(0, Math.min(scaleX, scaleY)));
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
   // Escape para cerrar + flechas para navegar
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -428,34 +504,40 @@ function FullscreenViewer({
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-6"
       onClick={onClose}
     >
-      {/* Header con nombre + contador + close */}
-      <div className="w-full max-w-[1280px] flex items-center gap-3 mb-3 text-white">
+      {/* Header con nombre + contador. El botón close se mueve a
+          `fixed top-4 right-4` del viewport (ver más abajo) para que
+          siempre tenga respiro del borde, independiente del padding
+          y del max-w-[1280px] del header. */}
+      <div className="w-full max-w-[1280px] flex items-center gap-3 mb-3 text-white pr-12">
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-bold truncate">{baseName}</div>
           <div className="text-[12px] opacity-80">
             Slide {activeIndex + 1} de {slidesCount}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-          className="w-9 h-9 grid place-items-center rounded-full bg-white/15 hover:bg-white/25 transition-colors"
-          aria-label="Cerrar"
-        >
-          <X size={18} />
-        </button>
       </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        className="fixed top-4 right-4 w-9 h-9 grid place-items-center rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors z-10"
+        aria-label="Cerrar"
+      >
+        <X size={18} />
+      </button>
 
-      {/* El iframe en tamaño real centrado. El click sobre el contenedor blanco
-          NO cierra (stopPropagation), solo si clickeas el backdrop oscuro. */}
+      {/* Container del iframe — sus dimensiones COINCIDEN exactamente con
+          el tamaño visual del iframe scaled (SLIDE_W × scale, SLIDE_H × scale).
+          Eso evita el espacio blanco lateral que pasaba cuando el container
+          tenía aspect-ratio 16:9 pero el iframe scaled era más chico por
+          el clamp vertical. */}
       <div
         className="bg-white rounded-[12px] overflow-hidden shadow-2 relative"
         style={{
-          width: "min(1280px, 92vw)",
-          aspectRatio: `${SLIDE_W} / ${SLIDE_H}`,
+          width: SLIDE_W * slideScale,
+          height: SLIDE_H * slideScale,
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -465,22 +547,15 @@ function FullscreenViewer({
           title={`Slide ${activeIndex + 1} ampliado`}
           sandbox="allow-scripts allow-same-origin"
           className="border-0 block"
-          // Truco: usamos width nativo del slide + transform scale para que el
-          // contenido (medido en 1280px) ocupe exactamente el alto del contenedor.
-          // El contenedor mide `min(1280px, 92vw)`, así que el iframe se adapta.
+          // El iframe usa width nativo del slide (1280×720) + transform
+          // scale. El container fue dimensionado para coincidir con el
+          // tamaño visual final del iframe, así que no hay espacios
+          // sobrantes ni overflows.
           style={{
             width: SLIDE_W,
             height: SLIDE_H,
-            transform: "scale(var(--scale))",
+            transform: `scale(${slideScale})`,
             transformOrigin: "top left",
-          }}
-          ref={(el) => {
-            // Calculamos el scale dinámicamente del contenedor padre.
-            if (!el) return;
-            const parent = el.parentElement;
-            if (!parent) return;
-            const scale = parent.clientWidth / SLIDE_W;
-            el.style.setProperty("--scale", String(scale));
           }}
         />
       </div>

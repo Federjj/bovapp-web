@@ -6,6 +6,7 @@ import {
   AlertCircle,
   BarChart3,
   Calendar as CalendarIcon,
+  MessagesSquare,
   PiggyBank,
   Receipt,
   Upload,
@@ -19,6 +20,7 @@ import { useChat } from "@/lib/useChat";
 import { useTts } from "@/lib/useTts";
 import { useStt } from "@/lib/useStt";
 import { useFileDrop } from "@/lib/useFileDrop";
+import { useIsMobile } from "@/lib/useMediaQuery";
 import ConversationList from "@/components/chat/ConversationList";
 import ChatInput, { type InputAttachment } from "@/components/chat/ChatInput";
 import MessageBubble from "@/components/chat/MessageBubble";
@@ -62,8 +64,14 @@ export default function ChatPage() {
   // se vayan agregando al input en tiempo real sin duplicar lo ya consumido.
   const consumedFinalRef = useRef("");
 
-  // Auto-scroll al final cuando llegan mensajes nuevos
+  // Auto-scroll al final cuando llegan mensajes nuevos.
+  // IMPORTANTE: skip cuando la lista está vacía. En empty state mostramos
+  // "Hola, soy Sia" + suggestion cards y el contenido total puede ser
+  // más alto que el viewport en mobile. Si scrolleamos al bottom, el
+  // saludo queda oculto y solo se ven las suggestions del final, lo que
+  // confunde al usuario al entrar al chat.
   useEffect(() => {
+    if (chat.messages.length === 0) return;
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
@@ -173,13 +181,65 @@ export default function ChatPage() {
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const { over: dragOver, handlers: dropHandlers } = useFileDrop(setDroppedFile);
 
+  const isMobile = useIsMobile();
+  const [convDrawerOpen, setConvDrawerOpen] = useState(false);
+
+  // En mobile cerramos el drawer cuando el usuario selecciona/crea una
+  // conversación así ve enseguida el chat. En desktop no aplica.
+  const handleSelectConversationMobile = (id: number) => {
+    handleSelectConversation(id);
+    if (isMobile) setConvDrawerOpen(false);
+  };
+  const handleNewConversationMobile = () => {
+    handleNewConversation();
+    if (isMobile) setConvDrawerOpen(false);
+  };
+
   return (
-    <div className="flex-1 flex overflow-hidden">
-      <ConversationList
-        activeId={chat.conversationId}
-        onSelect={handleSelectConversation}
-        onNew={handleNewConversation}
-      />
+    <div className="flex-1 flex overflow-hidden relative">
+      {/* Desktop: ConversationList embebida como antes.
+          Mobile: oculta + drawer overlay que se abre con el botón "Chats"
+          flotante del chat. */}
+      <div className="hidden md:flex">
+        <ConversationList
+          activeId={chat.conversationId}
+          onSelect={handleSelectConversation}
+          onNew={handleNewConversation}
+        />
+      </div>
+
+      {/* Mobile drawer + backdrop */}
+      <AnimatePresence>
+        {isMobile && convDrawerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setConvDrawerOpen(false)}
+            className="md:hidden fixed inset-0 z-40 bg-ink/40 backdrop-blur-sm"
+            aria-hidden
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {isMobile && convDrawerOpen && (
+          <motion.div
+            key="conv-drawer"
+            initial={{ x: -280 }}
+            animate={{ x: 0 }}
+            exit={{ x: -280 }}
+            transition={{ duration: 0.24, ease: [0.2, 0.8, 0.2, 1] }}
+            className="md:hidden fixed inset-y-0 left-0 z-50 max-w-[85vw] bg-surface flex"
+          >
+            <ConversationList
+              activeId={chat.conversationId}
+              onSelect={handleSelectConversationMobile}
+              onNew={handleNewConversationMobile}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div
         className="flex-1 flex flex-col overflow-hidden relative"
@@ -207,12 +267,25 @@ export default function ChatPage() {
           )}
         </AnimatePresence>
 
+        {/* Botón "Chats" — SOLO mobile. Abre el drawer con la
+            ConversationList. Misma estética que los chips de top-right
+            (bg-bg-deep/70 backdrop, pill, h-7) para mantener coherencia. */}
+        <button
+          type="button"
+          onClick={() => setConvDrawerOpen(true)}
+          aria-label="Abrir lista de conversaciones"
+          className="md:hidden absolute top-3 left-3 z-20 pressable inline-flex items-center gap-1.5 rounded-pill px-2.5 h-7 text-[11px] font-semibold bg-bg-deep/70 text-fg-2 backdrop-blur-sm hover:text-fg-1 hover:bg-bg-deep transition-colors"
+        >
+          <MessagesSquare size={12} strokeWidth={2.4} />
+          Chats
+        </button>
+
         {/* Status chips FLOTANTES top-right — sin header chrome.
             Gemini-style: el chat va edge-to-edge, los indicadores de voz +
             conexión son chips minimal con bg-bg-deep/60 (mismo lenguaje del
             sidebar y del rest del rediseño). Float over el messages area
             con z-20 — quedan arriba del top fade y de los mensajes. */}
-        <div className="absolute top-3 right-5 z-20 flex items-center gap-2 text-[11px]">
+        <div className="absolute top-3 right-3 sm:right-5 z-20 flex items-center gap-2 text-[11px]">
           <Tooltip
             label={
               muted
@@ -310,7 +383,7 @@ export default function ChatPage() {
                   transition={{ duration: 0.32, ease: [0.4, 0, 1, 1] }}
                   // min-h-full + flex centering → empty state vertical-center
                   // como en Gemini (no pegado arriba).
-                  className="min-h-full flex items-center justify-center px-6 py-6"
+                  className="min-h-full flex items-center justify-center px-4 sm:px-6 py-6"
                 >
                   <EmptyState onPrompt={(p) => handleSendMessage(p, [])} />
                 </motion.div>
@@ -320,7 +393,7 @@ export default function ChatPage() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.3, delay: 0.05 }}
-                  className="max-w-[760px] mx-auto flex flex-col gap-6 px-6 py-6"
+                  className="max-w-[760px] mx-auto flex flex-col gap-6 px-4 sm:px-6 py-12 sm:py-6"
                 >
                   {chat.messages.map((m) => (
                     <MessageBubble

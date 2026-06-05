@@ -24,7 +24,12 @@ function LayoutShell() {
   const location = useLocation();
   const reduce = useReducedMotionPref();
   return (
-    <div className="h-screen relative overflow-hidden bg-bg ambient-mesh">
+    // h-dvh (Dynamic Viewport Height) en lugar de h-screen para que el
+    // contenido NO quede detrás de la URL bar de Chrome/Safari mobile.
+    // Con h-screen (100vh), el viewport incluye la zona donde Chrome
+    // overlay-ea la URL bar → el input del chat quedaba parcialmente
+    // cortado. h-dvh se ajusta dinámicamente al chrome visible del browser.
+    <div className="h-dvh relative overflow-hidden bg-bg ambient-mesh">
       <Sidebar />
       <main
         // padding-left controlado por pin state (no hover) → no shift.

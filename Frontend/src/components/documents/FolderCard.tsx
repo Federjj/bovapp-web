@@ -72,7 +72,16 @@ export default function FolderCard({
           }
           onOpen();
         }}
-        className={`group pressable relative text-left bg-surface rounded-[18px] border border-line shadow-1 p-3.5 pl-4 flex items-center gap-3.5 hover:border-brand/30 hover:shadow-glow-soft transition-all duration-200 w-full overflow-hidden ${
+        // select-none + touch-callout-none: durante el long-press el browser
+        // mobile NO selecciona el texto de la card ni muestra el menú
+        // nativo "copiar/seleccionar todo". Esos gestos competían con
+        // nuestro menú contextual.
+        style={{
+          WebkitTouchCallout: "none",
+          WebkitUserSelect: "none",
+          userSelect: "none",
+        }}
+        className={`group pressable relative text-left bg-surface rounded-[18px] border border-line shadow-1 p-3.5 pl-4 flex items-center gap-3.5 hover:border-brand/30 hover:shadow-glow-soft transition-all duration-200 w-full overflow-hidden select-none ${
           longPress.pressing ? "scale-[0.985] border-brand/30" : ""
         }`}
       >

@@ -38,8 +38,8 @@ function chipClass(active: boolean): string {
 const inputCls =
   "px-2 sm:px-3 py-1.5 sm:py-2 rounded-md border border-line-2 bg-bg-deep text-xs sm:text-[13px] text-fg-1 font-mono tabular transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
 
-const dateCls = `${inputCls} w-[126px] sm:w-[148px]`;
-const numCls = `${inputCls} w-[88px] sm:w-[110px]`;
+const dateCls = `${inputCls} w-full sm:w-[148px]`;
+const numCls = `${inputCls} w-full sm:w-[110px]`;
 const selectCls =
   "px-2 sm:px-3 py-1.5 sm:py-2 rounded-md border border-line-2 bg-bg-deep text-xs sm:text-[13px] text-fg-1 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 cursor-pointer";
 
@@ -191,14 +191,14 @@ export default function GastoFilters({
             <CalendarDays size={12} className="text-brand" />
             Fecha
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 w-full sm:w-auto">
             <input
               type="date"
               value={filters.desde ?? ""}
               onChange={(e) => set({ desde: e.target.value || null })}
               className={dateCls}
             />
-            <span className="text-fg-3 text-sm font-medium">–</span>
+            <span className="hidden sm:inline text-fg-3 text-sm font-medium">–</span>
             <input
               type="date"
               value={filters.hasta ?? ""}
@@ -213,7 +213,7 @@ export default function GastoFilters({
             <Coins size={12} className="text-brand" />
             Monto (S/)
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 w-full sm:w-auto">
             <input
               type="number"
               min={0}
@@ -223,7 +223,7 @@ export default function GastoFilters({
               onChange={(e) => set({ monto_min: e.target.value || null })}
               className={numCls}
             />
-            <span className="text-fg-3 text-sm font-medium">–</span>
+            <span className="hidden sm:inline text-fg-3 text-sm font-medium">–</span>
             <input
               type="number"
               min={0}

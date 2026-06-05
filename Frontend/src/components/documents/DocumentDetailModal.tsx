@@ -158,28 +158,36 @@ export default function DocumentDetailModal({
 
   return (
     <ModalShell open={true} onClose={onClose} zIndex={50}>
-      <div className="relative w-[1000px] max-w-[97vw] h-[90vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-line/40">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <Icon size={22} className={`${color} flex-none`} />
+      {/* Modal responsive (Fase 13.4.J):
+            - En desktop: 1000px ancho × 90vh alto, body split preview/meta.
+            - En mobile: ocupa casi todo el viewport (95vw × 95vh) y el body
+              pasa a COLUMN: preview arriba (con altura limitada), panel meta
+              abajo scrolleable. Sin esto, el panel fijo de 360px aplastaba
+              el preview a unos píxeles. */}
+      <div className="relative w-[1000px] max-w-[97vw] h-[90vh] max-h-[95vh] bg-surface rounded-[18px] border border-line shadow-2 flex flex-col overflow-hidden">
+        {/* Header — padding más compacto en mobile */}
+        <div className="flex items-center justify-between p-3 sm:p-4 border-b border-line/40 gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <Icon size={20} className={`${color} flex-none`} />
             <div className="min-w-0">
-              <div className="text-base font-bold text-fg-1 truncate">
+              <div className="text-sm sm:text-base font-bold text-fg-1 truncate">
                 {document.name}
               </div>
-              <div className="text-xs text-fg-3 mt-0.5 flex items-center gap-2 flex-wrap">
+              <div className="text-[11px] sm:text-xs text-fg-3 mt-0.5 flex items-center gap-1.5 sm:gap-2 flex-wrap">
                 <span className="font-mono uppercase">
                   {document.file_extension}
                 </span>
                 <span className="text-line-2">·</span>
                 <span>{formatFileSize(document.file_size_bytes)}</span>
-                <span className="text-line-2">·</span>
-                <span>Subido {formatDate(document.fecha_subida)}</span>
+                <span className="text-line-2 hidden sm:inline">·</span>
+                <span className="hidden sm:inline">
+                  Subido {formatDate(document.fecha_subida)}
+                </span>
                 {badge && (
                   <>
                     <span className="text-line-2">·</span>
                     <span
-                      className={`px-2 py-0.5 rounded-pill text-[11px] font-bold whitespace-nowrap ${badge.tone}`}
+                      className={`px-1.5 sm:px-2 py-0.5 rounded-pill text-[10px] sm:text-[11px] font-bold whitespace-nowrap ${badge.tone}`}
                     >
                       {badge.fullLabel}
                     </span>
@@ -188,19 +196,22 @@ export default function DocumentDetailModal({
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2 flex-none">
+          {/* Botones de acción del header — más compactos en mobile.
+              "Abrir en pestaña nueva" se oculta en mobile porque ahí el
+              tap en el preview ya hace algo similar y no es prioritario. */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-none">
             <Tooltip label="Descargar archivo" side="bottom">
               <button
                 type="button"
                 onClick={handleDownload}
                 disabled={downloading}
-                className="pressable inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 disabled:opacity-50 text-fg-2 transition-colors"
+                className="pressable inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-md border border-line bg-surface hover:bg-surface-2 disabled:opacity-50 text-fg-2 transition-colors"
                 aria-label="Descargar archivo"
               >
                 {downloading ? (
-                  <Loader2 size={16} className="animate-spin" />
+                  <Loader2 size={15} className="animate-spin" />
                 ) : (
-                  <Download size={16} />
+                  <Download size={15} />
                 )}
               </button>
             </Tooltip>
@@ -208,22 +219,23 @@ export default function DocumentDetailModal({
               <button
                 type="button"
                 onClick={handleOpenInNewTab}
-                className="pressable inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2 transition-colors"
+                className="pressable hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-md border border-line bg-surface hover:bg-surface-2 text-fg-2 transition-colors"
                 aria-label="Abrir en pestaña nueva"
               >
                 <ExternalLink size={16} />
               </button>
             </Tooltip>
             <Tooltip label="Cerrar" side="bottom">
-              <IconButton icon={<X size={18} />} onClick={onClose} ariaLabel="Cerrar" />
+              <IconButton icon={<X size={17} />} onClick={onClose} ariaLabel="Cerrar" />
             </Tooltip>
           </div>
         </div>
 
-        {/* Body: split preview + meta */}
-        <div className="flex-1 flex min-h-0">
-          {/* Preview */}
-          <div className="flex-1 bg-bg-deep p-4 overflow-auto grid place-items-center">
+        {/* Body: split preview + meta en md+, stacked en mobile. */}
+        <div className="flex-1 flex flex-col md:flex-row min-h-0">
+          {/* Preview — en mobile altura limitada (50% del modal) para dejar
+              espacio al panel meta abajo. En md+ flex-1 del row. */}
+          <div className="bg-bg-deep p-3 sm:p-4 overflow-auto grid place-items-center basis-[50%] md:basis-auto md:flex-1 min-h-0 border-b md:border-b-0 border-line/40">
             <DocumentPreview
               documentId={document.id}
               extension={document.file_extension}
@@ -233,8 +245,9 @@ export default function DocumentDetailModal({
             />
           </div>
 
-          {/* Side panel: meta + editor */}
-          <div className="w-[360px] flex-none border-l border-line overflow-auto p-5 flex flex-col gap-4">
+          {/* Side panel — en mobile w-full debajo del preview, en md+ 360px
+              al lado derecho. Border-l solo aplica en md+. */}
+          <div className="w-full md:w-[360px] md:flex-none md:border-l border-line overflow-auto p-4 sm:p-5 flex flex-col gap-4 min-h-0 flex-1 md:flex-none">
             {!editing ? (
               <ReadOnlyMeta
                 document={document}
