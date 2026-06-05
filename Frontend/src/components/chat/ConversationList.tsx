@@ -206,7 +206,7 @@ function ExpandedContent({
             />
             <div className="text-[12.5px] leading-snug italic">
               Aún no hay conversaciones. <br />
-              Empezá una arriba.
+              Empieza una arriba.
             </div>
           </div>
         )}

@@ -359,13 +359,13 @@ async def upload_invoice(
     except InvoiceProcessingError as exc:
         warning = (
             f"No pude leer la factura automáticamente ({exc}). Guardé el archivo; "
-            "podés completar los datos a mano."
+            "puedes completar los datos a mano."
         )
         logger.warning("OCR de factura falló (id=%s): %s", invoice.id, exc)
     except Exception as exc:  # noqa: BLE001
         warning = (
             f"Error inesperado leyendo la factura ({exc}). Guardé el archivo; "
-            "podés completar los datos a mano."
+            "puedes completar los datos a mano."
         )
         logger.exception("OCR de factura crasheó (id=%s)", invoice.id)
 

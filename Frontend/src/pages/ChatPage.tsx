@@ -258,7 +258,7 @@ export default function ChatPage() {
                 <Upload size={22} strokeWidth={2.4} />
               </div>
               <span className="text-base font-bold text-brand">
-                Soltá el archivo para adjuntarlo
+                Suelta el archivo para adjuntarlo
               </span>
               <span className="text-sm text-fg-3 mt-1">
                 Te voy a preguntar si es factura o documento
@@ -506,7 +506,7 @@ function EmptyState({ onPrompt }: { onPrompt: (text: string) => void }) {
         transition={{ duration: 0.4, delay: 0.14 }}
         className="text-center text-[14.5px] text-fg-3 mb-10 max-w-[460px] mx-auto leading-snug"
       >
-        Preguntame sobre tus buses, registrá gastos o pedime un análisis. Lo que necesites.
+        Pregúntame sobre tus buses, registra gastos o pídeme un análisis. Lo que necesites.
       </motion.p>
 
       {/* Suggestion cards en grid 2x2 — cada una con categoría + prompt */}

@@ -120,7 +120,7 @@ async def lifespan(app: FastAPI):
                 await db.commit()
                 logger.warning(
                     "Bootstrap admin creado: email=%s id=%s. "
-                    "Borrá BOOTSTRAP_ADMIN_PASSWORD del .env después del primer login.",
+                    "Borra BOOTSTRAP_ADMIN_PASSWORD del .env después del primer login.",
                     target.email, target.id,
                 )
     else:

@@ -42,7 +42,7 @@ export default function ReportFormatCard({
     <div className="bg-surface border border-line rounded-[14px] shadow-1 p-4 flex flex-col gap-3 w-full max-w-[480px] min-w-0">
       <div className="flex flex-col gap-0.5">
         <span className="text-[11px] font-bold text-fg-3 uppercase tracking-[0.04em]">
-          ¿Cómo lo querés?
+          ¿Cómo lo quieres?
         </span>
         <span className="text-sm text-fg-1 truncate" title={topic}>
           {topic}
@@ -54,7 +54,7 @@ export default function ReportFormatCard({
           title="Presentación con slides"
           desc="Carrusel inline + descarga en PDF o PPTX."
           onClick={() =>
-            onChoose(`Generá las slides para ${topic.toLowerCase()}.`)
+            onChoose(`Genera las slides para ${topic.toLowerCase()}.`)
           }
         />
         <Option
@@ -63,7 +63,7 @@ export default function ReportFormatCard({
           desc="DOCX editable + PDF con la hoja membretada de tu empresa."
           onClick={() =>
             onChoose(
-              `Generá un documento formal con membrete para ${topic.toLowerCase()}.`
+              `Genera un documento formal con membrete para ${topic.toLowerCase()}.`
             )
           }
         />
@@ -73,7 +73,7 @@ export default function ReportFormatCard({
           desc="Te genero la presentación Y el documento formal en este mismo turno."
           onClick={() =>
             onChoose(
-              `Generá tanto las slides como el documento formal con membrete para ${topic.toLowerCase()}.`
+              `Genera tanto las slides como el documento formal con membrete para ${topic.toLowerCase()}.`
             )
           }
         />

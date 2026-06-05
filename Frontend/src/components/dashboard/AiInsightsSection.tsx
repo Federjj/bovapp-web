@@ -273,7 +273,7 @@ function InsightCard({
           <div className="text-sm text-not-worked-strong flex items-start gap-2">
             <span className="font-bold">!</span>
             <span>
-              No se pudo generar el análisis. Probá con <em>Regenerar</em> arriba.
+              No se pudo generar el análisis. Prueba con <em>Regenerar</em> arriba.
             </span>
           </div>
         ) : !query.data?.markdown?.trim() ? (
@@ -394,7 +394,7 @@ const EXAMPLE_PROMPTS = [
  *  - Border brand sutil
  *  - Icono con animación brand-pulse
  *  - Glow brand al hover
- *  - Chips de ejemplo con glass tinted (sensación de "tocá esto")
+ *  - Chips de ejemplo con glass tinted (sensación de "toca esto")
  *  - Input con focus ring brand
  */
 function AskAssistantCard({

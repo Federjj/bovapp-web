@@ -255,7 +255,7 @@ def render_slide_html(
             hint = (
                 f"\n\nHINT para el LLM: el template '{template_id}' espera que "
                 f"sus variables sean OBJETOS o LISTAS DE OBJETOS, NO strings. "
-                f"Revisá el manifest.json y asegurate de que cada variable "
+                f"Revisa el manifest.json y asegúrate de que cada variable "
                 f"matchee el shape (ej. 'totales' debe ser un dict con claves "
                 f"como 'ingresos','gastos','ganancia_neta'; 'meses' debe ser "
                 f"list[dict] no un string). Recibido data keys: "
@@ -649,15 +649,15 @@ def _pdf_bytes_to_pptx_bytes(pdf_bytes: bytes) -> bytes:
          c. Para cada span, agregamos una caja de texto EDITABLE en la posición exacta
             (sin borde, sin fill) con el texto, font size y color del original.
 
-    Resultado: el slide se ve idéntico al HTML, y si abrís en PowerPoint podés hacer
+    Resultado: el slide se ve idéntico al HTML, y si abres en PowerPoint puedes hacer
     click sobre cualquier texto y editarlo. Las cajas editables se superponen
     perfectamente con el texto rasterizado del fondo, así que la primera vista es
-    indistinguible. Cuando editás, el texto cambia (queda el texto viejo "detrás"
+    indistinguible. Cuando editas, el texto cambia (queda el texto viejo "detrás"
     en la imagen pero al cambiar el texto se cubre con el nuevo).
 
     Tradeoffs honestos:
       - Charts/SVG quedan como imagen (en el fondo). No editables.
-      - Si editás un texto y queda más corto, podés ver el texto viejo "asomar" detrás
+      - Si editas un texto y queda más corto, puedes ver el texto viejo "asomar" detrás
         (porque la imagen de fondo sigue con el texto original). Solución: el usuario
         puede borrar parte de la imagen o cubrir con un rectángulo.
       - Fonts: usa la que detecta del PDF; si PowerPoint no la tiene, sustituye por
@@ -1155,7 +1155,7 @@ async def slides_to_pptx_editable(
 
 
 # Default público: el LLM y el endpoint exponen el modo `editable` como default
-# porque el usuario lo pidió. Si querés calidad pixel-perfect, usá `visual`.
+# porque el usuario lo pidió. Si quieres calidad pixel-perfect, usa `visual`.
 async def slides_to_pptx(
     slides: list[dict[str, Any]],
     mode: Literal["editable", "visual"] = "editable",

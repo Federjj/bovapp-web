@@ -111,7 +111,7 @@ async def _resolve_bus(
     return None, (
         f"No pude identificar el bus desde {candidates!r}. "
         f"Buses disponibles del usuario: {available}. "
-        f"Reintentá con el id real (NO con el 'count' de list_buses) o con el alias."
+        f"Reintenta con el id real (NO con el 'count' de list_buses) o con el alias."
     )
 
 
@@ -171,7 +171,7 @@ async def _resolve_bus_shares(
 
     if not raw:
         return None, (
-            "Para scope='varios_buses' tenés que pasar `bus_shares` con la lista de "
+            "Para scope='varios_buses' tienes que pasar `bus_shares` con la lista de "
             "buses (con o sin monto_parte para reparto equitativo)."
         )
 
@@ -229,7 +229,7 @@ def _parse_scope(args: dict) -> tuple[ExpenseScope | None, str | None]:
         return ExpenseScope(str(raw).strip().lower()), None
     except ValueError:
         valid = ", ".join(s.value for s in ExpenseScope)
-        return None, f"scope '{raw}' inválido. Usá uno de: {valid}"
+        return None, f"scope '{raw}' inválido. Usa uno de: {valid}"
 
 
 async def _tarifa_vigente_de(
@@ -693,7 +693,7 @@ async def _exec_set_day_note(args: dict, db: AsyncSession, user_id: UUID) -> dic
         return {
             "error": (
                 "Ese día no tiene registro todavía. Marcalo primero como "
-                "trabajado/no trabajado (mark_day) y después agregá la nota."
+                "trabajado/no trabajado (mark_day) y después agrega la nota."
             )
         }
     record.notas = notas.strip() if isinstance(notas, str) and notas.strip() else None
@@ -1114,7 +1114,7 @@ async def _exec_get_business_profile(
     if bp is None:
         return {
             "warning": (
-                "El usuario todavía no completó su perfil de negocio. Pedile que "
+                "El usuario todavía no completó su perfil de negocio. Pídele que "
                 "lo llene desde la sección 'Mi empresa' antes de generar documentos."
             ),
             "exists": False,
@@ -1167,7 +1167,7 @@ async def _describe_image_with_vision(
     model = getattr(settings, "openai_vision_model", None) or "gpt-4o"
 
     user_prompt = (query or "").strip() or (
-        "Describí en detalle lo que ves en la imagen. Si hay texto, transcribilo "
+        "Describe en detalle lo que ves en la imagen. Si hay texto, transcribilo "
         "literalmente. Si es un gráfico, tabla o documento, extraé sus datos "
         "principales. Sé preciso y conciso."
     )
@@ -1350,7 +1350,7 @@ async def _describe_pdf_pages_with_vision(
         if total > _PDF_VISION_MAX_PAGES:
             descriptions.append(
                 f"[Omití las páginas {_PDF_VISION_MAX_PAGES + 1}–{total} para "
-                "acotar costos. Si necesitás analizar páginas específicas, pedile "
+                "acotar costos. Si necesitás analizar páginas específicas, pídele "
                 "al usuario que las indique y volvé a llamar la tool con `page=N`.]"
             )
         return descriptions
@@ -1378,7 +1378,7 @@ async def _exec_analyze_uploaded_pdf(
         return {
             "error": (
                 f"No se encontró el archivo con id={file_id} (puede haber expirado, "
-                "TTL 1h). Pedile al usuario que vuelva a adjuntarlo."
+                "TTL 1h). Pídele al usuario que vuelva a adjuntarlo."
             )
         }
 
@@ -1502,7 +1502,7 @@ async def _exec_ask_report_format(
     botones (slides / documento formal / ambos) que envían un mensaje
     automáticamente para que Sia proceda con el formato elegido.
 
-    El agente DEBE cerrar el turno con un texto breve (ej. "¿Cómo lo querés?")
+    El agente DEBE cerrar el turno con un texto breve (ej. "¿Cómo lo quieres?")
     después de llamar esta tool — la tarjeta misma es la pregunta visual."""
     _ = db, user_id  # no toca BD
     topic = str(args.get("topic") or "").strip() or "el reporte"
@@ -1536,7 +1536,7 @@ async def _exec_process_invoice(args: dict, db: AsyncSession, user_id: UUID) -> 
     if invoice is None or invoice.user_id != user_id:
         return {
             "error": (
-                f"No encontré la factura id={invoice_id}. Pedile al usuario que "
+                f"No encontré la factura id={invoice_id}. Pídele al usuario que "
                 "la vuelva a adjuntar."
             )
         }

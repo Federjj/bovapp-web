@@ -55,14 +55,14 @@ TOOLS: list[dict] = [
                         "type": "integer",
                         "description": (
                             "ID numérico real del bus tomado del response de list_buses "
-                            "(NO el `count`). Si dudas, usá `bus_alias` en su lugar."
+                            "(NO el `count`). Si dudas, usa `bus_alias` en su lugar."
                         ),
                     },
                     "bus_alias": {
                         "type": "string",
                         "description": (
                             "Alias corto del bus tipo 'k1r', 'p2r', 'g5s'. "
-                            "Usalo si no estás 100% seguro del bus_id."
+                            "Úsalo si no estás 100% seguro del bus_id."
                         ),
                     },
                     "year": {"type": "integer", "minimum": 2000, "maximum": 2100},
@@ -126,12 +126,12 @@ TOOLS: list[dict] = [
             "description": (
                 "Registra un gasto. Categoría detectada automáticamente o sugerida por "
                 "ti según la descripción ('llantas 400' → categoría=llantas, monto=400). "
-                "Usá `scope` para decidir a quién pertenece:\n"
+                "Usa `scope` para decidir a quién pertenece:\n"
                 "  - `un_bus`: gasto de UN bus específico (pasá bus_id o bus_alias).\n"
                 "  - `varios_buses`: factura compartida entre algunos buses (pasá "
                 "`bus_shares` con los buses; si no pasás `monto_parte` en cada item, "
                 "se reparte equitativo).\n"
-                "  - `todos_los_buses`: compartida entre TODA la flota (podés omitir "
+                "  - `todos_los_buses`: compartida entre TODA la flota (puedes omitir "
                 "`bus_shares` y se reparte equitativo entre todos los buses).\n"
                 "  - `extracurricular`: gasto del negocio SIN bus (administrativo, "
                 "trámites, contador). No suma a la rentabilidad de ningún bus.\n"
@@ -339,14 +339,14 @@ TOOLS: list[dict] = [
                 "botones en el chat. Llamala SOLO cuando el pedido es ambiguo:\n"
                 "  - Ambiguo (LLAMÁ): 'hazme un reporte', 'armame un informe', "
                 "'quiero un reporte de mayo', 'hazme un reporte de la flota'\n"
-                "  - NO ambiguo, formato claro → NO llames esta tool, andá directo:\n"
+                "  - NO ambiguo, formato claro → NO llames esta tool, ve directo:\n"
                 "    · 'presentación', 'pptx', 'slides', 'carrusel' → "
                 "`generate_slide_preview` directo\n"
                 "    · 'informe formal', 'documento con membrete', 'reporte para SUNAT/"
                 "banco', 'carta', 'contrato', 'cotización' → "
                 "`generate_business_document` directo\n"
-                "Después de llamar esta tool, cerrá el turno con UN texto MUY BREVE "
-                "(ej. '¿Cómo lo querés?' / 'Decime cómo lo prefieres.'). La tarjeta "
+                "Después de llamar esta tool, cierra el turno con UN texto MUY BREVE "
+                "(ej. '¿Cómo lo quieres?' / 'Dime cómo lo prefieres.'). La tarjeta "
                 "que aparece debajo es la pregunta visual."
             ),
             "parameters": {
@@ -373,20 +373,20 @@ TOOLS: list[dict] = [
             "description": (
                 "Genera un DOCUMENTO DE NEGOCIO (contrato, cotización, carta, "
                 "aviso, recibo, acuerdo, etc.) en formato DOCX editable y/o PDF. "
-                "Usá esta tool — NO `generate_slide_preview` — cuando el usuario "
+                "Usa esta tool — NO `generate_slide_preview` — cuando el usuario "
                 "pida cualquier documento de TEXTO formal (no presentación con "
                 "gráficos). "
-                "Vos escribís TODO el contenido del documento en Markdown "
+                "Vos escribes TODO el contenido del documento en Markdown "
                 "estructurado, con `# Título`, `## Sección`, `**negrita**`, "
                 "listas, tablas, párrafos. El backend lo convierte a DOCX + PDF "
                 "y aplica la hoja membretada del usuario si la tiene cargada. "
                 "REGLAS: "
-                "1) Antes de llamar esta tool, llamá `get_business_profile` para "
+                "1) Antes de llamar esta tool, llama `get_business_profile` para "
                 "tener los datos del usuario. "
                 "2) Si falta un dato crítico (RUC, razón social, representante), "
                 "escribilo en el contenido como `[FALTANTE: nombre del dato]` — "
                 "NO inventes valores. "
-                "3) Si el user te pasó un PDF de referencia, usalo solo como "
+                "3) Si el user te pasó un PDF de referencia, úsalo solo como "
                 "INSPIRACIÓN/MODELO, pero ADAPTALO a la legislación peruana y a "
                 "los datos del user. NO copies literal del PDF si está en otro "
                 "idioma o jurisdicción. "
@@ -426,7 +426,7 @@ TOOLS: list[dict] = [
                         "items": {"type": "string", "enum": ["docx", "pdf"]},
                         "description": (
                             "Qué formatos generar. Por default ['docx', 'pdf']. "
-                            "Si el user pidió solo uno, pasale solo ese."
+                            "Si el user pidió solo uno, pásale solo ese."
                         ),
                     },
                 },
@@ -507,7 +507,7 @@ TOOLS: list[dict] = [
                 "USALA OBLIGATORIAMENTE antes de generar contratos, facturas, "
                 "cotizaciones o cualquier documento que necesite datos del usuario. "
                 "Si un campo es null significa que el usuario no lo cargó todavía — "
-                "en ese caso PEDILE que lo complete (o aclará en el contrato que ese "
+                "en ese caso PEDILE que lo complete (o aclara en el contrato que ese "
                 "dato falta) en vez de inventar."
             ),
             "parameters": {"type": "object", "properties": {}, "required": []},
@@ -533,13 +533,13 @@ TOOLS: list[dict] = [
                 "  - XML: una entry con el árbol formateado\n"
                 "  - IMAGE: el contenido se analiza con GPT-4o Vision y se devuelve "
                 "una descripción visual en `full_text` (transcribe texto, lee gráficos, "
-                "describe escenas). Para imágenes podés pasar `query` con una pregunta "
+                "describe escenas). Para imágenes puedes pasar `query` con una pregunta "
                 "específica (ej. 'extraé el RUC y monto', 'qué dice la firma', etc.).\n"
                 "  - PDF ESCANEADO: si el PDF no tiene texto extraíble (es solo imagen, "
                 "típico de actas/contratos firmados), la tool AUTOMÁTICAMENTE rasteriza "
                 "las páginas y las pasa a GPT-4o Vision, devolviendo descripciones en "
                 "`full_text` con separadores '=== Página N ==='. El response trae el flag "
-                "`used_vision: true`. NO le digas al usuario que no podés leer un PDF "
+                "`used_vision: true`. NO le digas al usuario que no puedes leer un PDF "
                 "escaneado — la tool lo maneja sola. Solo si la descripción de Vision "
                 "viene vacía o irrelevante, ahí sí avisale.\n"
                 "  - DOCX/PPTX/XLSX con IMÁGENES EMBEBIDAS: si el archivo tiene "
@@ -548,8 +548,8 @@ TOOLS: list[dict] = [
                 "texto del slide/hoja con el marcador '[Imagen embebida en slide N / hoja N / "
                 "documento]'. Sia ve el texto normal + las descripciones de imágenes en el "
                 "mismo `pages_text`/`full_text`. Si el usuario pregunta 'qué dice el sello' "
-                "o 'qué muestra el gráfico del slide 3', usá esta info.\n"
-                "Usá esta tool cuando el usuario te pida adaptar/leer/extraer info "
+                "o 'qué muestra el gráfico del slide 3', usa esta info.\n"
+                "Usa esta tool cuando el usuario te pida adaptar/leer/extraer info "
                 "de un archivo adjunto."
             ),
             "parameters": {
@@ -596,10 +596,10 @@ TOOLS: list[dict] = [
                 "El `invoice_id` viene en la instrucción cuando el usuario adjunta "
                 "una factura (ej: '[factura:42]'). "
                 "FLUJO OBLIGATORIO después de llamarla: NO registres nada todavía. "
-                "Mostrale al usuario un resumen de lo extraído y preguntale qué "
+                "Muéstrale al usuario un resumen de lo extraído y preguntale qué "
                 "hacer con 3 opciones: (1) Registrar como gasto, (2) Solo guardar "
                 "la factura sin registrar, (3) algo personalizado. "
-                "Fijate en los flags `needs_date` (si falta la fecha, pedila con "
+                "Fíjate en los flags `needs_date` (si falta la fecha, pedila con "
                 "opciones 'Introducir fecha' / 'Guardar sin fecha') y `needs_bus`. "
                 "Si `already_registered_as_expense_id` o `_income_id` no es null, "
                 "la factura YA fue registrada — avisale al usuario, no dupliques."
@@ -693,7 +693,7 @@ TOOLS: list[dict] = [
                 "Registra una factura como INGRESO (venta): crea el ExtraIncome y "
                 "lo vincula a la factura. Llamala SOLO cuando el usuario confirmó "
                 "registrar como ingreso. A diferencia del gasto, el bus es "
-                "OBLIGATORIO: si no lo sabés, preguntale con botones antes de llamar."
+                "OBLIGATORIO: si no lo sabes, preguntale con botones antes de llamar."
             ),
             "parameters": {
                 "type": "object",
@@ -729,7 +729,7 @@ TOOLS: list[dict] = [
                 "de archivo, bus(es) asociado(s), alcance (un_bus / varios_buses / "
                 "todos_los_buses / general), y vencimiento. "
                 "OJO: NO incluye el texto completo del documento — solo metadata. "
-                "Para LEER lo que dice un documento usá `read_document(id)`. "
+                "Para LEER lo que dice un documento usa `read_document(id)`. "
                 "Para vencimientos próximos preferí `find_expiring_documents` que "
                 "ya formatea los días restantes."
             ),
@@ -836,7 +836,7 @@ TOOLS: list[dict] = [
             "name": "update_document_expiry",
             "description": (
                 "Guarda (o actualiza) la fecha de vencimiento de un documento en "
-                "el campo oficial. Usalo cuando encontraste la fecha leyendo el "
+                "el campo oficial. Úsalo cuando encontraste la fecha leyendo el "
                 "CONTENIDO del documento (con read_document) — por ejemplo en una "
                 "póliza SOAT o una RT — para CACHEARLA y que la próxima vez no "
                 "tengamos que re-leer todo el texto. También sirve si el usuario "
@@ -874,7 +874,7 @@ TOOLS: list[dict] = [
                 "documentos que vencen entre HOY y `days_ahead` días en el futuro, "
                 "ordenados por fecha de vencimiento. También incluye los YA VENCIDOS "
                 "si pasás `include_expired=true`. "
-                "Usalo para preguntas como '¿qué SOAT vence este mes?' o "
+                "Úsalo para preguntas como '¿qué SOAT vence este mes?' o "
                 "'¿qué documentos del k1r están por vencer?'."
             ),
             "parameters": {

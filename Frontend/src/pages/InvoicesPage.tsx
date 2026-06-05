@@ -147,7 +147,7 @@ export default function InvoicesPage() {
               <Upload size={22} strokeWidth={2.4} />
             </div>
             <span className="text-base font-bold text-brand">
-              Soltá para subir la factura
+              Suelta para subir la factura
             </span>
             <span className="text-sm text-fg-3 mt-1">
               Sia va a leer el comprobante automáticamente
@@ -379,7 +379,7 @@ function EmptyState({
             : "Todavía no subiste ninguna factura"}
         </div>
         <div className="text-[13.5px] text-fg-3 mt-1.5 max-w-md leading-snug">
-          Subí una foto, PDF o XML de una boleta/factura. Sia la lee
+          Sube una foto, PDF o XML de una boleta/factura. Sia la lee
           automáticamente y te ofrece registrarla como gasto o ingreso.
         </div>
       </div>

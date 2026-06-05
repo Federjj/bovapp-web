@@ -93,7 +93,7 @@ class LLMClient:
             "messages": messages,
         }
         # Los modelos con reasoning ignoran `temperature` y a veces se quejan si
-        # se lo mandás. Solo lo incluimos cuando NO usamos reasoning.
+        # se lo mves. Solo lo incluimos cuando NO usamos reasoning.
         if not effort:
             payload["temperature"] = temperature
         else:

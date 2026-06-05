@@ -105,7 +105,7 @@ export default function RegisterMovementModal({
       const montoStr = monto.trim() || undefined;
       const desc = descripcion.trim() || undefined;
       if (mode === "ingreso") {
-        if (unBusId == null) throw new Error("Elegí un bus para el ingreso.");
+        if (unBusId == null) throw new Error("Elige un bus para el ingreso.");
         return api.registerInvoiceAsIncome(invoice.id, {
           bus_id: unBusId,
           fecha,
@@ -115,7 +115,7 @@ export default function RegisterMovementModal({
       }
       // gasto
       if (scope === "un_bus") {
-        if (unBusId == null) throw new Error("Elegí el bus del gasto.");
+        if (unBusId == null) throw new Error("Elige el bus del gasto.");
         return api.registerInvoiceAsExpense(invoice.id, {
           scope: "un_bus",
           bus_id: unBusId,
@@ -136,7 +136,7 @@ export default function RegisterMovementModal({
       }
       // compartido
       if (activeBusIds.length === 0) {
-        throw new Error("Elegí al menos un bus para repartir el gasto.");
+        throw new Error("Elige al menos un bus para repartir el gasto.");
       }
       if (!sharesMatch) {
         throw new Error("El reparto no coincide con el monto total.");
@@ -221,7 +221,7 @@ export default function RegisterMovementModal({
                   setUnBusId(e.target.value ? Number(e.target.value) : null)
                 }
               >
-                <option value="">— Elegí un bus —</option>
+                <option value="">— Elige un bus —</option>
                 {buses.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.alias} · {b.placa}
@@ -245,7 +245,7 @@ export default function RegisterMovementModal({
                 <span className={FIELD_LABEL_CLS}>
                   {scope === "todos_los_buses"
                     ? "Reparto entre todos los buses"
-                    : "Elegí los buses y su parte"}
+                    : "Elige los buses y su parte"}
                 </span>
                 <button
                   onClick={redistribute}

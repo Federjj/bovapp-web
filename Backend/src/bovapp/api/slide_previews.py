@@ -197,7 +197,7 @@ async def _require_owned_preview(
     if found is None:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
-            "Preview no encontrado. Pedile a Sia que regenere el reporte.",
+            "Preview no encontrado. Pídele a Sia que regenere el reporte.",
         )
     slides_spec, base_name = found
     logger.info(

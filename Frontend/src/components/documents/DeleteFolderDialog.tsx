@@ -75,7 +75,7 @@ export default function DeleteFolderDialog({
                   <>
                     La carpeta{" "}
                     <span className="font-bold text-fg-1">"{folder.name}"</span>{" "}
-                    está vacía. ¿Querés eliminarla?
+                    está vacía. ¿Quieres eliminarla?
                   </>
                 ) : (
                   <>

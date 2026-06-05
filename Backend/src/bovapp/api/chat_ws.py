@@ -52,7 +52,7 @@ async def chat_ws(ws: WebSocket) -> None:
     async with SessionLocal() as auth_db:
         ws_user = await get_user_from_ws(ws, auth_db)
     if ws_user is None:
-        await ws.close(code=1008, reason="No autorizado: iniciá sesión")
+        await ws.close(code=1008, reason="No autorizado: inicia sesión")
         return
 
     await ws.accept()

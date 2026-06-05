@@ -529,7 +529,7 @@ function DownloadCard({
       <div className="min-w-0 flex-1">
         <div className="text-[13.5px] font-bold text-ink truncate">{title}</div>
         <div className="text-[11px] text-fg-3 truncate mt-0.5">
-          Tocá para descargar · expira en 24 h
+          Toca para descargar · expira en 24 h
         </div>
       </div>
       <div className="text-brand group-hover:translate-x-1 transition-transform flex-none">

@@ -63,7 +63,7 @@ export default function ConfirmInvoiceDeleteDialog({
               .
             </p>
             <p className="text-sm text-fg-1 font-semibold mb-4">
-              ¿Querés borrar también ese {linkedKind} del calendario?
+              ¿Quieres borrar también ese {linkedKind} del calendario?
             </p>
             <div className="flex flex-col gap-2">
               <Button

@@ -196,7 +196,7 @@ export default function RegisteredMovementCard({
         });
       }
       if (scope === "un_bus") {
-        if (unBusId == null) throw new Error("Elegí el bus del gasto.");
+        if (unBusId == null) throw new Error("Elige el bus del gasto.");
         return api.updateExpense(movementId, {
           scope: "un_bus",
           bus_id: unBusId,
@@ -218,7 +218,7 @@ export default function RegisteredMovementCard({
       }
       // compartido
       if (activeBusIds.length === 0) {
-        throw new Error("Elegí al menos un bus para repartir el gasto.");
+        throw new Error("Elige al menos un bus para repartir el gasto.");
       }
       if (!sharesMatch) {
         throw new Error("El reparto no coincide con el monto total.");
@@ -414,7 +414,7 @@ export default function RegisteredMovementCard({
               setUnBusId(e.target.value ? Number(e.target.value) : null)
             }
           >
-            <option value="">— Elegí un bus —</option>
+            <option value="">— Elige un bus —</option>
             {buses.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.alias} · {b.placa}
@@ -438,7 +438,7 @@ export default function RegisteredMovementCard({
             <span className={FIELD_LABEL_CLS}>
               {scope === "todos_los_buses"
                 ? "Reparto entre todos los buses"
-                : "Elegí los buses y su parte"}
+                : "Elige los buses y su parte"}
             </span>
             <button
               onClick={redistribute}
@@ -563,7 +563,7 @@ export default function RegisteredMovementCard({
       {appliedHint && (
         <div className="text-xs font-semibold text-warn flex items-center gap-1.5">
           <AlertTriangle size={13} />
-          Apliqué los datos de la factura. Revisá y guardá los cambios.
+          Apliqué los datos de la factura. Revisa y guarda los cambios.
         </div>
       )}
 
@@ -830,7 +830,7 @@ function RemoveMovementDialog({
           <span className="font-mono font-semibold">
             {invoice ? invoiceLabel(invoice) : "—"}
           </span>{" "}
-          vinculada. ¿Querés borrar también la factura de la base de datos, o
+          vinculada. ¿Quieres borrar también la factura de la base de datos, o
           dejarla guardada (quedará como "sin registrar")?
         </p>
         <div className="flex flex-col gap-2">
@@ -913,7 +913,7 @@ function ApplyInvoiceDataModal({
         </div>
         <div className="p-5 flex flex-col gap-4">
           <p className="text-sm text-fg-2 m-0">
-            Detecté estos datos del comprobante. ¿Querés usarlos para actualizar
+            Detecté estos datos del comprobante. ¿Quieres usarlos para actualizar
             el registro?
           </p>
           <div className="flex flex-col gap-1.5 text-sm">

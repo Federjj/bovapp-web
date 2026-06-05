@@ -64,7 +64,7 @@ async def generate(
     """Renderiza la lista de slides al formato pedido y la devuelve como descarga.
 
     Requiere sesión válida. El documento se sirve inline (sin guardarlo en el
-    storage temporal — para eso usá el tool `generate_document` del LLM que
+    storage temporal — para eso usa el tool `generate_document` del LLM que
     sí devuelve `download_id`).
     """
     try:

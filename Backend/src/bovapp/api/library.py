@@ -212,7 +212,7 @@ async def update_folder(
     db: AsyncSession = Depends(get_db),
 ) -> Folder:
     """Renombra y/o mueve una carpeta. Para mover a raíz: `parent_folder_id=null`
-    explícito. Anti-ciclo: no podés mover una carpeta dentro de sí misma o de
+    explícito. Anti-ciclo: no puedes mover una carpeta dentro de sí misma o de
     sus descendientes."""
     folder = await db.get(Folder, folder_id)
     if folder is None or folder.user_id != current_user.id:
@@ -242,7 +242,7 @@ async def update_folder(
                 if cur.id == folder.id:
                     raise HTTPException(
                         status.HTTP_422_UNPROCESSABLE_ENTITY,
-                        "No podés mover una carpeta dentro de su propio subárbol.",
+                        "No puedes mover una carpeta dentro de su propio subárbol.",
                     )
                 if cur.parent_folder_id is None:
                     break
@@ -365,7 +365,7 @@ async def delete_folder(
         if n_subfolders is not None or n_docs is not None:
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "La carpeta no está vacía. Usá `cascade=true` para borrar el contenido.",
+                "La carpeta no está vacía. Usa `cascade=true` para borrar el contenido.",
             )
     else:
         # Cascade manual:
@@ -1008,7 +1008,7 @@ async def update_document(
     db: AsyncSession = Depends(get_db),
 ) -> DocumentRead:
     """Edita metadata (nombre, descripción, carpeta, scope, buses, vencimiento).
-    NO reemplaza el archivo — para eso borrá y subí uno nuevo."""
+    NO reemplaza el archivo — para eso borra y sube uno nuevo."""
     doc = (
         await db.execute(
             select(Document)

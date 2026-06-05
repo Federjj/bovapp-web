@@ -1300,12 +1300,12 @@ def _run_libreoffice_conversion(docx_bytes: bytes) -> bytes:
         except FileNotFoundError as exc:
             raise BusinessDocError(
                 "LibreOffice (soffice) no está disponible en el sistema. "
-                "Asegurate de que el container tenga `libreoffice-impress libreoffice-core`."
+                "Asegúrate de que el container tenga `libreoffice-impress libreoffice-core`."
             ) from exc
         except subprocess.TimeoutExpired as exc:
             raise BusinessDocError(
                 "LibreOffice tardó más de 2 minutos convirtiendo el DOCX. "
-                "Probá con un documento más corto o reportá el problema."
+                "Prueba con un documento más corto o reporta el problema."
             ) from exc
 
         pdf_path = tmp_path / "input.pdf"

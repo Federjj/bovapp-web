@@ -245,11 +245,11 @@ export default function ChatInput({
 
   const send = () => {
     const t = value.trim();
-    // Permitir enviar SOLO adjunto sin texto (ej: "esto es un PDF, decime qué dice")
+    // Permitir enviar SOLO adjunto sin texto (ej: "esto es un PDF, dime qué dice")
     // pero el back requiere content no-vacío. Si solo hay adjunto y no hay texto,
     // metemos un texto por defecto.
     const hasFactura = attachments.some((a) => a.kind === "factura");
-    const defaultText = hasFactura ? "Te paso esta factura." : "Mirá este archivo.";
+    const defaultText = hasFactura ? "Te paso esta factura." : "Mira este archivo.";
     const effective = t || (attachments.length > 0 ? defaultText : "");
     if (!effective || disabled || isRecording) return;
     onSend(effective, attachments);
@@ -361,7 +361,7 @@ export default function ChatInput({
       return (
         `No se puede subir ${what} como factura. ` +
         "Las facturas solo aceptan fotos (JPG, PNG, WebP, HEIC), PDF o XML de SUNAT. " +
-        "Si querés mandar este archivo a Sia como referencia general, usá el botón de adjuntar documento."
+        "Si quieres mandar este archivo a Sia como referencia general, usa el botón de adjuntar documento."
       );
     }
     return null;
@@ -590,7 +590,7 @@ export default function ChatInput({
                       : "Escuchando… hablá tranquilo"
                   : hasAttachments
                     ? "Decile a Sia qué hacer con este archivo…"
-                    : "Escribí o preguntá lo que quieras…"
+                    : "Escribe o pregunta lo que quieras…"
               }
               rows={1}
               disabled={disabled || isRecording}
@@ -673,7 +673,7 @@ export default function ChatInput({
         </div>
         <div className="text-[11px] text-fg-3 text-center mt-2">
           {isRecording
-            ? "Tocá el botón rojo para detener · podés editar antes de enviar"
+            ? "Toca el botón rojo para detener · puedes editar antes de enviar"
             : "Enter para enviar · Shift+Enter para nueva línea · clip para adjuntar · Mic para hablar"}
         </div>
       </div>

@@ -119,7 +119,7 @@ async def run_chat_turn(
     )
     # Override de seguridad: si el usuario sólo dijo "hola", "gracias", etc. y
     # el planner igual lo clasificó como execute (a veces pasa con reasoning),
-    # forzamos chitchat para evitar el "Dale, lo reviso..." absurdo.
+    # forzamos chitchat para evitar el "Vale, lo reviso..." absurdo.
     if intent.kind == "execute" and _is_pure_greeting_or_thanks(user_message):
         intent = IntentResult(
             kind="chitchat",
@@ -267,7 +267,7 @@ def _build_attachment_prefix(attachments: list[dict[str, str]]) -> str:
         if meta is None:
             lines.append(
                 f"- [adjunto_pdf:{fid}] (archivo no encontrado o expirado; "
-                "pedile al usuario que lo vuelva a subir si lo necesita)"
+                "pídele al usuario que lo vuelva a subir si lo necesita)"
             )
             continue
         size_kb = max(1, meta.size_bytes // 1024)

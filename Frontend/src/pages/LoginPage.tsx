@@ -101,7 +101,7 @@ export default function LoginPage() {
             </span>
           </div>
           <p className="text-[13.5px] text-fg-3 leading-snug">
-            Iniciá sesión para entrar a tu cuenta
+            Inicia sesión para entrar a tu cuenta
           </p>
         </motion.div>
 
@@ -240,7 +240,7 @@ export default function LoginPage() {
           transition={{ duration: 0.4, delay: 0.32 }}
           className="text-center text-[11px] text-fg-3 mt-4 leading-snug max-w-[340px] mx-auto"
         >
-          Solo cuentas creadas por el administrador. Si no tenés acceso, pedíselo
+          Solo cuentas creadas por el administrador. Si no tienes acceso, pídeselo
           al super-admin de la empresa.
         </motion.p>
       </div>

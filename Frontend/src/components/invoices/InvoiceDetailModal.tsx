@@ -330,7 +330,7 @@ export default function InvoiceDetailModal({
                     {dupes.length === 1
                       ? "Hay 1 versión más antigua con el mismo emisor, serie y número."
                       : `Hay ${dupes.length} versiones más antiguas con el mismo emisor, serie y número.`}{" "}
-                    Revisá antes de registrar para no duplicar el movimiento.
+                    Revisa antes de registrar para no duplicar el movimiento.
                   </span>
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -599,7 +599,7 @@ export default function InvoiceDetailModal({
             </div>
             {!current.guardada && (
               <span className="text-[11px] text-fg-3 -mt-2">
-                La factura está como borrador. Apretá "Guardar datos" o registrá
+                La factura está como borrador. Pulsa "Guardar datos" o registra
                 el gasto/ingreso para archivarla en el módulo.
               </span>
             )}
@@ -631,7 +631,7 @@ export default function InvoiceDetailModal({
                   {form.kind === "indeterminado" ? (
                     <span className="text-[11px] text-warn flex items-center gap-1.5">
                       <AlertTriangle size={13} />
-                      Elegí arriba el tipo de comprobante (Gasto o Ingreso) para
+                      Elije arriba el tipo de comprobante (Gasto o Ingreso) para
                       poder registrarlo.
                     </span>
                   ) : (

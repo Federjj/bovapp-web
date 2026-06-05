@@ -330,7 +330,7 @@ function CompactEmptyState({ onPrompt }: { onPrompt: (text: string) => void }) {
         Preguntale a Sia
       </h3>
       <p className="text-[12px] text-fg-2 leading-snug mb-4 max-w-[260px]">
-        Consultá tus ganancias, registrá un día, lo que necesites.
+        Consulta tus ganancias, registra un día, lo que necesites.
       </p>
       <div className="flex flex-col gap-1.5 w-full max-w-[280px]">
         {QUICK.map((q) => (

@@ -328,7 +328,7 @@ export default function BusinessProfilePage() {
                 onChange={onField("regimen_tributario")}
                 className={`${inputCls} cursor-pointer`}
               >
-                <option value="">— Elegí uno —</option>
+                <option value="">— Elige uno —</option>
                 {(regimenesQuery.data?.options ?? []).map((r) => (
                   <option key={r} value={r}>
                     {r}

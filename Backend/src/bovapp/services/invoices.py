@@ -353,7 +353,7 @@ Campos a devolver (omití los que no encuentres en lugar de inventarlos):
     // (el usuario es el RECEPTOR, alguien le vendió algo)
     // - "ingreso" si es de VENTA emitida por el usuario (raro recibirla \
     // como foto, suele ser XML)
-    // - "indeterminado" si no tenés contexto suficiente
+    // - "indeterminado" si no tienes contexto suficiente
   "emisor_razon_social": "TURISMO PERU SAC" o null,
   "emisor_ruc": "20512345678" o null,  // 11 dígitos exactos
   "serie": "F001" o "B001" o null,

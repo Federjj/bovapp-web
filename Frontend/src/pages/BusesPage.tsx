@@ -80,7 +80,7 @@ export default function BusesPage() {
             >
               <AlertCircle size={16} className="shrink-0 mt-0.5" />
               <span className="flex-1 leading-snug">
-                No se pudo borrar el bus. Reintentá en un momento.
+                No se pudo borrar el bus. Reintenta en un momento.
               </span>
             </motion.div>
           )}
@@ -325,10 +325,10 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
       </div>
       <div>
         <div className="text-[18px] font-bold text-ink tracking-tightest">
-          Todavía no tenés ningún bus
+          Todavía no tienes ningún bus
         </div>
         <div className="text-[13.5px] text-fg-3 mt-1.5 max-w-md leading-snug">
-          Agregá tu primer bus para empezar a registrar días trabajados, tarifas
+          Agrega tu primer bus para empezar a registrar días trabajados, tarifas
           y gastos. Vas a poder hablar con Sia usando su alias (ej: "k1r").
         </div>
       </div>

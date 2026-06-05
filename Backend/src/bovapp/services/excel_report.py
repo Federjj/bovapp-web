@@ -358,7 +358,7 @@ def _fill_month(
 def _write_to_cell_safe(ws: Worksheet, row: int, col: int, value: str) -> None:
     """Asigna un valor a una celda. Si la celda destino está dentro de un rango
     mergeado, escribe en el anchor (primera celda del merge) — `MergedCell.value`
-    es read-only y openpyxl lanza AttributeError si intentás escribir directo.
+    es read-only y openpyxl lanza AttributeError si intentas escribir directo.
     """
     target = ws.cell(row=row, column=col)
     coord = target.coordinate

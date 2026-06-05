@@ -696,7 +696,7 @@ export interface DocumentUpdate {
   bus_ids?: number[] | null;
 }
 
-/** Cuando subís un documento con un nombre que ya existe en la misma carpeta,
+/** Cuando subes un documento con un nombre que ya existe en la misma carpeta,
  * el backend devuelve 409 con esta info para que el frontend te pregunte qué
  * hacer (igual que Windows/Drive). */
 export interface UploadNameConflict {

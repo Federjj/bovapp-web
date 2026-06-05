@@ -107,7 +107,7 @@ export default function SlidePreviewCard({
         // generado en una versión anterior del backend).
         setError(
           msg.includes("404")
-            ? "No se encontró este preview. Pedile a Sia que regenere el reporte."
+            ? "No se encontró este preview. Pídele a Sia que regenere el reporte."
             : `No se pudo cargar el preview: ${msg}`,
         );
       });
@@ -170,7 +170,7 @@ export default function SlidePreviewCard({
     if (!meta) return;
     const slideLabel =
       meta.slides_count > 1 ? `el slide ${activeIndex + 1} de ${meta.slides_count}` : "este slide";
-    onRequestEdit(`Modificá ${slideLabel}: `);
+    onRequestEdit(`Modifica ${slideLabel}: `);
   };
 
   if (error) {

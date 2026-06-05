@@ -73,8 +73,8 @@ export default function PickInvoiceModal({
         <div className="p-4 flex flex-col gap-3 border-b border-line/40 flex-none">
           <p className="text-sm text-fg-2 m-0">
             {mode === "replace"
-              ? "Elegí una factura ya subida (sin vincular) para usar en lugar de la actual, o subí una foto nueva."
-              : "Elegí una factura ya subida (sin vincular a ningún gasto o ingreso), o subí una foto nueva."}
+              ? "Elige una factura ya subida (sin vincular) para usar en lugar de la actual, o sube una foto nueva."
+              : "Elige una factura ya subida (sin vincular a ningún gasto o ingreso), o sube una foto nueva."}
           </p>
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
@@ -108,7 +108,7 @@ export default function PickInvoiceModal({
           ) : filtered.length === 0 ? (
             <div className="text-sm text-fg-3 text-center py-10">
               {invoices.length === 0
-                ? "No hay facturas sin vincular en tu base de datos. Subí una foto nueva 👆"
+                ? "No hay facturas sin vincular en tu base de datos. Sube una foto nueva 👆"
                 : "Ninguna factura coincide con la búsqueda."}
             </div>
           ) : (

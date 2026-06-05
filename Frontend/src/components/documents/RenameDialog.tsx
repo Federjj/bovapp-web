@@ -74,7 +74,7 @@ export default function RenameDialog({
             value={name}
             onChange={(e) => setName(e.target.value)}
             disabled={submitting}
-            placeholder="Escribí el nombre…"
+            placeholder="Escribe el nombre…"
             className="w-full px-3 py-2 rounded-md border border-line-2 bg-bg-deep text-[14px] text-fg-1 placeholder:text-fg-3 transition-shadow focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
           />
           {error && (

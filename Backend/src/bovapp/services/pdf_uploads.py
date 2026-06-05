@@ -541,7 +541,7 @@ def save_upload(
 # Compat: el nombre viejo `save_pdf(pdf_bytes, original_name)` se mantiene
 # para que call sites antiguos sigan funcionando.
 def save_pdf(pdf_bytes: bytes, original_name: str) -> UploadMetadata:
-    """Wrapper de compat — usá `save_upload` con file_type explícito en código nuevo."""
+    """Wrapper de compat — usa `save_upload` con file_type explícito en código nuevo."""
     return save_upload(pdf_bytes, original_name=original_name, file_type="pdf")
 
 

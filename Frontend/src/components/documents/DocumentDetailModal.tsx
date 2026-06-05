@@ -377,7 +377,7 @@ function DocumentPreview({
       <Icon size={60} className={color} />
       <div className="text-sm text-fg-2 max-w-xs">
         No tenemos preview para archivos <span className="font-mono uppercase">.{ext}</span>.
-        Descargá o abrí en una pestaña nueva.
+        Descarga o abre en una pestaña nueva.
       </div>
     </div>
   );

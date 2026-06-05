@@ -94,7 +94,7 @@ export default function DocumentScopeFields({
             }
             className="px-3 h-10 text-sm rounded-md border border-line bg-surface text-fg-1 focus:outline-none focus:border-brand"
           >
-            <option value="">Elegí un bus…</option>
+            <option value="">Elige un bus…</option>
             {buses.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.alias} ({b.placa})

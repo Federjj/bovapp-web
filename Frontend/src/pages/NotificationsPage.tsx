@@ -301,7 +301,7 @@ export default function NotificationsPage() {
         {!showDismissed && active.length === 0 && dismissed.length === 0 && (
           <div className="text-center text-[11.5px] text-fg-3 mt-4 italic">
             El sistema revisa los vencimientos automáticamente cada 6 horas.
-            Usá "Actualizar" para forzar una revisión.
+            Usa "Actualizar" para forzar una revisión.
           </div>
         )}
       </div>
@@ -453,8 +453,8 @@ function EmptyState() {
         </div>
         <div className="text-[13.5px] text-fg-3 mt-1.5 max-w-md leading-snug">
           Por ahora no hay vencimientos cercanos ni documentos atrasados. El
-          sistema revisa automáticamente cada 6 horas — si subís un nuevo
-          documento con fecha, va a aparecer acá si está cerca de vencer.
+          sistema revisa automáticamente cada 6 horas — si subes un nuevo
+          documento con fecha, va a aparecer aquí si está cerca de vencer.
         </div>
       </div>
     </motion.div>

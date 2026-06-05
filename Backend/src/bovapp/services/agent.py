@@ -139,7 +139,7 @@ async def run_agent(
 
     out.final_text = (
         "Llegué al límite de iteraciones sin cerrar el pedido. "
-        "Probá reformulando o dividiendo la consulta."
+        "Prueba reformulando o dividiendo la consulta."
     )
     return out
 

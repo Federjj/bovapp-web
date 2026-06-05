@@ -200,7 +200,7 @@ export function useChat(): UseChatReturn {
       if (!trimmed) return;
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) {
-        setLastError("Sin conexión. Reintentá en un segundo.");
+        setLastError("Sin conexión. Reintenta en un segundo.");
         return;
       }
 

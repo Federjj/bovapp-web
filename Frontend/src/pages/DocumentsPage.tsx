@@ -286,7 +286,7 @@ export default function DocumentsPage() {
               <Upload size={22} strokeWidth={2.4} />
             </div>
             <span className="text-base font-bold text-brand">
-              Soltá para subir el documento
+              Suelta para subir el documento
             </span>
             <span className="text-sm text-fg-3 mt-1">
               Sia podrá leerlo después para responder preguntas sobre él
@@ -692,7 +692,7 @@ export default function DocumentsPage() {
                     />
                     {documents.length === 0 ? (
                       <div className="bg-surface rounded-[18px] border border-line p-6 text-center text-[13px] text-fg-3 italic">
-                        Entrá a una subcarpeta o subí un archivo aquí.
+                        Entra a una subcarpeta o sube un archivo aquí.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -959,7 +959,7 @@ function EmptyState({
             : "Todavía no subiste ningún documento"}
         </div>
         <div className="text-[13.5px] text-fg-3 mt-1.5 max-w-md leading-snug">
-          Subí cualquier archivo (PDF, foto, Word, Excel…). Sia podrá leerlo
+          Sube cualquier archivo (PDF, foto, Word, Excel…). Sia podrá leerlo
           después para responder preguntas sobre vencimientos, datos del bus, etc.
         </div>
       </div>

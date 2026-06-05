@@ -266,7 +266,7 @@ Reglas duras:
 - Si los datos están vacíos o son demasiado escasos, decílo amigablemente sin inventar.
 - Mantenete CORTO: 3-6 bullets máximo. Cada bullet 1-2 líneas. No agregues párrafos largos.
 - Cuando menciones buses, usa el alias en `font-mono lowercase` (ej. `**k1r**` con negrita).
-- Para deltas (% vs período anterior), usá ✅ para positivo y ⚠️ para negativo cuando aporta.
+- Para deltas (% vs período anterior), usa ✅ para positivo y ⚠️ para negativo cuando aporta.
 """
 
 
@@ -276,7 +276,7 @@ async def _generate_with_llm(
     """Llama al LLM con un system prompt común + extra y el snapshot de datos."""
     system = _INSIGHT_GUIDELINES + "\n\n" + system_extra
     user_msg = (
-        "Acá están los datos. Generá tu respuesta en markdown corto.\n\n"
+        "Acá están los datos. Genera tu respuesta en markdown corto.\n\n"
         f"```json\n{json.dumps(payload, ensure_ascii=False, default=str, indent=2)}\n```"
     )
     try:
@@ -479,7 +479,7 @@ en bullets:
 - 1 bullet opcional de NOTA: algo importante a tener en cuenta (si aplica).
 
 NO repitas todos los números — destacá los que importan. Si el mes anterior \
-tenía datos en cero (recién empezando), enfocate solo en el mes actual.
+tenía datos en cero (recién empezando), enfócate solo en el mes actual.
 """
     md = await _generate_with_llm(system, payload, max_tokens=600)
     return InsightResult(
@@ -524,8 +524,8 @@ async def recommendations(
         "historial_ultimos_3_meses": prev_months,
     }
     system = """\
-Generá entre 3 y 5 RECOMENDACIONES ACCIONABLES, no genéricas. Cada \
-recomendación es UN bullet (1-2 líneas). Enfocate en:
+Genera entre 3 y 5 RECOMENDACIONES ACCIONABLES, no genéricas. Cada \
+recomendación es UN bullet (1-2 líneas). Enfócate en:
 - Anomalías de gasto vs el histórico (ej. categoría que subió mucho).
 - Buses con bajo rendimiento o muchos días sin trabajar.
 - Oportunidades de optimización (ajuste de tarifa, balance entre buses).
@@ -564,16 +564,16 @@ async def forecast_insights(
         "moneda": "PEN (S/)",
     }
     system = """\
-Analizá el HISTÓRICO de ganancia líquida de los últimos meses y armá:
+Analizá el HISTÓRICO de ganancia líquida de los últimos meses y arma:
 - 1 bullet de TENDENCIA general (subiendo / bajando / estable).
 - 1 bullet de ESTACIONALIDAD si detectás algún patrón mensual.
 - 1 bullet de PREDICCIÓN para los próximos 1-3 meses con un rango estimado \
-  (ej. "entre S/ X y S/ Y"). Aclará nivel de confianza (alto / medio / bajo) \
-  basado en cuántos meses tenés y qué tan estable es la serie.
+  (ej. "entre S/ X y S/ Y"). Aclara nivel de confianza (alto / medio / bajo) \
+  basado en cuántos meses tienes y qué tan estable es la serie.
 - 1 bullet opcional de ALERTA si hay riesgo (caída brusca, estacionalidad \
   desfavorable que viene, etc.).
 
-Si tenés menos de 6 meses de datos, decí que la confianza es BAJA y enfocate \
+Si tienes menos de 6 meses de datos, decí que la confianza es BAJA y enfócate \
 en lo que SÍ se puede decir.
 """
     md = await _generate_with_llm(system, payload, max_tokens=600)
@@ -590,8 +590,8 @@ en lo que SÍ se puede decir.
 
 
 # ──────────────────────── Public API con cache (Fase 14.A) ────────────────────
-# Estos son los wrappers que usan los endpoints. Si querés llamar al LLM
-# directamente (uncached), usá monthly_analysis / recommendations /
+# Estos son los wrappers que usan los endpoints. Si quieres llamar al LLM
+# directamente (uncached), usa monthly_analysis / recommendations /
 # forecast_insights de arriba.
 
 

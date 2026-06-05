@@ -55,7 +55,7 @@ Te paso el texto extraído de un documento. Tu trabajo es encontrar la FECHA \
 DE VENCIMIENTO (o equivalente: fin de vigencia, válido hasta, próxima inspección, \
 fecha de renovación obligatoria) y devolverla en formato ISO YYYY-MM-DD.
 
-🔑 PATRONES TÍPICOS — buscá CUALQUIERA de estos:
+🔑 PATRONES TÍPICOS — busca CUALQUIERA de estos:
 
 SOAT (Seguro Obligatorio):
 - "Fin de vigencia: DD/MM/YYYY"
@@ -78,17 +78,17 @@ particulares cada año). Confidence LOW.
 
 Pólizas / Contratos / Licencias:
 - "Válido hasta DD/MM/YYYY", "Vence DD/MM/YYYY", "Plazo: hasta DD/MM/YYYY"
-- En un rango "Vigencia desde X hasta Y" → usá Y (el final).
+- En un rango "Vigencia desde X hasta Y" → usa Y (el final).
 
 🚨 REGLAS DE DESAMBIGUACIÓN:
 - "Fecha de emisión" / "Fecha de expedición" NO es vencimiento — es cuando \
 se imprimió. NO la uses como fecha_vencimiento.
 - "Fecha de inspección" SOLA (sin "próxima") es cuando se hizo la inspección, \
-NO el vencimiento. Pero si tenés "vigencia: N meses", podés sumarle.
+NO el vencimiento. Pero si tienes "vigencia: N meses", puedes sumarle.
 - "Fecha próxima inspección" SÍ es vencimiento (es el siguiente check obligatorio).
-- Si hay MÚLTIPLES fechas posibles, elegí la que sea MAYOR (la más en el futuro), \
+- Si hay MÚLTIPLES fechas posibles, elige la que sea MAYOR (la más en el futuro), \
 porque típicamente las otras son "desde" / "emisión" / "pago".
-- Si no encontrás NINGUNA fecha clara de vencimiento, devolvé fecha null y \
+- Si no encuentras NINGUNA fecha clara de vencimiento, devolvé fecha null y \
 confidence "none". NO inventes ni adivines.
 
 Formatos de fecha aceptados: DD/MM/YYYY, DD-MM-YYYY, DD de MES de YYYY. \
@@ -280,7 +280,7 @@ async def try_auto_set_expiry(
     if doc is None:
         return {"status": "not_found"}
     if doc.fecha_vencimiento is not None:
-        # El user la seteó mientras esperábamos al LLM. Respetamos.
+        # El user la seteó mientras esperabamos al LLM. Respetamos.
         return {"status": "skipped_already_set"}
 
     doc.fecha_vencimiento = parsed_date

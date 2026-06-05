@@ -121,7 +121,7 @@ export default function UploadDocumentModal({
 
   const submitError =
     scopeValue.scope === "varios_buses" && scopeValue.bus_ids.length < 2
-      ? "Para 'Varios buses' elegí al menos 2."
+      ? "Para 'Varios buses' elige al menos 2."
       : null;
 
   return (
@@ -171,7 +171,7 @@ export default function UploadDocumentModal({
             className="flex flex-col items-center justify-center gap-2 p-6 rounded-md border-2 border-dashed border-line hover:border-brand-200 hover:bg-bg-deep transition-colors text-fg-3"
           >
             <Upload size={26} />
-            <span className="text-sm font-semibold">Elegí un archivo</span>
+            <span className="text-sm font-semibold">Elige un archivo</span>
             <span className="text-[11px]">PDF, imagen, Word, Excel, etc. (máx 15 MB)</span>
           </button>
         )}
@@ -335,7 +335,7 @@ function NameConflictDialog({
               , subido el {formatDate(conflict.existing_fecha_subida)})
             </>
           )}
-          . ¿Qué querés hacer con{" "}
+          . ¿Qué quieres hacer con{" "}
           <span className="font-bold text-fg-1">"{newName}"</span>?
         </div>
 

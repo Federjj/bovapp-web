@@ -117,7 +117,7 @@ export default function FolderTree({
 
   /** ¿La carpeta `targetId` es `ancestorId` mismo o uno de sus descendientes?
    * Lo usamos al borrar: si estabas adentro de la carpeta borrada (o de
-   * cualquier sub-carpeta de ella), te subimos al padre — no podés quedarte
+   * cualquier sub-carpeta de ella), te subimos al padre — no puedes quedarte
    * "dentro de la nada". */
   const isInsideSubtree = (
     targetId: number | null,
@@ -300,7 +300,7 @@ export default function FolderTree({
 
         {tree.length === 0 && creatingUnder !== "root" && (
           <div className="px-3 py-6 text-center text-xs text-fg-3">
-            Sin carpetas. Usá <span className="inline-flex items-center"><Plus size={11} className="inline" /></span> para crear una.
+            Sin carpetas. Usa <span className="inline-flex items-center"><Plus size={11} className="inline" /></span> para crear una.
           </div>
         )}
 

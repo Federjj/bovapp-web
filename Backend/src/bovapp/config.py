@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-reasoner"
     elevenlabs_api_key: str = ""
-    # Voz por defecto: "Bella" (femenina, multilingüe). Cambialo por cualquier voice_id
+    # Voz por defecto: "Bella" (femenina, multilingüe). Cámbialo por cualquier voice_id
     # de tu cuenta ElevenLabs (https://elevenlabs.io/app/voice-library).
     elevenlabs_voice_id: str = "AwmgI32PB22lsT7wnBFH"
     # Modelo: turbo_v2_5 (latencia ~150ms, buena calidad, multilingüe).
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     elevenlabs_model: str = "eleven_turbo_v2_5"
 
     # === Fase 7: Auth (JWT + CSRF + cookies httpOnly) ===
-    # Secret para firmar JWTs. En producción generá uno random largo y guardalo
+    # Secret para firmar JWTs. En producción genera uno random largo y guardalo
     # en el .env (NO commitearlo). En dev local podemos dejarlo así.
     auth_jwt_secret: str = "cambia-este-secreto"
     auth_jwt_algorithm: str = "HS256"

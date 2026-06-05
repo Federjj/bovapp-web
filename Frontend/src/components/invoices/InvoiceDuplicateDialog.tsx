@@ -73,7 +73,7 @@ export default function InvoiceDuplicateDialog({
             <>
               Este archivo ya está en tu base de datos, pero{" "}
               <strong>no está vinculado a ningún gasto o ingreso</strong>.
-              {canUseExisting && " Podés usar la existente o subir igual la nueva."}
+              {canUseExisting && " Puedes usar la existente o subir igual la nueva."}
             </>
           )}
         </p>
