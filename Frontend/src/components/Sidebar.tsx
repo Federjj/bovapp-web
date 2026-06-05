@@ -15,6 +15,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { NavLink } from "react-router-dom";
+import SiaOrb from "@/components/SiaOrb";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
@@ -188,13 +189,25 @@ export default function Sidebar() {
                       transition={{ duration: 0.24, ease: [0.2, 0.8, 0.2, 1] }}
                     />
                   )}
-                  <Icon
-                    size={18}
-                    strokeWidth={isActive ? 2.2 : 2}
-                    className={`flex-none ${
-                      isActive ? "text-brand" : "text-fg-3 group-hover:text-fg-1"
-                    }`}
-                  />
+                  {to === "/chat" ? (
+                    // Excepción: la ruta "Asistente" usa el SiaOrb
+                    // (esfera cristalina con agua girando) como identidad
+                    // visual de Sia. NO usa el Sparkles genérico de la
+                    // lista de items para que se distinga fácil — es lo
+                    // que el padre del usuario va a buscar para hablar
+                    // con Sia.
+                    <span className="flex-none w-[18px] h-[18px] grid place-items-center">
+                      <SiaOrb size={18} />
+                    </span>
+                  ) : (
+                    <Icon
+                      size={18}
+                      strokeWidth={isActive ? 2.2 : 2}
+                      className={`flex-none ${
+                        isActive ? "text-brand" : "text-fg-3 group-hover:text-fg-1"
+                      }`}
+                    />
+                  )}
                   <AnimatePresence initial={false}>
                     {expanded && (
                       <motion.span

@@ -1,16 +1,19 @@
-"""Generación on-demand de previews PDF para Office docs (Fase 10.2.3).
+"""Generación on-demand de previews PDF para Office docs (Fase 10.2.3,
+migrado a object_storage en Fase 16).
 
 Para documentos que el browser no puede previsualizar nativamente (DOCX,
 XLSX, PPTX, etc.) usamos LibreOffice en modo headless para convertir a PDF.
-El PDF se cachea en disco para que la segunda apertura sea instantánea.
+El PDF se cachea en el object storage (R2 en prod, disco local en dev) bajo
+la key `document_previews/{user_id}/{document_id}.pdf`, así la segunda
+apertura es inmediata.
 
 Flujo:
   1. Frontend pide `/api/library/documents/{id}/preview.pdf`.
-  2. Si ya existe en `PREVIEWS_BASE/{user_id}/{document_id}.pdf` → lo servimos.
-  3. Si no, corremos `soffice --convert-to pdf` en subproceso async, con un
-     perfil de usuario único (`-env:UserInstallation=...`) para que dos
-     conversiones en paralelo no se peleen.
-  4. Cacheamos y servimos.
+  2. Si el preview ya existe en el storage → lo streameamos.
+  3. Si no, descargamos el documento original a /tmp, corremos
+     `soffice --convert-to pdf` ahí, leemos el PDF y lo subimos al storage
+     bajo la key del preview. Limpiamos los tmps.
+  4. La próxima vez es cache hit directo.
 
 Adicionalmente, el endpoint de upload dispara `ensure_preview_pdf` en
 background como fire-and-forget, así los documentos nuevos ya tienen preview
@@ -20,17 +23,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 import shutil
 import tempfile
 from pathlib import Path
 from uuid import UUID
 
+from bovapp.services import object_storage
+
 logger = logging.getLogger(__name__)
 
-# Cache persistente, paralelo a DOCUMENTS_BASE. NO expira (lo limpiamos solo al
-# borrar el documento original).
-PREVIEWS_BASE = Path("/app/data/document_previews")
-PREVIEWS_BASE.mkdir(parents=True, exist_ok=True)
+# Prefijo en el bucket para los previews cacheados (separados del documento
+# original que vive bajo `documents/`).
+_PREVIEW_PREFIX = "document_previews"
 
 # Extensiones para las que LibreOffice produce un PDF útil.
 PDF_CONVERTIBLE_EXTS = {
@@ -53,125 +58,172 @@ def is_convertible(extension: str) -> bool:
     return extension.lower().lstrip(".") in PDF_CONVERTIBLE_EXTS
 
 
-def get_preview_pdf_path(document_id: int, user_id: UUID | str) -> Path:
-    """Path en disco donde vive (o vivirá) el preview cacheado."""
-    return PREVIEWS_BASE / str(user_id) / f"{document_id}.pdf"
+def _preview_key(document_id: int, user_id: UUID | str) -> str:
+    """Key en el object storage donde vive (o vivirá) el preview cacheado."""
+    return f"{_PREVIEW_PREFIX}/{user_id}/{document_id}.pdf"
+
+
+async def stream_preview_pdf(document_id: int, user_id: UUID | str):
+    """Stream del preview cacheado para `StreamingResponse`. Lanza
+    FileNotFoundError si no existe."""
+    return await object_storage.stream(_preview_key(document_id, user_id))
+
+
+async def preview_exists(document_id: int, user_id: UUID | str) -> bool:
+    return await object_storage.exists(_preview_key(document_id, user_id))
 
 
 async def ensure_preview_pdf(
     *,
     document_id: int,
     user_id: UUID | str,
-    source_path: Path,
+    source_rel_path: str,
     extension: str,
-) -> Path | None:
-    """Devuelve el path al PDF cacheado; lo genera si no existe.
+) -> bool:
+    """Garantiza que existe el PDF preview en el storage. Lo genera si no.
 
-    Retorna None si:
+    Devuelve True si al final hay un preview disponible (sea pre-existente o
+    recién generado), False si:
       - La extensión no es convertible.
-      - El archivo fuente no existe.
+      - El archivo fuente no existe en el storage.
       - La conversión de soffice falla (archivo corrupto, timeout, etc.).
     """
     ext = extension.lower().lstrip(".")
     if ext not in PDF_CONVERTIBLE_EXTS:
-        return None
-    if not source_path.exists():
-        return None
+        return False
 
-    out_path = get_preview_pdf_path(document_id, user_id)
-    # Fast-path: ya existe.
-    if out_path.exists() and out_path.stat().st_size > 0:
-        return out_path
+    preview_key = _preview_key(document_id, user_id)
+
+    # Fast-path: ya existe en el storage.
+    if await object_storage.exists(preview_key):
+        return True
 
     lock = _locks.setdefault(document_id, asyncio.Lock())
     async with lock:
         # Re-check después de tomar el lock — otra coroutine pudo haberlo hecho.
-        if out_path.exists() and out_path.stat().st_size > 0:
-            return out_path
+        if await object_storage.exists(preview_key):
+            return True
 
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # soffice usa un perfil de usuario; si dos instancias usan el MISMO
-        # perfil al mismo tiempo, una falla. Le damos a cada conversión un
-        # perfil temporal único.
-        profile_dir = Path(
-            tempfile.mkdtemp(prefix="soffice_profile_", dir="/tmp")
-        )
-        profile_uri = f"file://{profile_dir}"
-
-        # soffice genera el PDF en `outdir` con el nombre base del input,
-        # cambiando solo la extensión. Como nuestro source es `{document_id}.{ext}`,
-        # el PDF generado será `{document_id}.pdf` — coincide con out_path. ✓
-        cmd = [
-            "soffice",
-            f"-env:UserInstallation={profile_uri}",
-            "--headless",
-            "--convert-to", "pdf",
-            "--outdir", str(out_path.parent),
-            str(source_path),
-        ]
+        # Necesitamos el archivo ORIGINAL en disco local para que soffice lo lea.
+        # Si el backend es R2 esto descarga a /tmp; si es local, devuelve el
+        # path real sin copiar.
+        from bovapp.services.documents_storage import checkout_document_file
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+            async with checkout_document_file(source_rel_path) as source_path:
+                pdf_bytes = await _run_libreoffice_to_pdf(
+                    source_path, document_id, ext
+                )
+        except FileNotFoundError:
+            logger.warning(
+                "Documento fuente no encontrado en storage: %s (doc=%s)",
+                source_rel_path, document_id,
             )
-            try:
-                stdout, stderr = await asyncio.wait_for(
-                    proc.communicate(), timeout=_SOFFICE_TIMEOUT
-                )
-            except asyncio.TimeoutError:
-                proc.kill()
-                logger.warning(
-                    "soffice timeout convirtiendo doc=%s ext=%s",
-                    document_id, ext,
-                )
-                return None
+            return False
 
-            if proc.returncode != 0:
-                logger.warning(
-                    "soffice fallo (rc=%s) convirtiendo doc=%s ext=%s: %s",
-                    proc.returncode, document_id, ext,
-                    (stderr or b"").decode(errors="ignore")[:300],
-                )
-                return None
+        if pdf_bytes is None:
+            return False
 
-            if not out_path.exists() or out_path.stat().st_size == 0:
-                logger.warning(
-                    "soffice rc=0 pero no se generó %s (stdout=%s)",
-                    out_path,
-                    (stdout or b"").decode(errors="ignore")[:200],
-                )
-                return None
-
-            return out_path
+        # Subir el PDF preview al object storage para futuras lecturas.
+        try:
+            await object_storage.put_bytes(
+                preview_key, pdf_bytes, content_type="application/pdf"
+            )
         except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "Error inesperado convirtiendo doc=%s ext=%s: %s",
-                document_id, ext, exc,
+                "Generé el preview pero falló el upload al storage (doc=%s): %s",
+                document_id, exc,
+            )
+            return False
+
+        return True
+
+
+async def _run_libreoffice_to_pdf(
+    source_path: Path, document_id: int, ext: str
+) -> bytes | None:
+    """Corre `soffice --convert-to pdf` y devuelve los bytes del PDF resultante.
+    None si falla."""
+    out_dir = Path(tempfile.mkdtemp(prefix="bovapp_preview_", dir="/tmp"))
+    # soffice usa un perfil de usuario; si dos instancias usan el MISMO
+    # perfil al mismo tiempo, una falla. Le damos a cada conversión un
+    # perfil temporal único.
+    profile_dir = Path(tempfile.mkdtemp(prefix="soffice_profile_", dir="/tmp"))
+    profile_uri = f"file://{profile_dir}"
+
+    # soffice genera el PDF en `outdir` con el nombre base del input,
+    # cambiando solo la extensión.
+    out_pdf = out_dir / f"{source_path.stem}.pdf"
+
+    cmd = [
+        "soffice",
+        f"-env:UserInstallation={profile_uri}",
+        "--headless",
+        "--convert-to", "pdf",
+        "--outdir", str(out_dir),
+        str(source_path),
+    ]
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(), timeout=_SOFFICE_TIMEOUT
+            )
+        except asyncio.TimeoutError:
+            proc.kill()
+            logger.warning(
+                "soffice timeout convirtiendo doc=%s ext=%s",
+                document_id, ext,
             )
             return None
-        finally:
-            shutil.rmtree(profile_dir, ignore_errors=True)
+
+        if proc.returncode != 0:
+            logger.warning(
+                "soffice fallo (rc=%s) convirtiendo doc=%s ext=%s: %s",
+                proc.returncode, document_id, ext,
+                (stderr or b"").decode(errors="ignore")[:300],
+            )
+            return None
+
+        if not out_pdf.exists() or out_pdf.stat().st_size == 0:
+            logger.warning(
+                "soffice rc=0 pero no se generó %s (stdout=%s)",
+                out_pdf,
+                (stdout or b"").decode(errors="ignore")[:200],
+            )
+            return None
+
+        return out_pdf.read_bytes()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Error inesperado convirtiendo doc=%s ext=%s: %s",
+            document_id, ext, exc,
+        )
+        return None
+    finally:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        shutil.rmtree(profile_dir, ignore_errors=True)
 
 
-def delete_preview_pdf(document_id: int, user_id: UUID | str) -> bool:
-    """Borra el PDF cacheado si existe. True si se borró algo."""
-    out_path = get_preview_pdf_path(document_id, user_id)
-    if out_path.exists():
-        out_path.unlink(missing_ok=True)
+async def delete_preview_pdf(document_id: int, user_id: UUID | str) -> bool:
+    """Borra el PDF cacheado del storage. True si se borró algo."""
+    deleted = await object_storage.delete(_preview_key(document_id, user_id))
+    if deleted:
         # Limpiamos también el lock huérfano
         _locks.pop(document_id, None)
-        return True
-    return False
+    return deleted
 
 
 def schedule_preview_generation(
     *,
     document_id: int,
     user_id: UUID | str,
-    source_path: Path,
+    source_rel_path: str,
     extension: str,
 ) -> None:
     """Dispara la generación del preview en background (fire-and-forget).
@@ -187,7 +239,7 @@ def schedule_preview_generation(
             await ensure_preview_pdf(
                 document_id=document_id,
                 user_id=user_id,
-                source_path=source_path,
+                source_rel_path=source_rel_path,
                 extension=extension,
             )
         except Exception as exc:  # noqa: BLE001
@@ -197,3 +249,10 @@ def schedule_preview_generation(
             )
 
     asyncio.create_task(_run())
+
+
+# Para satisfacer call sites legacy que importaban este helper. Las APIs
+# nuevas reciben rel_path en vez de Path local — pero el frontend del módulo
+# Documents nunca lee esto directamente.
+def _mime_for_extension(ext: str) -> str:
+    return mimetypes.guess_type(f"x.{ext}")[0] or "application/octet-stream"

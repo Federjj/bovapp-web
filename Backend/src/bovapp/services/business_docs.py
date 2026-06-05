@@ -41,9 +41,8 @@ class BusinessDocError(Exception):
     """Falla al generar un documento de negocio."""
 
 
-# Path donde el endpoint /api/business/profile/letterhead guarda los archivos.
-# El mismo que usa business.py — ver ASSETS_BASE allí.
-ASSETS_BASE = Path("/app/data/business_assets")
+# Los letterheads viven ahora en el object storage (R2 en prod, disco local en
+# dev) bajo la key `business_assets/{user_id}/...`. Ver `business_assets.py`.
 
 # ──────────────────────── Public API ────────────────────────
 
@@ -84,7 +83,7 @@ async def generate_business_document(
     if not formats_set:
         return result
 
-    letterhead = _resolve_letterhead(business_profile)
+    letterhead = await _resolve_letterhead(business_profile)
 
     # 1) Generar DOCX (fuente de verdad)
     try:
@@ -108,7 +107,7 @@ async def generate_business_document(
     #    el DOCX ya está OK para descargar.
     if "pdf" in formats_set:
         try:
-            if letterhead.kind == "pdf" and letterhead.abs_path is not None:
+            if letterhead.kind == "pdf" and letterhead.letterhead_bytes is not None:
                 result.pdf_bytes = await _build_pdf_playwright(
                     content_markdown, business_profile, letterhead
                 )
@@ -129,7 +128,11 @@ class _Letterhead:
     """Información resuelta de la hoja membretada del user."""
 
     kind: Literal["docx", "pdf", "none"]
-    abs_path: Path | None = None
+    # Bytes originales del archivo letterhead (PDF o DOCX). En lugar de un Path
+    # local porque ahora vive en el object storage (R2 en prod). Para los
+    # subprocesos que necesitan un archivo en disco (LibreOffice, Playwright
+    # overlay con pypdf trabajando en memoria), los volcamos a un tmp puntual.
+    letterhead_bytes: bytes | None = None
     # Si kind == "pdf", recortamos la primera página rasterizada en:
     #   - header_png: parte superior (banner típico de logo + datos empresa)
     #   - footer_png: parte inferior (datos de contacto / pie)
@@ -144,32 +147,41 @@ class _Letterhead:
     footer_height_cm: float = 2.5
 
 
-def _resolve_letterhead(bp: Any) -> _Letterhead:
+async def _resolve_letterhead(bp: Any) -> _Letterhead:
+    """Lee el letterhead del usuario desde el object storage y arma la
+    estructura `_Letterhead` con bytes + (si es PDF) recortes rasterizados."""
     letterhead_path = getattr(bp, "letterhead_path", None) if bp else None
     letterhead_mime = getattr(bp, "letterhead_mime", None) if bp else None
     if not letterhead_path:
         return _Letterhead(kind="none")
 
-    abs_path = ASSETS_BASE / letterhead_path
-    if not abs_path.exists():
+    from bovapp.services.business_assets import read_business_asset
+
+    try:
+        data = await read_business_asset(letterhead_path)
+    except FileNotFoundError:
         logger.warning(
-            "BusinessProfile.letterhead_path=%s no existe en disco. "
+            "BusinessProfile.letterhead_path=%s no existe en el storage. "
             "Generando sin membretado.",
             letterhead_path,
         )
         return _Letterhead(kind="none")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudo leer letterhead %s: %s", letterhead_path, exc)
+        return _Letterhead(kind="none")
 
-    if letterhead_mime == "application/pdf" or abs_path.suffix.lower() == ".pdf":
-        return _rasterize_pdf_letterhead(abs_path)
+    ext = Path(letterhead_path).suffix.lower()
+    if letterhead_mime == "application/pdf" or ext == ".pdf":
+        return _rasterize_pdf_letterhead(data)
 
-    if abs_path.suffix.lower() == ".docx":
-        return _Letterhead(kind="docx", abs_path=abs_path)
+    if ext == ".docx":
+        return _Letterhead(kind="docx", letterhead_bytes=data)
 
     logger.warning("letterhead_mime desconocido: %s", letterhead_mime)
     return _Letterhead(kind="none")
 
 
-def _rasterize_pdf_letterhead(abs_path: Path) -> _Letterhead:
+def _rasterize_pdf_letterhead(letterhead_bytes: bytes) -> _Letterhead:
     """Toma la primera página del PDF letterhead y la recorta en dos imágenes:
     header (parte superior) y footer (parte inferior). Las zonas centrales
     quedan fuera — es donde irá nuestro contenido.
@@ -186,7 +198,7 @@ def _rasterize_pdf_letterhead(abs_path: Path) -> _Letterhead:
         import fitz  # PyMuPDF (lazy)
         from PIL import Image
 
-        doc = fitz.open(abs_path)
+        doc = fitz.open(stream=letterhead_bytes, filetype="pdf")
         page = doc.load_page(0)
         # Renderizamos a 200 DPI para nitidez. A4 a 200 DPI ≈ 1654×2339 px.
         zoom = 200 / 72  # 72 DPI default → 200 DPI
@@ -216,7 +228,7 @@ def _rasterize_pdf_letterhead(abs_path: Path) -> _Letterhead:
 
         return _Letterhead(
             kind="pdf",
-            abs_path=abs_path,
+            letterhead_bytes=letterhead_bytes,
             header_png=header_buf.getvalue(),
             footer_png=footer_buf.getvalue(),
             page_width_cm=page_w_cm,
@@ -249,8 +261,8 @@ def _build_docx(md: str, bp: Any, letterhead: _Letterhead) -> bytes:
 
     - **sin letterhead**: Document() limpio + header de texto.
     """
-    if letterhead.kind == "docx" and letterhead.abs_path is not None:
-        return _build_docx_from_letterhead_xml(letterhead.abs_path, md)
+    if letterhead.kind == "docx" and letterhead.letterhead_bytes is not None:
+        return _build_docx_from_letterhead_xml(letterhead.letterhead_bytes, md)
 
     from docx import Document
     from docx.shared import Cm
@@ -296,7 +308,7 @@ _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _NSMAP = {"w": _W_NS}
 
 
-def _build_docx_from_letterhead_xml(letterhead_path: Path, md: str) -> bytes:
+def _build_docx_from_letterhead_xml(letterhead_bytes: bytes, md: str) -> bytes:
     """Genera el DOCX preservando EXACTAMENTE el letterhead original.
 
     Pasos:
@@ -313,7 +325,7 @@ def _build_docx_from_letterhead_xml(letterhead_path: Path, md: str) -> bytes:
 
     from lxml import etree
 
-    src_bytes = letterhead_path.read_bytes()
+    src_bytes = letterhead_bytes
 
     with zipfile.ZipFile(io.BytesIO(src_bytes), "r") as src_zip:
         # 1) Parsear document.xml
@@ -1039,9 +1051,9 @@ async def _build_pdf_playwright(md: str, bp: Any, letterhead: _Letterhead) -> by
             await browser.close()
 
     # Overlay del letterhead PDF como background
-    if letterhead.abs_path is not None:
+    if letterhead.letterhead_bytes is not None:
         try:
-            pdf_bytes = _overlay_letterhead_pdf(pdf_bytes, letterhead.abs_path)
+            pdf_bytes = _overlay_letterhead_pdf(pdf_bytes, letterhead.letterhead_bytes)
         except Exception as exc:
             logger.warning("Overlay letterhead PDF falló (pdf sin background): %s", exc)
     return pdf_bytes
@@ -1182,7 +1194,7 @@ def _html_escape(s: str) -> str:
     )
 
 
-def _overlay_letterhead_pdf(content_pdf: bytes, letterhead_pdf_path: Path) -> bytes:
+def _overlay_letterhead_pdf(content_pdf: bytes, letterhead_bytes: bytes) -> bytes:
     """Pone el letterhead PDF como BACKGROUND de TODAS las páginas del contenido.
 
     Usa la primera página del letterhead como fondo de cada página del doc.
@@ -1197,7 +1209,6 @@ def _overlay_letterhead_pdf(content_pdf: bytes, letterhead_pdf_path: Path) -> by
     """
     from pypdf import PdfReader, PdfWriter
 
-    letterhead_bytes = letterhead_pdf_path.read_bytes()
     # Sanity check: que el letterhead tenga al menos 1 página
     if not PdfReader(io.BytesIO(letterhead_bytes)).pages:
         return content_pdf

@@ -1,55 +1,89 @@
-"""Storage de documentos (Fase 10.1).
+"""Storage de documentos (Fase 10.1, migrado a object_storage en Fase 16).
 
 Diferencia con `pdf_uploads`:
   - `pdf_uploads` guarda en `/tmp` con TTL 1h (uploads temporales del chat).
-  - `documents_storage` guarda en `/app/data/documents/{user_id}/{id}.{ext}`
-    SIN expirar — son los documentos persistentes del módulo "Documentos".
+  - `documents_storage` guarda en el object storage configurado (R2 en prod,
+    disco local en dev) bajo la key `documents/{user_id}/{id}.{ext}`. NO expira.
 
 Reutilizamos los extractores de texto de `pdf_uploads` para no duplicar lógica:
   - PDF/DOCX/PPTX/XLSX/XML → texto extraído al subir (cache en BD).
   - Imagen → no se extrae texto al subir; Sia usa Vision on-demand (Fase 10.3).
+
+API (async):
+  - save_document_file → guarda y devuelve rel_path = "{user_id}/{id}.{ext}"
+  - read_document_bytes / stream_document → lee
+  - delete_document_file → borra
+  - checkout_document_file → context manager con Path local (LibreOffice etc.)
 """
 from __future__ import annotations
 
 import logging
+import mimetypes
 from pathlib import Path
+from typing import AsyncIterator
+
+from bovapp.services import object_storage
 
 logger = logging.getLogger(__name__)
 
-# Disco persistente, dentro del volumen /app/data del container. NO expira.
-DOCUMENTS_BASE = Path("/app/data/documents")
-DOCUMENTS_BASE.mkdir(parents=True, exist_ok=True)
+# Prefijo en el bucket — separa documentos del usuario de otros dominios
+# (invoices, business_assets, previews). La key completa es:
+#   documents/{user_id}/{document_id}.{ext}
+_KEY_PREFIX = "documents"
 
 # Extensiones de imagen que NO procesamos al subir (Vision se hace después).
 _IMAGE_EXTS = {"jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp"}
 
 
-def save_document_file(
+def _key(rel_path: str) -> str:
+    """Construye la key final del object storage. rel_path es lo que vive en BD
+    (`{user_id}/{id}.{ext}`)."""
+    return f"{_KEY_PREFIX}/{rel_path}"
+
+
+async def save_document_file(
     *, user_id: str, document_id: int, content: bytes, extension: str
 ) -> str:
-    """Guarda el archivo original y devuelve el path RELATIVO a DOCUMENTS_BASE
-    (ej. "{user_id}/123.pdf"). El path absoluto se construye con
-    `DOCUMENTS_BASE / rel_path`."""
-    user_dir = DOCUMENTS_BASE / str(user_id)
-    user_dir.mkdir(parents=True, exist_ok=True)
+    """Guarda el archivo original y devuelve el path RELATIVO (sin prefijo de
+    backend) — el formato es "{user_id}/{document_id}.{ext}" y es lo que se
+    persiste en la columna `Document.file_path`."""
     safe_ext = (extension or "bin").lstrip(".").lower()
     rel_path = f"{user_id}/{document_id}.{safe_ext}"
-    (DOCUMENTS_BASE / rel_path).write_bytes(content)
+    content_type, _ = mimetypes.guess_type(f"x.{safe_ext}")
+    await object_storage.put_bytes(
+        _key(rel_path),
+        content,
+        content_type=content_type or "application/octet-stream",
+    )
     return rel_path
 
 
-def get_document_file_path(rel_path: str) -> Path:
-    """Path absoluto a un archivo de documento dado el rel_path persistido."""
-    return DOCUMENTS_BASE / rel_path
+async def read_document_bytes(rel_path: str) -> bytes:
+    """Devuelve el contenido completo del archivo. Lanza FileNotFoundError
+    si no existe."""
+    return await object_storage.get_bytes(_key(rel_path))
 
 
-def delete_document_file(rel_path: str) -> bool:
-    """Borra el archivo del disco. True si existía."""
-    abs_path = DOCUMENTS_BASE / rel_path
-    if abs_path.exists():
-        abs_path.unlink(missing_ok=True)
-        return True
-    return False
+async def stream_document(rel_path: str) -> AsyncIterator[bytes]:
+    """Generator async de chunks — para `StreamingResponse`."""
+    return await object_storage.stream(_key(rel_path))
+
+
+async def delete_document_file(rel_path: str) -> bool:
+    """Borra el archivo. True si existía."""
+    return await object_storage.delete(_key(rel_path))
+
+
+def checkout_document_file(rel_path: str):
+    """Context manager async que entrega un Path local al archivo. En local
+    backend devuelve el path real (zero copy); en R2 descarga a /tmp y limpia
+    al salir.
+
+    Uso (LibreOffice, Playwright, PyMuPDF que toman archivos del FS):
+        async with checkout_document_file(doc.file_path) as path:
+            subprocess.run(["soffice", str(path), ...])
+    """
+    return object_storage.checkout(_key(rel_path))
 
 
 def normalize_extension(filename: str, mime: str | None = None) -> str:

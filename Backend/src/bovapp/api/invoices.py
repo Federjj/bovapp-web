@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,10 +49,10 @@ from bovapp.services.invoices import (
     InvoiceProcessingError,
     analyze_invoice,
     delete_invoice_file,
-    get_invoice_file_path,
     register_invoice_as_expense,
     register_invoice_as_income,
     save_invoice_file,
+    stream_invoice,
 )
 from bovapp.services.invoices import _file_kind_from_mime  # type: ignore[attr-defined]
 
@@ -341,7 +341,7 @@ async def upload_invoice(
     await db.flush()  # asigna invoice.id
 
     # 2) Guardar el archivo en disco persistente.
-    rel_path = save_invoice_file(
+    rel_path = await save_invoice_file(
         user_id=str(current_user.id),
         invoice_id=invoice.id,
         content=content,
@@ -472,7 +472,7 @@ async def attach_invoice_to_expense(
     # Si estamos reemplazando, borramos la factura anterior (fila + archivo).
     if existing is not None:
         if existing.file_path:
-            delete_invoice_file(existing.file_path)
+            await delete_invoice_file(existing.file_path)
         await db.delete(existing)
         await db.flush()
 
@@ -494,7 +494,7 @@ async def attach_invoice_to_expense(
     db.add(invoice)
     await db.flush()
 
-    rel_path = save_invoice_file(
+    rel_path = await save_invoice_file(
         user_id=str(current_user.id),
         invoice_id=invoice.id,
         content=content,
@@ -590,7 +590,7 @@ async def attach_invoice_to_income(
 
     if existing is not None:
         if existing.file_path:
-            delete_invoice_file(existing.file_path)
+            await delete_invoice_file(existing.file_path)
         await db.delete(existing)
         await db.flush()
 
@@ -611,7 +611,7 @@ async def attach_invoice_to_income(
     db.add(invoice)
     await db.flush()
 
-    rel_path = save_invoice_file(
+    rel_path = await save_invoice_file(
         user_id=str(current_user.id),
         invoice_id=invoice.id,
         content=content,
@@ -684,7 +684,7 @@ async def link_invoice_to_expense(
             )
         # Reemplazar: borrar la anterior (fila + archivo) antes de vincular.
         if other.file_path:
-            delete_invoice_file(other.file_path)
+            await delete_invoice_file(other.file_path)
         await db.delete(other)
         await db.flush()
     invoice.expense_id = expense.id
@@ -736,7 +736,7 @@ async def link_invoice_to_income(
                 f"Este ingreso ya tiene una factura vinculada (#{other.id}).",
             )
         if other.file_path:
-            delete_invoice_file(other.file_path)
+            await delete_invoice_file(other.file_path)
         await db.delete(other)
         await db.flush()
     invoice.extra_income_id = income.id
@@ -858,20 +858,27 @@ async def get_invoice_file(
     invoice_id: int,
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> FileResponse:
-    """Devuelve el archivo original (imagen/PDF/XML) para preview/descarga."""
+) -> StreamingResponse:
+    """Devuelve el archivo original (imagen/PDF/XML) para preview/descarga.
+
+    Streamea desde el object storage (R2 en prod, disco local en dev) — el
+    cliente nunca habla directo con R2, mantenemos el control de auth.
+    """
     invoice = await _get_owned_invoice(invoice_id, current_user, db)
-    abs_path = get_invoice_file_path(invoice.file_path)
-    if not abs_path.exists():
+    if not invoice.file_path:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "El archivo original ya no está disponible"
         )
+    try:
+        chunks = await stream_invoice(invoice.file_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "El archivo original ya no está disponible"
+        ) from exc
     # `inline` para que el browser lo MUESTRE (imagen/PDF) en vez de descargarlo.
-    # Sin pasar `filename` a FileResponse (que forzaría attachment) — seteamos el
-    # Content-Disposition a mano.
     safe_name = invoice.original_filename.replace('"', "")
-    return FileResponse(
-        path=str(abs_path),
+    return StreamingResponse(
+        chunks,
         media_type=invoice.file_mime or "application/octet-stream",
         headers={
             "Content-Disposition": f'inline; filename="{safe_name}"',
@@ -1015,6 +1022,6 @@ async def delete_invoice(
     # Borrar el archivo físico después del commit (best-effort).
     if rel_path:
         try:
-            delete_invoice_file(rel_path)
-        except OSError as exc:
+            await delete_invoice_file(rel_path)
+        except Exception as exc:  # noqa: BLE001
             logger.warning("No pude borrar el archivo de factura %s: %s", rel_path, exc)

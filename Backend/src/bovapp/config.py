@@ -60,6 +60,33 @@ class Settings(BaseSettings):
     bootstrap_admin_password: str = ""
     bootstrap_admin_display_name: str = "Admin"
 
+    # === Fase 16: Object Storage (R2 en prod, disco local en dev) ===
+    # "local" → disco en /app/data (default, ideal para dev local)
+    # "r2"    → Cloudflare R2 (o cualquier S3-compatible) — para prod
+    storage_backend: str = "local"
+    # Base local cuando storage_backend="local". Sin trailing slash.
+    storage_local_base: str = "/app/data"
+    # Credenciales R2 (solo necesarias cuando storage_backend="r2"):
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = ""
+    # Endpoint S3 API de R2. Cloudflare lo da en el dashboard del API token.
+    # Formato típico: https://<account_id>.r2.cloudflarestorage.com
+    # Si está vacío y r2_account_id está seteado, lo derivamos solos.
+    r2_endpoint_url: str = ""
+    # Región S3. R2 es agnóstico; usar "auto".
+    r2_region: str = "auto"
+
+    @property
+    def r2_endpoint(self) -> str:
+        """Endpoint efectivo: el explícito si existe, sino derivado del account_id."""
+        if self.r2_endpoint_url:
+            return self.r2_endpoint_url
+        if self.r2_account_id:
+            return f"https://{self.r2_account_id}.r2.cloudflarestorage.com"
+        return ""
+
     # === Fase 6: Facturas (OCR) ===
     # Modelo de Vision para el OCR de facturas (imagen/PDF escaneado).
     openai_vision_model: str = "gpt-4o"

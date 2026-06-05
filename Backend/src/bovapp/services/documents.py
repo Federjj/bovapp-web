@@ -104,12 +104,7 @@ _env.filters["as_list"] = _as_list
 # ============================== Logo del usuario (BusinessProfile) ==============================
 
 
-# Mismo path que usa api/business.py para subir logos. Lo importamos por valor
-# (no `from bovapp.api.business import ASSETS_BASE`) para evitar import cíclico.
-_BUSINESS_ASSETS_BASE = Path("/app/data/business_assets")
-
-
-def load_logo_data_url(business_profile: Any) -> str | None:
+async def load_logo_data_url(business_profile: Any) -> str | None:
     """Lee el logo del usuario (si lo tiene cargado en su BusinessProfile) y
     lo devuelve como data URL base64. Devuelve None si no hay logo o si el
     archivo no existe.
@@ -117,29 +112,31 @@ def load_logo_data_url(business_profile: Any) -> str | None:
     Esto permite que los templates HTML embeban el logo del usuario sin
     depender de URLs autenticadas — funciona en preview (iframe), PDF
     (Playwright) y PPTX editable (dom-to-pptx).
+
+    Async porque ahora el backend de storage puede ser R2 (Fase 16).
     """
     if business_profile is None:
         return None
     logo_path = getattr(business_profile, "logo_path", None)
     if not logo_path:
         return None
-    abs_path = _BUSINESS_ASSETS_BASE / logo_path
-    if not abs_path.exists():
+    from bovapp.services.business_assets import read_business_asset
+
+    try:
+        data = await read_business_asset(logo_path)
+    except FileNotFoundError:
         logger.warning(
-            "BusinessProfile.logo_path=%s no existe en disco. "
+            "BusinessProfile.logo_path=%s no existe en el storage. "
             "Slides se generan sin logo.",
             logo_path,
         )
         return None
-    mime, _ = mimetypes.guess_type(str(abs_path))
-    if mime is None:
-        # Fallback razonable: la mayoría de logos son PNG/JPG
-        mime = "image/png"
-    try:
-        data = abs_path.read_bytes()
-    except OSError as exc:
-        logger.warning("No se pudo leer logo %s: %s", abs_path, exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudo leer logo %s: %s", logo_path, exc)
         return None
+    mime, _ = mimetypes.guess_type(logo_path)
+    if mime is None:
+        mime = "image/png"
     b64 = base64.b64encode(data).decode("ascii")
     return f"data:{mime};base64,{b64}"
 

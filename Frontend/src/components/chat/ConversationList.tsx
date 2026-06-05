@@ -16,12 +16,12 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Conversation } from "@/lib/types";
 import { useIsMobile } from "@/lib/useMediaQuery";
+import SiaOrb from "@/components/SiaOrb";
 import Tooltip from "@/components/Tooltip";
 
 const STORAGE_KEY = "bov_chat_sidebar_collapsed";
@@ -199,11 +199,9 @@ function ExpandedContent({
         )}
         {data?.length === 0 && (
           <div className="text-center px-4 py-8 text-fg-3">
-            <Sparkles
-              size={20}
-              className="mx-auto mb-2 text-brand opacity-50"
-              strokeWidth={2.2}
-            />
+            <div className="mx-auto mb-2 opacity-50 w-[22px] h-[22px] grid place-items-center">
+              <SiaOrb size={22} />
+            </div>
             <div className="text-[12.5px] leading-snug italic">
               Aún no hay conversaciones. <br />
               Empieza una arriba.
@@ -249,11 +247,9 @@ function ExpandedContent({
                       aria-hidden
                     />
                   )}
-                  <Sparkles
-                    size={13}
-                    strokeWidth={2.2}
-                    className={`flex-none mt-[3px] ${isActive ? "text-brand" : "text-fg-3 group-hover:text-fg-2"}`}
-                  />
+                  <div className="flex-none mt-[2px]">
+                    <SiaOrb size={14} />
+                  </div>
                   <div className="flex-1 min-w-0">
                     <div
                       className={`text-[13px] leading-snug truncate ${

@@ -8,30 +8,28 @@ from __future__ import annotations
 import logging
 import mimetypes
 import os
-from pathlib import Path
-from typing import Any, Literal
-
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import Response
-from pydantic import BaseModel, Field, constr
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, constr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import get_db
 from bovapp.models import REGIMENES_TRIBUTARIOS, BusinessProfile, User
+from bovapp.services import object_storage
 from bovapp.services.auth import get_current_user, require_csrf
+from bovapp.services.business_assets import (
+    assets_key,
+    delete_business_asset,
+    stream_business_asset,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-
-# Path persistente para los assets (logo + hoja membretada). Persistente
-# (NO /tmp) porque sobreviven reinicio de container.
-ASSETS_BASE = Path("/app/data/business_assets")
-ASSETS_BASE.mkdir(parents=True, exist_ok=True)
 
 # Tipos aceptados
 ALLOWED_LOGO_MIMES = {"image/png", "image/jpeg", "image/svg+xml", "image/webp"}
@@ -200,22 +198,27 @@ async def upload_logo(
         )
 
     bp = await _get_or_create_profile(db, current_user)
-    user_dir = ASSETS_BASE / str(bp.user_id)
-    user_dir.mkdir(parents=True, exist_ok=True)
 
     # Determinar extensión: del filename o del MIME
     ext = (
         os.path.splitext(file.filename or "")[1].lower()
         or mimetypes.guess_extension(file.content_type or "") or ".bin"
     )
-    # Si había logo anterior con otra extensión, borrarlo para no acumular
-    if bp.logo_path:
-        old = ASSETS_BASE / bp.logo_path
-        if old.exists() and old != user_dir / f"logo{ext}":
-            old.unlink(missing_ok=True)
 
     rel_path = f"{bp.user_id}/logo{ext}"
-    (ASSETS_BASE / rel_path).write_bytes(data)
+
+    # Si había logo anterior con OTRA extensión, borrarlo para no acumular.
+    if bp.logo_path and bp.logo_path != rel_path:
+        try:
+            await delete_business_asset(bp.logo_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("No pude borrar logo anterior %s: %s", bp.logo_path, exc)
+
+    await object_storage.put_bytes(
+        assets_key(rel_path),
+        data,
+        content_type=file.content_type or "application/octet-stream",
+    )
     bp.logo_path = rel_path
     await db.commit()
     await db.refresh(bp)
@@ -226,17 +229,20 @@ async def upload_logo(
 async def download_logo(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> Response:
-    """Sirve el logo de la empresa."""
+) -> StreamingResponse:
+    """Sirve el logo de la empresa (stream desde el object storage)."""
     bp = await _get_or_create_profile(db, current_user)
     if not bp.logo_path:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sin logo cargado")
-    path = ASSETS_BASE / bp.logo_path
-    if not path.exists():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo del logo no encontrado en disco")
-    mime, _ = mimetypes.guess_type(str(path))
-    return Response(
-        content=path.read_bytes(),
+    mime, _ = mimetypes.guess_type(bp.logo_path)
+    try:
+        chunks = await stream_business_asset(bp.logo_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Archivo del logo no encontrado"
+        ) from exc
+    return StreamingResponse(
+        chunks,
         media_type=mime or "application/octet-stream",
         headers={"Cache-Control": "private, max-age=600"},
     )
@@ -250,11 +256,16 @@ async def download_logo(
 async def delete_logo(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> Response:
+) -> "StreamingResponse | None":
     """Elimina el logo del perfil."""
+    from fastapi import Response
+
     bp = await _get_or_create_profile(db, current_user)
     if bp.logo_path:
-        (ASSETS_BASE / bp.logo_path).unlink(missing_ok=True)
+        try:
+            await delete_business_asset(bp.logo_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("No pude borrar el logo %s: %s", bp.logo_path, exc)
         bp.logo_path = None
         await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -289,17 +300,23 @@ async def upload_letterhead(
         )
 
     bp = await _get_or_create_profile(db, current_user)
-    user_dir = ASSETS_BASE / str(bp.user_id)
-    user_dir.mkdir(parents=True, exist_ok=True)
 
     ext = ".pdf" if (file.content_type == "application/pdf") else ".docx"
-    if bp.letterhead_path:
-        old = ASSETS_BASE / bp.letterhead_path
-        if old.exists() and old != user_dir / f"letterhead{ext}":
-            old.unlink(missing_ok=True)
-
     rel_path = f"{bp.user_id}/letterhead{ext}"
-    (ASSETS_BASE / rel_path).write_bytes(data)
+
+    if bp.letterhead_path and bp.letterhead_path != rel_path:
+        try:
+            await delete_business_asset(bp.letterhead_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "No pude borrar letterhead anterior %s: %s", bp.letterhead_path, exc
+            )
+
+    await object_storage.put_bytes(
+        assets_key(rel_path),
+        data,
+        content_type=file.content_type or "application/octet-stream",
+    )
     bp.letterhead_path = rel_path
     bp.letterhead_mime = file.content_type
     await db.commit()
@@ -311,19 +328,24 @@ async def upload_letterhead(
 async def download_letterhead(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> Response:
-    """Sirve la hoja membretada."""
+) -> StreamingResponse:
+    """Sirve la hoja membretada (stream desde object storage)."""
     bp = await _get_or_create_profile(db, current_user)
     if not bp.letterhead_path:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Sin hoja membretada cargada")
-    path = ASSETS_BASE / bp.letterhead_path
-    if not path.exists():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo no encontrado en disco")
-    return Response(
-        content=path.read_bytes(),
+    try:
+        chunks = await stream_business_asset(bp.letterhead_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Archivo no encontrado"
+        ) from exc
+    return StreamingResponse(
+        chunks,
         media_type=bp.letterhead_mime or "application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="letterhead{os.path.splitext(bp.letterhead_path)[1]}"',
+            "Content-Disposition": (
+                f'attachment; filename="letterhead{os.path.splitext(bp.letterhead_path)[1]}"'
+            ),
             "Cache-Control": "private, max-age=600",
         },
     )
@@ -337,11 +359,18 @@ async def download_letterhead(
 async def delete_letterhead(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> Response:
+):
     """Elimina la hoja membretada del perfil."""
+    from fastapi import Response
+
     bp = await _get_or_create_profile(db, current_user)
     if bp.letterhead_path:
-        (ASSETS_BASE / bp.letterhead_path).unlink(missing_ok=True)
+        try:
+            await delete_business_asset(bp.letterhead_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "No pude borrar letterhead %s: %s", bp.letterhead_path, exc
+            )
         bp.letterhead_path = None
         bp.letterhead_mime = None
         await db.commit()

@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
-import { Download, FileSpreadsheet, FileText, Receipt, Sparkles } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, Receipt } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import SiaOrb from "@/components/SiaOrb";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage } from "@/lib/types";
 import InvoiceChatCard from "./InvoiceChatCard";
@@ -292,10 +293,11 @@ export default function MessageBubble({
         isUser ? "items-end" : "items-start"
       } ${isUser ? "sm:justify-end" : "sm:justify-start"}`}
     >
-      {/* Avatar Sia — solo para assistant. Sparkles brand con border-brand/15. */}
+      {/* Avatar Sia — solo para assistant. Esfera cristalina con anillo
+          de agua/hielo girando (SiaOrb). Reemplazó al Sparkles original. */}
       {!isUser && (
-        <div className="w-8 h-8 flex-none rounded-full bg-brand-50 border border-brand/15 text-brand grid place-items-center sm:mt-0.5">
-          <Sparkles size={14} strokeWidth={2.3} />
+        <div className="w-8 h-8 flex-none grid place-items-center sm:mt-0.5">
+          <SiaOrb size={28} />
         </div>
       )}
 

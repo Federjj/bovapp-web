@@ -226,13 +226,16 @@ async def try_auto_set_expiry(
     # del original) que no tienen texto digital.
     if (not text_to_analyze or not text_to_analyze.strip()) and doc.file_extension.lower() == "pdf":
         from bovapp.services.documents_storage import (
-            get_document_file_path,
             ocr_pdf_with_vision,
+            read_document_bytes,
         )
-        pdf_path = get_document_file_path(doc.file_path)
-        if pdf_path.exists():
+        try:
+            pdf_bytes = await read_document_bytes(doc.file_path)
+        except FileNotFoundError:
+            pdf_bytes = None
+        if pdf_bytes is not None:
             try:
-                ocr_text = await ocr_pdf_with_vision(pdf_path.read_bytes())
+                ocr_text = await ocr_pdf_with_vision(pdf_bytes)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("OCR Vision falló para doc=%s: %s", document_id, exc)
                 ocr_text = None

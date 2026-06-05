@@ -1034,7 +1034,7 @@ async def _exec_generate_slide_preview(
             select(BusinessProfile).where(BusinessProfile.user_id == user_id)
         )
     ).scalar_one_or_none()
-    logo_data_url = load_logo_data_url(bp)
+    logo_data_url = await load_logo_data_url(bp)
 
     rendered: list[SlidePreviewItem] = []
     for i, slide in enumerate(slides):

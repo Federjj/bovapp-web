@@ -159,6 +159,16 @@ html.warmth-high body::after {
   animation: brand-pulse 3s ease-in-out infinite;
 }
 
+/* SiaOrb — rotación constante del anillo de "agua/hielo" alrededor del
+ * centro tipo dona. 10s linear es suficiente para que se sienta como
+ * movimiento de líquido (no demasiado rápido, no estático). */
+@keyframes sia-orb-spin {
+  to { transform: rotate(360deg); }
+}
+.sia-orb-spin {
+  animation: sia-orb-spin 10s linear infinite;
+}
+
 /* Respect user preference: prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, delete as sa_delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -51,9 +51,9 @@ from bovapp.services.documents_storage import (
     DOCUMENT_MAX_BYTES,
     delete_document_file,
     extract_text_from_document,
-    get_document_file_path,
     normalize_extension,
     save_document_file,
+    stream_document,
 )
 
 logger = logging.getLogger(__name__)
@@ -391,15 +391,15 @@ async def delete_folder(
             for d in docs:
                 if d.file_path:
                     try:
-                        delete_document_file(d.file_path)
-                    except OSError as exc:
+                        await delete_document_file(d.file_path)
+                    except Exception as exc:  # noqa: BLE001
                         logger.warning(
                             "Falló borrar archivo de documento %s: %s", d.id, exc
                         )
                 # Cleanup del preview PDF cacheado (si existe).
                 try:
-                    delete_preview_pdf(d.id, d.user_id)
-                except OSError as exc:
+                    await delete_preview_pdf(d.id, d.user_id)
+                except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "Falló borrar preview PDF de documento %s: %s", d.id, exc
                     )
@@ -599,24 +599,28 @@ async def get_document_file(
     document_id: int,
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> FileResponse:
+) -> StreamingResponse:
     """Sirve el archivo original con `Content-Disposition: inline` para que el
     browser lo MUESTRE (PDF en iframe, imagen en <img>) en vez de descargarlo.
 
-    OJO: NO pasamos `filename=` al constructor de FileResponse — Starlette lo
-    convierte a `attachment; filename=...` y forzaría la descarga. Seteamos el
-    Content-Disposition a mano (igual que `/api/invoices/{id}/file`)."""
+    Streamea desde el object storage (R2 en prod, disco local en dev).
+    """
     doc = await db.get(Document, document_id)
     if doc is None or doc.user_id != current_user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
-    abs_path = get_document_file_path(doc.file_path)
-    if not abs_path.exists():
+    if not doc.file_path:
         raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "Archivo no encontrado en disco"
+            status.HTTP_404_NOT_FOUND, "Archivo no encontrado"
         )
+    try:
+        chunks = await stream_document(doc.file_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "Archivo no encontrado"
+        ) from exc
     safe_name = doc.original_filename.replace('"', "")
-    return FileResponse(
-        path=str(abs_path),
+    return StreamingResponse(
+        chunks,
         media_type=doc.file_mime or "application/octet-stream",
         headers={
             "Content-Disposition": f'inline; filename="{safe_name}"',
@@ -652,16 +656,20 @@ async def get_document_preview_pdf(
     document_id: int,
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> FileResponse:
+) -> StreamingResponse:
     """Devuelve un PDF generado con LibreOffice para preview de Office docs.
 
     Soporta: DOCX, DOC, XLSX, XLS, CSV, PPTX, PPT, ODT, ODS, ODP, RTF.
 
-    El PDF se cachea en disco (`/app/data/document_previews/{user_id}/{id}.pdf`)
-    así la segunda apertura es instantánea. La primera apertura toma ~2-3s.
+    El PDF se cachea en el object storage (R2 en prod, disco local en dev)
+    bajo la key `document_previews/{user_id}/{id}.pdf`, así la segunda
+    apertura es instantánea. La primera apertura toma ~2-3s.
+
     Devuelve 415 si la extensión no es convertible, 502 si la conversión falla
     (archivo corrupto, timeout, etc.). En esos casos el frontend cae al
     preview de texto extraído."""
+    from bovapp.services.document_previews import stream_preview_pdf
+
     doc = await db.get(Document, document_id)
     if doc is None or doc.user_id != current_user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
@@ -672,26 +680,31 @@ async def get_document_preview_pdf(
             f"No generamos preview para .{doc.file_extension}",
         )
 
-    src_path = get_document_file_path(doc.file_path)
-    if not src_path.exists():
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "Archivo no encontrado en disco"
-        )
+    if not doc.file_path:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo no encontrado")
 
-    pdf_path = await ensure_preview_pdf(
+    ok = await ensure_preview_pdf(
         document_id=doc.id,
         user_id=doc.user_id,
-        source_path=src_path,
+        source_rel_path=doc.file_path,
         extension=doc.file_extension,
     )
-    if pdf_path is None:
+    if not ok:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
             "No se pudo generar el preview (archivo corrupto o no compatible)",
         )
 
-    return FileResponse(
-        path=str(pdf_path),
+    try:
+        chunks = await stream_preview_pdf(doc.id, doc.user_id)
+    except FileNotFoundError as exc:
+        # Race condition extrema: el preview existía al chequear pero ya no.
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Preview no disponible"
+        ) from exc
+
+    return StreamingResponse(
+        chunks,
         media_type="application/pdf",
         headers={
             "Content-Disposition": 'inline; filename="preview.pdf"',
@@ -872,15 +885,15 @@ async def upload_document(
             # el mismo `id` para preservar referencias (Sia, links en chat, etc.).
             if existing.file_path:
                 try:
-                    delete_document_file(existing.file_path)
-                except OSError as exc:
+                    await delete_document_file(existing.file_path)
+                except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "No pude borrar archivo viejo al reemplazar doc %s: %s",
                         existing.id, exc,
                     )
             try:
-                delete_preview_pdf(existing.id, existing.user_id)
-            except OSError as exc:
+                await delete_preview_pdf(existing.id, existing.user_id)
+            except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "No pude borrar preview viejo al reemplazar doc %s: %s",
                     existing.id, exc,
@@ -906,7 +919,7 @@ async def upload_document(
             existing.bus_id = bus_id if scope == DocumentScope.UN_BUS else None
 
             # Guardar archivo nuevo (mismo id, posiblemente distinto ext)
-            rel_path = save_document_file(
+            rel_path = await save_document_file(
                 user_id=str(current_user.id),
                 document_id=existing.id,
                 content=content,
@@ -931,7 +944,7 @@ async def upload_document(
             schedule_preview_generation(
                 document_id=doc.id,
                 user_id=doc.user_id,
-                source_path=get_document_file_path(doc.file_path),
+                source_rel_path=doc.file_path,
                 extension=doc.file_extension,
             )
             return await _document_to_read(db, current_user, doc)
@@ -983,7 +996,7 @@ async def upload_document(
     schedule_preview_generation(
         document_id=doc.id,
         user_id=doc.user_id,
-        source_path=get_document_file_path(doc.file_path),
+        source_rel_path=doc.file_path,
         extension=doc.file_extension,
     )
 
@@ -1100,15 +1113,15 @@ async def delete_document(
     # Borrar archivo del disco; la fila va vía la cascade.
     if doc.file_path:
         try:
-            delete_document_file(doc.file_path)
-        except OSError as exc:
+            await delete_document_file(doc.file_path)
+        except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "No pude borrar archivo del documento %s: %s", doc.id, exc
             )
     # Cleanup del preview PDF cacheado (si existe).
     try:
-        delete_preview_pdf(doc.id, doc.user_id)
-    except OSError as exc:
+        await delete_preview_pdf(doc.id, doc.user_id)
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "No pude borrar preview PDF del documento %s: %s", doc.id, exc
         )

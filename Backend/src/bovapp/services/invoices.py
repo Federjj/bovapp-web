@@ -36,40 +36,56 @@ from bovapp.services.llm_clients import LLMError, openai_client
 logger = logging.getLogger(__name__)
 
 # ──────────────────────── Storage ────────────────────────
+#
+# Migrado a object_storage (Fase 16): en dev guarda en disco local
+# (storage_local_base/invoices/...), en prod en Cloudflare R2.
 
-# Path persistente, dentro del volumen /app/data del container. NO expira.
-INVOICES_BASE = Path("/app/data/invoices")
-INVOICES_BASE.mkdir(parents=True, exist_ok=True)
+import mimetypes as _mimetypes
+
+from bovapp.services import object_storage as _object_storage
+
+_KEY_PREFIX = "invoices"
 
 
-def save_invoice_file(
+def _key(rel_path: str) -> str:
+    return f"{_KEY_PREFIX}/{rel_path}"
+
+
+async def save_invoice_file(
     *, user_id: str, invoice_id: int, content: bytes, extension: str
 ) -> str:
-    """Guarda el archivo original y devuelve el path relativo a INVOICES_BASE.
-
-    Ej: extension="jpg" → returns "{user_id}/{invoice_id}.jpg" y
-    guarda en /app/data/invoices/{user_id}/{invoice_id}.jpg
-    """
-    user_dir = INVOICES_BASE / str(user_id)
-    user_dir.mkdir(parents=True, exist_ok=True)
+    """Guarda el archivo original y devuelve el rel_path
+    "{user_id}/{invoice_id}.{ext}". Es lo que se persiste en
+    `Invoice.file_path`."""
     safe_ext = (extension or "bin").lstrip(".").lower()
     rel_path = f"{user_id}/{invoice_id}.{safe_ext}"
-    (INVOICES_BASE / rel_path).write_bytes(content)
+    content_type, _ = _mimetypes.guess_type(f"x.{safe_ext}")
+    await _object_storage.put_bytes(
+        _key(rel_path),
+        content,
+        content_type=content_type or "application/octet-stream",
+    )
     return rel_path
 
 
-def get_invoice_file_path(rel_path: str) -> Path:
-    """Devuelve el path absoluto a un archivo de factura."""
-    return INVOICES_BASE / rel_path
+async def read_invoice_bytes(rel_path: str) -> bytes:
+    """Lee el contenido completo del archivo de factura."""
+    return await _object_storage.get_bytes(_key(rel_path))
 
 
-def delete_invoice_file(rel_path: str) -> bool:
+async def stream_invoice(rel_path: str):
+    """Generator async de chunks — para `StreamingResponse`."""
+    return await _object_storage.stream(_key(rel_path))
+
+
+async def delete_invoice_file(rel_path: str) -> bool:
     """Borra el archivo. Devuelve True si existía."""
-    abs_path = INVOICES_BASE / rel_path
-    if abs_path.exists():
-        abs_path.unlink(missing_ok=True)
-        return True
-    return False
+    return await _object_storage.delete(_key(rel_path))
+
+
+def checkout_invoice_file(rel_path: str):
+    """Context manager async con Path local al archivo (para PyMuPDF/etc)."""
+    return _object_storage.checkout(_key(rel_path))
 
 
 # ──────────────────────── Tipos / utilidades ────────────────────────
@@ -831,8 +847,8 @@ async def cleanup_orphan_invoice_drafts(
     for inv in rows:
         if inv.file_path:
             try:
-                delete_invoice_file(inv.file_path)
-            except OSError as exc:
+                await delete_invoice_file(inv.file_path)
+            except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "No pude borrar el archivo del borrador %s: %s", inv.file_path, exc
                 )

@@ -9,8 +9,8 @@
  *  - "Pensando" indicator: dots → shimmer gradient en texto + dots refinados
  */
 import { motion } from "framer-motion";
-import { Sparkles } from "lucide-react";
 import type { ToolCallSummary } from "@/lib/types";
+import SiaOrb from "@/components/SiaOrb";
 import ToolCallCard from "./ToolCallCard";
 
 export default function PendingTurn({
@@ -27,14 +27,15 @@ export default function PendingTurn({
       transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
       className="flex gap-3 justify-start"
     >
-      {/* Avatar Sia con halo pulse — está activa */}
+      {/* Avatar Sia con halo pulse — está activa. SiaOrb (esfera
+          cristalina con agua/hielo girando) reemplazó al Sparkles. */}
       <div className="relative w-8 h-8 flex-none mt-0.5">
         <span
           className="absolute inset-0 rounded-full border-2 border-brand/40 animate-brand-pulse pointer-events-none"
           aria-hidden
         />
-        <div className="relative w-full h-full rounded-full bg-brand-50 border border-brand/15 text-brand grid place-items-center">
-          <Sparkles size={14} strokeWidth={2.3} />
+        <div className="relative w-full h-full grid place-items-center">
+          <SiaOrb size={28} />
         </div>
       </div>
 

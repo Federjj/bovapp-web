@@ -1,12 +1,44 @@
+# Python build artifacts
 __pycache__
 *.pyc
 *.pyo
+*.pyd
 .venv
 venv
-.env
-.git
-.pytest_cache
-.ruff_cache
 *.egg-info
 dist
 build
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Secrets — NUNCA bakearlos en la imagen. Railway/Vercel los inyectan
+# como env vars en runtime.
+.env
+.env.*
+!.env.example
+
+# VCS
+.git
+.gitignore
+.gitattributes
+
+# Data local — esto es de dev (volumen montado). En prod las uploads van
+# a Railway Volume (/data) o R2.
+data/
+media/
+uploads/
+*.sqlite
+*.db
+
+# Editor / OS
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+*.swp
+
+# Docs / Notebooks (no afectan al runtime)
+*.ipynb
+docs/
+README.md

@@ -36,6 +36,11 @@ dependencies = [
     # en el Dockerfile) para hacer DOCX→PDF directo.
     "python-docx>=1.1.0",
     "markdown>=3.7.0",
+    # Storage S3-compatible (Cloudflare R2 en prod, disco local en dev).
+    # boto3 es el SDK oficial de AWS; R2 expone una API S3-compatible, así que
+    # nos sirve con solo cambiar el endpoint_url. aioboto3 mete asyncio.
+    "boto3>=1.35.0",
+    "aioboto3>=13.2.0",
 ]
 
 [project.optional-dependencies]

@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import SiaOrb from "@/components/SiaOrb";
 import Tooltip from "@/components/Tooltip";
 import { api } from "@/lib/api";
 import { useReducedMotionPref } from "@/lib/useMediaQuery";
@@ -82,18 +83,14 @@ export default function AiInsightsSection({
 
   return (
     <div>
-      {/* Header de sección con orb brand */}
+      {/* Header de sección con SiaOrb (identidad de Sia, ya no genérico). */}
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div className="flex items-center gap-3">
           <div
-            className="w-9 h-9 rounded-md grid place-items-center flex-none animate-brand-pulse"
-            style={{
-              background: "rgb(20 82 94 / 0.10)",
-              color: "var(--teal-400)",
-            }}
+            className="w-9 h-9 grid place-items-center flex-none"
             aria-hidden
           >
-            <Sparkles size={18} strokeWidth={2.2} />
+            <SiaOrb size={36} />
           </div>
           <div>
             <div className="flex items-center gap-2 text-[11px] font-bold text-fg-3 uppercase tracking-[0.08em] mb-0.5">

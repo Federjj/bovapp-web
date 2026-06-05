@@ -15,8 +15,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, Eye, EyeOff, Loader2, LogIn, Sparkles } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useAuth } from "@/lib/useAuth";
+import SiaOrb from "@/components/SiaOrb";
 
 interface LocationState {
   from?: { pathname?: string };
@@ -226,9 +227,9 @@ export default function LoginPage() {
             )}
           </button>
 
-          {/* Footer del card con orb brand sutil */}
+          {/* Footer del card con el orb cristalino de Sia */}
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-fg-3 pt-1">
-            <Sparkles size={11} className="text-brand" strokeWidth={2.4} />
+            <SiaOrb size={12} />
             <span className="font-medium">Sia · BovApp</span>
           </div>
         </motion.form>

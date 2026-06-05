@@ -34,14 +34,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /usr/local/bin/
 
+# Install Python deps en una capa separada que cachea bien — solo se re-bakea
+# cuando cambia pyproject.toml, no en cada cambio de código fuente.
 COPY pyproject.toml ./
 COPY src ./src
 RUN uv pip install --system -e .
 # Install Playwright Chromium binary (~150MB) into the image
 RUN playwright install chromium
 
+# Copia el resto del contexto (alembic/, alembic.ini, scripts/, templates/).
+# El .dockerignore excluye .env, data/, media/, __pycache__, etc.
 COPY . .
+
+# Entrypoint script: corre `alembic upgrade head` antes de arrancar uvicorn.
+# Esto garantiza que las migraciones se aplican en cada deploy de prod sin
+# tener que hacerlo manualmente. En dev local, docker-compose.yml override
+# el command para usar --reload (ver docker-compose.yml).
+RUN chmod +x /app/entrypoint.sh
 
 EXPOSE 8000
 
-CMD ["uvicorn", "bovapp.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# 2 workers de uvicorn es el sweet spot para Railway Hobby (8GB RAM, 8 vCPU
+# compartidos). Para más tráfico subir a 4 workers o usar gunicorn.
+# `--proxy-headers` y `--forwarded-allow-ips` son necesarios cuando hay un
+# load balancer/proxy delante (Railway, Cloudflare, etc.) para que el
+# backend vea la IP real del cliente y NO el localhost del proxy.
+CMD ["/app/entrypoint.sh"]

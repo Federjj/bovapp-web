@@ -25,11 +25,11 @@ import {
   Loader2,
   Minus,
   SendHorizontal,
-  Sparkles,
 } from "lucide-react";
 import { useChat } from "@/lib/useChat";
 import MessageBubble from "@/components/chat/MessageBubble";
 import PendingTurn from "@/components/chat/PendingTurn";
+import SiaOrb from "@/components/SiaOrb";
 import Tooltip from "@/components/Tooltip";
 
 export default function SiaFab() {
@@ -68,7 +68,7 @@ export default function SiaFab() {
                 whileHover={{ scale: 1.06 }}
                 whileTap={{ scale: 0.94 }}
                 onClick={handleOpen}
-                className="relative w-14 h-14 rounded-full bg-brand text-white grid place-items-center shadow-glow-brand hover:shadow-glow-soft transition-shadow"
+                className="relative w-14 h-14 rounded-full grid place-items-center shadow-glow-brand hover:shadow-glow-soft transition-shadow"
                 aria-label="Abrir Sia"
               >
                 {/* Halo pulse animado — sugiere "AI presence" */}
@@ -76,7 +76,8 @@ export default function SiaFab() {
                   className="absolute inset-0 rounded-full border-2 border-brand/50 animate-brand-pulse pointer-events-none"
                   aria-hidden
                 />
-                <Sparkles size={22} strokeWidth={2.3} />
+                {/* Orb cristalino de Sia llenando el FAB */}
+                <SiaOrb size={56} />
               </motion.button>
             </Tooltip>
           </motion.div>
@@ -247,8 +248,8 @@ function PanelHeader({
   return (
     <header className="flex items-center justify-between px-4 py-3 border-b border-line/40 bg-surface/80 backdrop-blur-md shrink-0">
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="relative w-8 h-8 rounded-full bg-brand-50 border border-brand/15 grid place-items-center shrink-0">
-          <Sparkles size={14} className="text-brand" strokeWidth={2.3} />
+        <div className="relative w-8 h-8 grid place-items-center shrink-0">
+          <SiaOrb size={32} />
           {isPending && (
             <span
               className="absolute inset-0 rounded-full border-2 border-brand/40 animate-brand-pulse pointer-events-none"
@@ -314,8 +315,8 @@ function CompactEmptyState({ onPrompt }: { onPrompt: (text: string) => void }) {
           }}
           aria-hidden
         />
-        <div className="relative w-full h-full rounded-full bg-brand text-white grid place-items-center shadow-glow-brand">
-          <Sparkles size={20} strokeWidth={2.3} />
+        <div className="relative w-full h-full grid place-items-center shadow-glow-brand rounded-full">
+          <SiaOrb size={56} />
         </div>
       </div>
       <h3

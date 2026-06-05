@@ -131,7 +131,7 @@ async def _load_logo_for_user(user: User, db: AsyncSession) -> str | None:
             select(BusinessProfile).where(BusinessProfile.user_id == user.id)
         )
     ).scalar_one_or_none()
-    return load_logo_data_url(bp)
+    return await load_logo_data_url(bp)
 
 
 def _rerender_preview(
