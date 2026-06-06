@@ -4,6 +4,10 @@
     {
       "source": "/api/:path*",
       "destination": "https://nombre-del-servicio.up.railway.app/api/:path*"
+    },
+    {
+      "source": "/((?!api/|assets/|worklets/|favicon|robots|sitemap).*)",
+      "destination": "/index.html"
     }
   ]
 }
