@@ -969,7 +969,7 @@ async def upload_document(
     db.add(doc)
     await db.flush()
 
-    rel_path = save_document_file(
+    rel_path = await save_document_file(
         user_id=str(current_user.id),
         document_id=doc.id,
         content=content,
