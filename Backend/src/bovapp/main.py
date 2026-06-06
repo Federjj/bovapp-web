@@ -70,6 +70,11 @@ async def lifespan(app: FastAPI):
     y NO hay ningún superadmin en BD, creamos el primer admin con esos datos.
     Si ya existe un superadmin, ignoramos las env vars (no las re-aplicamos).
     """
+    # Inicializar object storage en el startup (no lazy) para que el log
+    # "Object storage: ..." aparezca al arrancar y sepamos sin ambigüedad qué
+    # backend está activo (R2 vs disco local).
+    from bovapp.services import object_storage as _object_storage
+    _object_storage.get_backend()
     if settings.bootstrap_admin_email and settings.bootstrap_admin_password:
         async with SessionLocal() as db:
             existing_super = (
