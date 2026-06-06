@@ -38,6 +38,28 @@ logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
+# Logging de bovapp.* a stdout siempre.
+#
+# El problema: `logging.basicConfig` se puede romper si uvicorn arranca después
+# y reconfigura el root logger. Para evitar pelearnos con el orden de inicia-
+# lización, le adjuntamos UN handler propio al logger raíz "bovapp" con
+# `propagate=False`. Así nuestros logs salen siempre, sin importar qué haga
+# uvicorn con su propio logging.
+import sys as _sys
+
+_bovapp_logger = logging.getLogger("bovapp")
+_bovapp_logger.setLevel(logging.INFO)
+if not any(isinstance(h, logging.StreamHandler) for h in _bovapp_logger.handlers):
+    _h = logging.StreamHandler(_sys.stdout)
+    _h.setFormatter(
+        logging.Formatter(
+            "[%(asctime)s] [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%H:%M:%S",
+        )
+    )
+    _bovapp_logger.addHandler(_h)
+    _bovapp_logger.propagate = False  # no duplicar via root logger
+
 
 async def _invoice_draft_cleanup_loop(interval_minutes: int) -> None:
     """Loop en background que borra borradores de facturas abandonados.
