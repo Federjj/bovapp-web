@@ -33,5 +33,8 @@ Thumbs.db
 postgres_data/
 redis_data/
 
-# Android
-Bovapp/
+# Android — la carpeta `Bovapp/` de la raíz. El SLASH INICIAL (`/Bovapp/`)
+# es crítico: ancla el match a la raíz del repo. Sin él, `Bovapp/` matchea
+# también `Backend/src/bovapp/` en Windows (donde git ignora el case por
+# default → `Bovapp` == `bovapp`).
+/Bovapp/
