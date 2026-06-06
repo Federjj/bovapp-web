@@ -87,6 +87,39 @@ class LoginResponse(BaseModel):
     csrf_token: str
 
 
+# ─────────── Schemas mobile (Fase 17: app Android) ───────────
+
+
+class MobileLoginRequest(BaseModel):
+    """Mismo contrato que LoginRequest pero el cliente sabe que no recibirá cookies."""
+
+    email: EmailStr
+    password: constr(min_length=1, max_length=200)  # type: ignore[valid-type]
+    remember_me: bool = False
+
+
+class MobileRefreshRequest(BaseModel):
+    """Refresh para mobile: el cliente envía el refresh_token en el body."""
+
+    refresh_token: constr(min_length=1)  # type: ignore[valid-type]
+
+
+class MobileTokenResponse(BaseModel):
+    """Respuesta de login/refresh mobile. JWTs en body — el cliente los persiste
+    en almacenamiento cifrado (EncryptedSharedPreferences/DataStore).
+
+    Sin CSRF: los tokens viajan en `Authorization: Bearer` en cada request,
+    que es inherentemente CSRF-safe.
+    """
+
+    access_token: str
+    refresh_token: str
+    # ISO 8601 para que el cliente sepa cuándo refrescar proactivamente.
+    access_expires_at: datetime
+    refresh_expires_at: datetime
+    user: UserPublic
+
+
 # ─────────── Endpoints ───────────
 
 
@@ -240,3 +273,88 @@ async def register(
         new_user.id, new_user.email, new_user.is_superadmin,
     )
     return UserPublic.from_model(new_user)
+
+
+# ───────────────────────── Mobile endpoints (Fase 17) ─────────────────────────
+#
+# Diferencias clave con los endpoints web:
+#   - NO seteamos cookies httpOnly. Los tokens se devuelven en el body, y el
+#     cliente nativo los guarda en almacenamiento cifrado (EncryptedShared-
+#     Preferences en Android, Keychain en iOS).
+#   - NO emitimos cookie CSRF. Las mutations futuras se autenticarán solo con
+#     `Authorization: Bearer <jwt>` — los tokens en header son inherentemente
+#     CSRF-safe.
+#   - Mismo motor de tokens que la web (`create_access_token`, `create_refresh_token`)
+#     para no duplicar lógica.
+
+
+@router.post("/login-mobile", response_model=MobileTokenResponse)
+async def login_mobile(
+    payload: MobileLoginRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MobileTokenResponse:
+    """Login para clientes nativos (Android/iOS). Devuelve los JWTs en el body."""
+    user = (
+        await db.execute(select(User).where(User.email == payload.email))
+    ).scalar_one_or_none()
+    if user is None or not user.password_hash:
+        # Mensaje genérico para no revelar si el email existe.
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Credenciales inválidas")
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Credenciales inválidas")
+
+    user.last_login_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(user)
+
+    access_token, access_exp = create_access_token(user.id, is_superadmin=user.is_superadmin)
+    refresh_token, refresh_exp = create_refresh_token(user.id, remember_me=payload.remember_me)
+
+    return MobileTokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        access_expires_at=access_exp,
+        refresh_expires_at=refresh_exp,
+        user=UserPublic.from_model(user),
+    )
+
+
+@router.post("/refresh-mobile", response_model=MobileTokenResponse)
+async def refresh_mobile(
+    payload: MobileRefreshRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MobileTokenResponse:
+    """Rota access + refresh tokens para clientes nativos. El cliente envía el
+    refresh_token actual en el body y recibe un par nuevo de tokens."""
+    try:
+        user_id = get_user_id_from_token(payload.refresh_token, expected_kind="refresh")
+    except TokenError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User no existe")
+
+    # Preservar el flag `remember_me` del refresh original para no acortar la sesión.
+    import jwt as _jwt  # local para no contaminar el módulo
+
+    from bovapp.config import get_settings
+
+    settings = get_settings()
+    decoded = _jwt.decode(
+        payload.refresh_token,
+        settings.auth_jwt_secret,
+        algorithms=[settings.auth_jwt_algorithm],
+    )
+    remember_me = bool(decoded.get("remember_me", False))
+
+    access_token, access_exp = create_access_token(user.id, is_superadmin=user.is_superadmin)
+    refresh_token, refresh_exp = create_refresh_token(user.id, remember_me=remember_me)
+
+    return MobileTokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        access_expires_at=access_exp,
+        refresh_expires_at=refresh_exp,
+        user=UserPublic.from_model(user),
+    )

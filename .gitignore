@@ -32,3 +32,6 @@ Thumbs.db
 *.db
 postgres_data/
 redis_data/
+
+# Android
+Bovapp/
