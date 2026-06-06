@@ -17,6 +17,7 @@ from bovapp.api import (
     documents,
     expenses,
     extra_incomes,
+    home,
     invoices,
     library,
     monthly_notes,
@@ -226,3 +227,4 @@ app.include_router(slide_previews.router, prefix="/api/slide-previews", tags=["s
 app.include_router(uploads.router, prefix="/api/uploads", tags=["uploads"])
 app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])
 app.include_router(business.router, prefix="/api/business", tags=["business"])
+app.include_router(home.router, prefix="/api/home", tags=["home"])
