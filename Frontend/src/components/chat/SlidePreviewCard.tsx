@@ -30,15 +30,13 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { SlidePreviewMeta } from "@/lib/types";
-import Tooltip from "@/components/Tooltip";
 
 const SLIDE_W = 1280;
 const SLIDE_H = 720;
 // Tamaño MÁXIMO del preview en el chat. En mobile el wrapper mide su ancho
 // real y escala dinámicamente — así no se sale del viewport. El alto se
-// mantiene proporcional 16:9.
+// mantiene proporcional 16:9 vía `aspect-ratio` CSS.
 const PREVIEW_MAX_W = 560;
-const ASPECT_RATIO = SLIDE_H / SLIDE_W; // 0.5625 (9/16)
 
 export interface SlidePreviewCardProps {
   previewId: string;

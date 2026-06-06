@@ -17,12 +17,11 @@
  *   - Solo una sesión activa a la vez.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { buildWsUrl } from "./apiBase";
 
 const WORKLET_URL = "/worklets/pcm-recorder-processor.js";
-const STT_WS_URL = () => {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/api/stt/ws?lang=es&sample_rate=16000`;
-};
+const STT_WS_URL = () =>
+  buildWsUrl("/api/stt/ws?lang=es&sample_rate=16000");
 
 export type SttStatus = "idle" | "connecting" | "listening" | "finalizing" | "error";
 

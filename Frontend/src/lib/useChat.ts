@@ -13,13 +13,11 @@
  * cachear).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { buildWsUrl } from "./apiBase";
 import { triggerUnauthorized } from "./authState";
 import type { ChatMessage, ServerWsMessage, ToolCallSummary } from "./types";
 
-const WS_URL = () => {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/api/chat/ws`;
-};
+const WS_URL = () => buildWsUrl("/api/chat/ws");
 
 const RECONNECT_DELAY_MS = 1500;
 
