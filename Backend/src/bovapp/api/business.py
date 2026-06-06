@@ -256,7 +256,7 @@ async def download_logo(
 async def delete_logo(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
-) -> "StreamingResponse | None":
+):
     """Elimina el logo del perfil."""
     from fastapi import Response
 
