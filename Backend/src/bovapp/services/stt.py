@@ -8,19 +8,28 @@ envía chunks binarios por nuestro `/api/stt/ws`. Acá los reempaquetamos en el
 formato JSON que pide ElevenLabs (`input_audio_chunk` con `audio_base_64`).
 
 Docs: https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime
+
+También expone `transcribe_audio_blocking()` para el modo BATCH (Scribe v2):
+el cliente manda el audio completo y recibe una transcripción más precisa
+porque el modelo ve todo el contexto antes de decidir las palabras.
+Usado por la app móvil (asistente rápido) como fallback de mejor precisión.
 """
 from __future__ import annotations
 
 import base64
+import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import AsyncIterator
 from urllib.parse import urlencode
 
+import httpx
 import websockets
 from websockets.asyncio.client import ClientConnection
 
 from bovapp.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class SttError(Exception):
@@ -140,6 +149,97 @@ def encode_commit() -> dict[str, object]:
         "sample_rate": DEFAULT_SAMPLE_RATE,
         "commit": True,
     }
+
+
+# ────────────────────────── BATCH (Scribe v1) ──────────────────────────
+#
+# Modo no-streaming: el cliente nos manda el audio completo, nosotros lo
+# pasamos a ElevenLabs Scribe v1 (REST) que devuelve la transcripción ya
+# corregida con todo el contexto del audio. Más preciso que realtime para
+# frases cortas porque el modelo ve todo antes de decidir.
+#
+# Endpoint: POST https://api.elevenlabs.io/v1/speech-to-text
+# Docs:     https://elevenlabs.io/docs/api-reference/speech-to-text/convert
+
+_ELEVENLABS_STT_REST = "https://api.elevenlabs.io/v1/speech-to-text"
+DEFAULT_BATCH_MODEL = "scribe_v2"
+
+
+async def transcribe_audio_blocking(
+    *,
+    audio_bytes: bytes,
+    content_type: str = "audio/wav",
+    language_code: str = DEFAULT_LANGUAGE,
+    model_id: str = DEFAULT_BATCH_MODEL,
+    timeout_secs: float = 30.0,
+) -> str:
+    """Transcribe `audio_bytes` con Scribe v1 (modo batch).
+
+    Devuelve solo el `text`. Si ElevenLabs falla, lanza `SttError` con
+    mensaje legible. Pensado para ser llamado desde el endpoint REST que
+    consume la app Android (asistente rápido).
+
+    Args:
+        audio_bytes: contenido del archivo. Recomendado: WAV PCM 16 kHz mono.
+        content_type: MIME type del archivo (audio/wav, audio/mpeg, etc.).
+        language_code: ISO 639-1 — "es" para nosotros.
+        model_id: "scribe_v1" por default (es el modelo batch oficial).
+        timeout_secs: HTTP timeout. 30s aguanta audios largos (~2 min).
+    """
+    settings = get_settings()
+    api_key = settings.elevenlabs_api_key
+    if not api_key:
+        raise SttError(
+            "Falta ELEVENLABS_API_KEY. Configurala en Backend/.env y reinicia el container."
+        )
+    if not audio_bytes:
+        raise SttError("Audio vacío")
+
+    headers = {"xi-api-key": api_key}
+    # ElevenLabs acepta multipart con `file` + form fields para los params.
+    files = {
+        "file": ("audio.wav", audio_bytes, content_type),
+    }
+    data = {
+        "model_id": model_id,
+        "language_code": language_code,
+        # Desactivamos features que no necesitamos para acelerar y simplificar.
+        "tag_audio_events": "false",
+        "diarize": "false",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_secs) as client:
+            resp = await client.post(
+                _ELEVENLABS_STT_REST,
+                headers=headers,
+                files=files,
+                data=data,
+            )
+    except httpx.TimeoutException as exc:
+        raise SttError("Timeout llamando a ElevenLabs STT batch") from exc
+    except httpx.HTTPError as exc:
+        raise SttError(f"Error HTTP llamando a ElevenLabs STT batch: {exc}") from exc
+
+    if resp.status_code >= 400:
+        # 401 = key inválida; 403 = quota; 429 = rate limit; 422 = formato.
+        try:
+            err_body = resp.json()
+            err_msg = err_body.get("detail", {}).get("message") or str(err_body)
+        except Exception:  # noqa: BLE001
+            err_msg = resp.text[:300]
+        logger.warning(
+            "Scribe batch falló: status=%d msg=%s", resp.status_code, err_msg
+        )
+        raise SttError(f"ElevenLabs STT batch HTTP {resp.status_code}: {err_msg}")
+
+    try:
+        payload = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        raise SttError(f"Respuesta de ElevenLabs no es JSON válido: {exc}") from exc
+
+    text = (payload.get("text") or "").strip()
+    return text
 
 
 # Lista de tipos de error que ElevenLabs puede mandar. Los normalizamos como

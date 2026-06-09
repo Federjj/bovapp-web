@@ -28,12 +28,26 @@ import asyncio
 import json
 import logging
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from typing import Annotated
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from pydantic import BaseModel
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
 from bovapp.db import SessionLocal
-from bovapp.services.auth import get_user_from_ws
+from bovapp.models import User
+from bovapp.services.auth import get_current_user, get_user_from_ws
 from bovapp.services.stt import (
     DEFAULT_SAMPLE_RATE,
     ERROR_MESSAGE_TYPES,
@@ -42,6 +56,7 @@ from bovapp.services.stt import (
     encode_audio_chunk,
     encode_commit,
     open_stt_session,
+    transcribe_audio_blocking,
 )
 
 logger = logging.getLogger(__name__)
@@ -197,3 +212,53 @@ async def stt_ws(ws: WebSocket) -> None:
 @router.get("/_ping")
 async def _ping() -> dict[str, str]:
     return {"status": "stt ws router up"}
+
+
+# ─────────────────────────── BATCH (REST) ───────────────────────────
+#
+# Endpoint para la app Android (asistente rápido): el cliente acumula todo
+# el audio mientras graba y al soltar el mic nos manda el archivo completo
+# para que Scribe v1 lo transcriba con contexto total. Mucho más preciso
+# que el realtime para frases cortas.
+
+
+class TranscribeResponse(BaseModel):
+    text: str
+    language_code: str = "es"
+
+
+@router.post("/transcribe", response_model=TranscribeResponse)
+async def transcribe_batch(
+    current_user: Annotated[User, Depends(get_current_user)],
+    file: UploadFile = File(..., description="Audio (WAV recomendado, 16 kHz mono)"),
+    language_code: str = Query("es", min_length=2, max_length=5),
+) -> TranscribeResponse:
+    """Transcripción batch para clientes nativos (Android/iOS).
+
+    El cliente graba audio completo localmente y lo manda como multipart.
+    Devolvemos el texto ya consolidado por Scribe v1.
+    """
+    audio_bytes = await file.read()
+    if not audio_bytes:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "Archivo de audio vacío"
+        )
+    # Cota dura para evitar abuso/OOM (5 MB ≈ 2.6 min de WAV 16k mono).
+    MAX_AUDIO_BYTES = 5 * 1024 * 1024
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Audio demasiado grande (máx {MAX_AUDIO_BYTES // (1024 * 1024)} MB)",
+        )
+
+    content_type = file.content_type or "audio/wav"
+    try:
+        text = await transcribe_audio_blocking(
+            audio_bytes=audio_bytes,
+            content_type=content_type,
+            language_code=language_code,
+        )
+    except SttError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+
+    return TranscribeResponse(text=text, language_code=language_code)
