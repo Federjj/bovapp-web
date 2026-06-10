@@ -160,12 +160,25 @@ async def chat_ws(ws: WebSocket) -> None:
                 }
             )
 
-            # 2) Enviar audio TTS como frame binario (MP3) — SOLO si el usuario
-            #    tiene la voz activada. Esto evita gastar créditos ElevenLabs
-            #    cuando el frame igual va a ser descartado en el cliente porque
-            #    está silenciado. Si falla (API key faltante, error de red, etc.)
-            #    no rompe el chat.
-            if tts_enabled and result.final_text:
+            # 2) Enviar audio TTS como frame binario (MP3).
+            #
+            # Reglas de generación (de más restrictiva a más permisiva):
+            #   a) tts_enabled=false (cliente no quiere voz) → no generar.
+            #   b) final_text vacío → no hay nada para leer.
+            #   c) **quick_mode + tool mutating ejecutada** → no generar TTS.
+            #      Para acciones de gasto/ingreso/día la card visual basta y
+            #      la voz arriba sería ruidosa. Ahorra créditos sin perder UX.
+            #   d) Resto (queries, chat web normal) → generar.
+            should_tts = bool(tts_enabled) and bool(result.final_text)
+            if should_tts and quick_mode:
+                from bovapp.services.tool_executor import _DRY_RUN_AWARE_TOOLS
+                has_mutating = any(
+                    tc.name in _DRY_RUN_AWARE_TOOLS for tc in result.tool_calls
+                )
+                if has_mutating:
+                    should_tts = False
+
+            if should_tts:
                 try:
                     # Convertir números a palabras para que ElevenLabs los lea
                     # naturalmente: "S/ 2,219.75" → "dos mil doscientos diecinueve
