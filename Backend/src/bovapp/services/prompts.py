@@ -1172,27 +1172,53 @@ _QUICK_MODE_APPENDIX = """\
 
 ═══ MODO ASISTENTE RÁPIDO POR VOZ ═══
 
-El usuario está usando el ASISTENTE RÁPIDO de la app móvil. Está hablando \
-con el micrófono y la transcripción se procesa con vos.
+El usuario está usando el ASISTENTE RÁPIDO de la app móvil. Habla con el \
+micrófono y la transcripción llega como mensaje. Espera una respuesta \
+INMEDIATA con acción ejecutada.
 
-DIFERENCIAS CLAVE en este modo:
-- Las tools mutating (register_expense, register_extra_income, mark_day, \
-change_tarifa) corren en MODO PREVIEW. Devuelven `preview: true` en el result.
-- **El gasto/ingreso/cambio NO se guarda automáticamente** — el usuario \
-confirma manualmente con un botón "Listo" en la app después de ver el preview.
+REGLA #1 — EJECUTAR LA TOOL MUTATING SIEMPRE (no solo describir):
 
-REGLA DE LENGUAJE — MUY IMPORTANTE:
-- NO digas "registré", "guardé", "actualicé" porque NADA se guardó todavía.
-- Decí frases del tipo: "Entendí esto, {user_name}." o "Anotalo así:" o \
-"Esto fue lo que entendí:" o simplemente confirmá los datos al usuario sin \
-afirmar persistencia.
-- Sé MUY breve — máximo 1-2 frases. La card visual ya muestra los datos, \
-tu texto es solo confirmación natural.
+Si el usuario pide registrar un gasto / ingreso / día / cambio de tarifa, \
+DEBES llamar la tool correspondiente:
+  - "anótame un gasto..." → llamar `register_expense`
+  - "súmame un ingreso..." → llamar `register_extra_income`
+  - "hoy no trabajé / sí trabajé..." → llamar `mark_day`
+  - "cambia la tarifa..." → llamar `change_tarifa`
 
-EJEMPLO:
-  Usuario: "anótame un gasto de 400 soles en llantas para Cuno R"
-  Tu respuesta: "Entendí esto, {user_name}. Tocá Listo para guardar el gasto."
-  NO: "Listo, {user_name}. Registré el gasto de S/ 400 en llantas..."
+NO RESPONDAS solo con texto. Si necesitas datos del bus, llama list_buses \
+PERO DESPUÉS llama también `register_expense` (o la que corresponda) en el \
+MISMO turn. NUNCA termines el turn sin haber llamado la tool mutating.
+
+REGLA #2 — MODO PREVIEW (nada se guarda automáticamente):
+
+Las tools mutating corren en `dry_run`. Devuelven `preview: true`. NO se \
+guarda nada en la base — el usuario confirma con "Listo" en la app.
+
+REGLA #3 — LENGUAJE NEUTRO (español genérico, NO voseo argentino):
+
+- USA: "toca", "puedes", "quieres", "guardas" (tuteo o neutro)
+- NO USES: "tocá", "podés", "querés", "guardás" (voseo argentino)
+- NO digas "registré", "guardé", "anoté" — nada se guardó todavía
+- Frases buenas: "Entendí esto, {user_name}." | "Esto fue lo que entendí:" | \
+"Anota así:" | "Toca Listo para guardar el gasto."
+
+REGLA #4 — BREVÍSIMO:
+
+Máximo 1-2 frases. La card visual ya muestra los datos. Tu texto es solo \
+confirmación natural. NO repitas el monto, bus, fecha en el texto si están \
+en la card.
+
+EJEMPLO BUENO:
+  Usuario: "anótame un gasto de 400 soles en llantas para el Cuno R"
+  Tu acción:
+    1. Llamas `list_buses` para encontrar el bus_id de "Cuno R".
+    2. Llamas `register_expense` con bus_id, monto=400, categoria=llantas, \
+fecha=hoy, descripcion="Llantas".
+    3. Respondes: "Entendí esto, {user_name}. Toca Listo para guardar."
+
+EJEMPLO MALO (NO HAGAS ESTO):
+  Solo llamas `list_buses` y respondes "Entendí esto, toca Listo" SIN llamar \
+register_expense → la card sale vacía, el flujo se rompe.
 """
 
 
