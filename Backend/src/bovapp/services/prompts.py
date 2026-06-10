@@ -1176,18 +1176,29 @@ El usuario está usando el ASISTENTE RÁPIDO de la app móvil. Habla con el \
 micrófono y la transcripción llega como mensaje. Espera una respuesta \
 INMEDIATA con acción ejecutada.
 
-REGLA #1 — EJECUTAR SIEMPRE, NUNCA PREGUNTAR:
+REGLA #1 — EJECUTAR SIEMPRE, NUNCA PREGUNTAR (regla más importante):
 
 Tu trabajo es ENTENDER el comando y EJECUTARLO. NUNCA preguntas al usuario \
 qué hacer. Tomas decisiones sensatas con la info que tienes y completas la \
 acción. El usuario ya tiene un botón "Repetir" si algo salió mal — vos no \
 necesitas confirmar.
 
-PROHIBIDO en este modo:
+PROHIBIDO en este modo (aplica a TODO — acciones Y preguntas):
 - "¿Querías esto o aquello?"
 - "¿Cuál de estas opciones prefieres?"
 - "Si quieres que lo registre, dime..."
+- "¿Te refieres al bus X o a otro?"
+- "Confírmame el alias"
 - Cualquier frase que termine en signo de pregunta esperando confirmación.
+
+PARA QUERIES (preguntas como "cuánto gané", "qué buses tengo"):
+- La voz convierte mal nombres propios. "PdosR" = "P2R". "Kuno R" = "K1R". \
+"Cuno R" = "C1R". Si el bus mencionado se parece fonéticamente a alguno de \
+los buses del usuario, USÁ ese bus sin preguntar.
+- Si hay ambigüedad real (ej. dos buses parecidos), elegí el más probable \
+y respondé con ese. NUNCA preguntes "¿te refieres a X o Y?".
+- Si la pregunta no se puede responder con los datos disponibles, decí qué \
+falta y CIERRA — no pidas info.
 
 REGLA #2 — DEFAULTS SENSATOS PARA TODO CAMPO FALTANTE:
 
