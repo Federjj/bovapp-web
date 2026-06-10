@@ -205,10 +205,18 @@ async def chat_ws(ws: WebSocket) -> None:
     except WebSocketDisconnect:
         return
     except Exception as exc:  # noqa: BLE001
+        # Doble protección: el WS puede estar ya cerrado (cliente abandonó la
+        # pantalla, red caída, etc). Si tratamos de mandar error o cerrar
+        # encima de un WS muerto, starlette tira RuntimeError. Lo silenciamos
+        # porque ya estamos en el cleanup final — no hay nada que reportar.
         try:
             await ws.send_json({"type": "error", "message": f"Server error: {exc}"})
-        finally:
+        except Exception:
+            pass  # WS ya cerrado por el cliente
+        try:
             await ws.close(code=status.WS_1011_INTERNAL_ERROR)
+        except Exception:
+            pass  # WS ya cerrado
 
 
 @router.get("/_ping")
