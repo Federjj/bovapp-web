@@ -42,7 +42,8 @@ async def humanize_response(
                 {"role": "user", "content": user_part + agent_part},
             ],
             temperature=0.5,
-            max_tokens=300,
+            max_tokens=1200,  # ↑ era 300. Respuestas con tablas/listas largas
+                              # se cortaban a la mitad.
         )
     except LLMError:
         # Si falla el formatter, devolvemos el texto del agente sin modificar

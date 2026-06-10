@@ -134,7 +134,8 @@ async def extract_expiry_from_text(text: str) -> dict[str, Any] | None:
         response = await client.chat(
             messages,
             temperature=0.0,  # determinista
-            max_tokens=600,
+            max_tokens=1500,  # ↑ era 600. Documentos largos con muchas
+                              # fechas necesitan más espacio para el reasoning.
         )
     except LLMError as exc:
         logger.warning("Auto-expiry: fallo LLM: %s", exc)

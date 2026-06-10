@@ -23,7 +23,10 @@ from bovapp.services.prompts import agent_prompt
 from bovapp.services.tool_executor import execute_tool
 from bovapp.services.tool_schemas import TOOLS
 
-MAX_ITERATIONS = 6  # safety: máximo de rondas tool-call → ejecutar → re-llamar
+MAX_ITERATIONS = 12  # safety: tope de rondas tool-call → ejecutar → re-llamar.
+# Histórico: era 6. Lo subimos a 12 porque consultas complejas (varios
+# buses + cálculos + verificación de datos) legítimamente necesitan más
+# rondas. 12 sigue siendo un fusible de seguridad razonable.
 MAX_HISTORY_MESSAGES = 30  # cuántos mensajes pasados meter como contexto
 
 
@@ -165,10 +168,25 @@ async def run_agent(
                 "content": json.dumps(result, ensure_ascii=False, default=str),
             })
 
-    out.final_text = (
-        "Llegué al límite de iteraciones sin cerrar el pedido. "
-        "Prueba reformulando o dividiendo la consulta."
+    # Si caemos acá es porque agotamos MAX_ITERATIONS. En vez de tirar un
+    # error genérico, intentamos rescatar el último contenido útil que el
+    # LLM nos haya generado en sus mensajes — frecuentemente la última
+    # respuesta ya tiene info parcial valiosa.
+    last_useful = next(
+        (
+            (msg.get("content") or "").strip()
+            for msg in reversed(out.raw_assistant_messages)
+            if (msg.get("content") or "").strip()
+        ),
+        "",
     )
+    if last_useful:
+        out.final_text = last_useful
+    else:
+        out.final_text = (
+            "Tu pedido es muy complejo y me quedé sin pasos para completarlo. "
+            "¿Podemos dividirlo en partes más chicas?"
+        )
     return out
 
 

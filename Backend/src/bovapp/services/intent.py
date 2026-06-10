@@ -60,7 +60,8 @@ async def classify_intent(
                 {"role": "user", "content": user_payload},
             ],
             temperature=0.3,
-            max_tokens=600,
+            max_tokens=1500,  # ↑ era 600. Comandos largos del user pueden
+                              # generar instructions más extensas.
         )
     except LLMError:
         # Si OpenAI falla, tratamos como "execute" con el mensaje original

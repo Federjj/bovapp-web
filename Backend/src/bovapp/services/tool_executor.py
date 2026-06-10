@@ -1348,7 +1348,7 @@ async def _describe_image_with_vision(
                 }
             ],
             temperature=0.2,
-            max_tokens=1500,
+            max_tokens=4000,  # ↑ era 1500 (análisis de imagen Vision).
         )
     except LLMError as exc:
         return f"[No pude analizar la imagen con Vision: {exc}]"

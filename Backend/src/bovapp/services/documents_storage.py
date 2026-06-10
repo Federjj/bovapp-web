@@ -241,7 +241,8 @@ async def ocr_pdf_with_vision(content: bytes) -> str | None:
                     }
                 ],
                 temperature=0.0,
-                max_tokens=2000,
+                max_tokens=4000,  # ↑ era 2000. Páginas con mucho texto (contratos
+                                  # largos) necesitaban más espacio.
             )
         except LLMError as exc:
             logger.warning("OCR Vision: fallo en página %d: %s", page_idx, exc)

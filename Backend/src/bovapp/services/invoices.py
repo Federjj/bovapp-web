@@ -444,7 +444,8 @@ async def _extract_from_images(
                 {"role": "user", "content": content_blocks},  # type: ignore[arg-type]
             ],
             temperature=0.1,  # determinístico para extracción
-            max_tokens=1500,
+            max_tokens=6000,  # ↑ era 1500. Facturas con muchos ítems necesitan
+                              # más espacio para devolver el JSON completo.
         )
     except LLMError as exc:
         raise InvoiceProcessingError(
@@ -477,7 +478,8 @@ async def _extract_from_text(text: str, source_hint: str = "text") -> ExtractedI
                 {"role": "user", "content": prompt},
             ],
             temperature=0.1,
-            max_tokens=1500,
+            max_tokens=6000,  # ↑ era 1500. Facturas con muchos ítems necesitan
+                              # más espacio para devolver el JSON completo.
         )
     except LLMError as exc:
         raise InvoiceProcessingError(
