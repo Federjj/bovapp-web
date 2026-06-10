@@ -113,42 +113,87 @@ def _int_to_words(n: int) -> str:
     return " ".join(parts)
 
 
-# Regex que captura montos con "S/" opcional, miles y decimales
-# Ej: "S/ 2,219.75", "S/400", "12,580", "0.50", "S/ 1,000"
+# Regex que captura montos con "S/" obligatorio (con la barra), miles
+# opcionales y decimales opcionales.
+# Ej: "S/ 2,219.75", "S/400", "S/.50", "S/ 1,000"
 _MONTO_RE = re.compile(
-    r"S/?\s?(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)",
+    r"S\s*/\.?\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)",
     re.IGNORECASE,
 )
 
 
 def _replace_monto(m: re.Match) -> str:
-    """Reemplaza un match de monto con su versión hablada."""
+    """Reemplaza un match de monto en soles con su versión HUMANA hablada.
+
+    Ejemplos:
+      - "S/ 5,274"     → "cinco mil doscientos setenta y cuatro soles"
+      - "S/ 5,274.01"  → "cinco mil doscientos setenta y cuatro soles con un céntimo"
+      - "S/ 5,274.50"  → "cinco mil doscientos setenta y cuatro soles con cincuenta céntimos"
+      - "S/ 1"         → "un sol"
+      - "S/ 1.00"      → "un sol"
+      - "S/ 0.50"      → "cincuenta céntimos"
+      - "S/ 0"         → "cero soles"
+    """
     raw_num = m.group(1).replace(",", "")  # sacar separadores de miles
-    # Separar parte entera y decimal
     if "." in raw_num:
         int_part, dec_part = raw_num.split(".", 1)
     else:
         int_part, dec_part = raw_num, ""
 
     entero = int(int_part) if int_part else 0
-    spoken = _int_to_words(entero) if entero > 0 else "cero"
-
+    # Centavos: padear a 2 dígitos para que "S/ 1.5" sea "1 con 50 centavos",
+    # no "1 con 5 centavos".
+    centavos = 0
     if dec_part:
-        # Leer decimales con el prefijo "punto" + dígitos sueltos
-        dec_digits = " ".join(_UNIDADES[int(d)] for d in dec_part)
-        spoken = f"{spoken} punto {dec_digits}"
+        dec_clean = (dec_part + "00")[:2]
+        try:
+            centavos = int(dec_clean)
+        except ValueError:
+            centavos = 0
 
-    return spoken
+    parts: list[str] = []
+    if entero > 0:
+        soles_text = _int_to_words(entero)
+        # "uno" → "un" (un sol, no uno sol)
+        if entero == 1:
+            soles_text = "un"
+        elif soles_text.endswith(" uno"):
+            soles_text = soles_text[:-4] + " un"
+        elif soles_text.endswith("uno"):
+            soles_text = soles_text[:-3] + "ún"  # veintiuno → veintiún
+        soles_word = "sol" if entero == 1 else "soles"
+        parts.append(f"{soles_text} {soles_word}")
+    elif centavos == 0:
+        parts.append("cero soles")
+
+    if centavos > 0:
+        cent_text = _int_to_words(centavos)
+        if centavos == 1:
+            cent_text = "un"
+        elif cent_text.endswith(" uno"):
+            cent_text = cent_text[:-4] + " un"
+        elif cent_text.endswith("uno"):
+            cent_text = cent_text[:-3] + "ún"
+        cent_word = "céntimo" if centavos == 1 else "céntimos"
+        if parts:
+            parts.append(f"con {cent_text} {cent_word}")
+        else:
+            parts.append(f"{cent_text} {cent_word}")
+
+    return " ".join(parts)
 
 
 def numbers_to_spoken(text: str) -> str:
-    """Convierte números y montos en un texto a su forma hablada en español.
+    """Convierte números y montos en un texto a su forma hablada HUMANA en
+    español neutro — para que ElevenLabs no lo lea como robot.
 
-    - "S/ 2,219.75" → "dos mil doscientos diecinueve punto siete cinco"
-    - "S/ 400"      → "cuatrocientos"
-    - "12,580"      → "doce mil quinientos ochenta"
-    - "50%"         → "cincuenta por ciento"
-    - "el bus k1r"  → "el bus k1r" (códigos alfanuméricos no se tocan)
+    Ejemplos:
+      - "S/ 5,274.01" → "cinco mil doscientos setenta y cuatro soles con un céntimo"
+      - "S/ 400"      → "cuatrocientos soles"
+      - "S/ 1"        → "un sol"
+      - "S/ 0.50"     → "cincuenta céntimos"
+      - "50%"         → "cincuenta por ciento"
+      - "el bus k1r"  → "el bus k1r" (códigos alfanuméricos no se tocan)
     """
     # 1) Reemplazar montos con S/ (se convierten sin la moneda porque ElevenLabs
     #    diría "ese barra" si dejamos "S/")
