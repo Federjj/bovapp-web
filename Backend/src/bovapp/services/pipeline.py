@@ -196,16 +196,21 @@ async def run_chat_turn(
         )
 
         # **quick_mode**: saltamos el formatter ("humanizer") para ahorrar
-        # ~500-800ms más. El texto del agent es funcional y la card de la app
-        # móvil muestra los datos importantes. Trade-off: menos markdown/emojis.
+        # ~500-800ms más. Pero aplicamos `humanize_for_voice` a la respuesta
+        # — un transformador determinista que quita listas con guiones,
+        # convierte fechas a forma hablada ("04/01" → "el 4 de enero") y
+        # aplana saltos de línea. Esto es CRÍTICO para el modo voz porque
+        # esos formatos hacen que el TTS suene a robot y se vea fea la card.
         if quick_mode:
-            final_text = agent_result.final_text or "Listo."
+            from bovapp.services.tts import humanize_for_voice
+            raw_text = agent_result.final_text or "Listo."
+            final_text = humanize_for_voice(raw_text)
             tool_call_records = agent_result.tool_calls
             agent_tokens_p = agent_result.tokens_prompt
             agent_tokens_c = agent_result.tokens_completion
             formatter_tokens_p = 0
             formatter_tokens_c = 0
-            model_label = "deepseek-quick"
+            model_label = "gpt-5-mini-quick"
         else:
             tools_summary = _summarize_tool_calls(agent_result.tool_calls)
             formatted = await humanize_response(

@@ -183,6 +183,48 @@ def _replace_monto(m: re.Match) -> str:
     return " ".join(parts)
 
 
+_MESES = [
+    "", "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+]
+
+
+def _replace_fecha_slash(m: re.Match) -> str:
+    """'04/01' o '04/01/2026' → 'el 4 de enero [de 2026]'."""
+    try:
+        dia = int(m.group(1))
+        mes = int(m.group(2))
+        if not (1 <= dia <= 31 and 1 <= mes <= 12):
+            return m.group(0)
+        anio = m.group(3)
+        base = f"el {_int_to_words(dia)} de {_MESES[mes]}"
+        if anio:
+            return f"{base} de {_int_to_words(int(anio))}"
+        return base
+    except (ValueError, IndexError):
+        return m.group(0)
+
+
+def _replace_fecha_iso(m: re.Match) -> str:
+    """'2026-01-04' → 'el 4 de enero de 2026'."""
+    try:
+        anio = int(m.group(1))
+        mes = int(m.group(2))
+        dia = int(m.group(3))
+        if not (1 <= dia <= 31 and 1 <= mes <= 12):
+            return m.group(0)
+        return (
+            f"el {_int_to_words(dia)} de {_MESES[mes]} "
+            f"de {_int_to_words(anio)}"
+        )
+    except (ValueError, IndexError):
+        return m.group(0)
+
+
+_FECHA_SLASH_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b")
+_FECHA_ISO_RE = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+
+
 def numbers_to_spoken(text: str) -> str:
     """Convierte números y montos en un texto a su forma hablada HUMANA en
     español neutro — para que ElevenLabs no lo lea como robot.
@@ -190,16 +232,21 @@ def numbers_to_spoken(text: str) -> str:
     Ejemplos:
       - "S/ 5,274.01" → "cinco mil doscientos setenta y cuatro soles con un céntimo"
       - "S/ 400"      → "cuatrocientos soles"
-      - "S/ 1"        → "un sol"
-      - "S/ 0.50"     → "cincuenta céntimos"
+      - "04/01"       → "el cuatro de enero"
+      - "2026-01-04"  → "el cuatro de enero de dos mil veintiséis"
       - "50%"         → "cincuenta por ciento"
       - "el bus k1r"  → "el bus k1r" (códigos alfanuméricos no se tocan)
     """
-    # 1) Reemplazar montos con S/ (se convierten sin la moneda porque ElevenLabs
-    #    diría "ese barra" si dejamos "S/")
+    # 1) Fechas ISO PRIMERO (más específicas): "2026-01-04" → "el 4 de enero..."
+    text = _FECHA_ISO_RE.sub(_replace_fecha_iso, text)
+
+    # 2) Fechas con slash: "04/01" o "04/01/2026" → "el 4 de enero..."
+    text = _FECHA_SLASH_RE.sub(_replace_fecha_slash, text)
+
+    # 3) Montos con S/
     text = _MONTO_RE.sub(_replace_monto, text)
 
-    # 2) Porcentajes: "50%" → "cincuenta por ciento"
+    # 4) Porcentajes: "50%" → "cincuenta por ciento"
     text = re.sub(
         r"(\d+)\s*%",
         lambda m: f"{_int_to_words(int(m.group(1)))} por ciento",
@@ -207,6 +254,47 @@ def numbers_to_spoken(text: str) -> str:
     )
 
     return text
+
+
+def humanize_for_voice(text: str) -> str:
+    """Transforma un texto markdown-ish a una versión HABLADA conversacional.
+
+    Esta es la versión que ve el usuario del asistente rápido por voz Y la
+    que lee ElevenLabs. Limpia formato que sonaría a robot:
+
+      - Quita guiones de inicio de listas ("- ítem" → "ítem")
+      - Aplana saltos de línea múltiples a punto-espacio
+      - Quita asteriscos de markdown (**bold** → bold)
+      - Reemplaza ":" con "," al final de líneas tipo "Total:"
+
+    Pensado para el quick_mode del asistente rápido por voz. NO se aplica
+    al chat web (la web tiene markdown renderer y los guiones se ven bien).
+    """
+    # Asteriscos de markdown
+    text = re.sub(r"\*+", "", text)
+
+    # Guiones al inicio de líneas (listas): "- algo" → "algo"
+    text = re.sub(r"^[\s]*[-•]\s*", "", text, flags=re.MULTILINE)
+
+    # "Día 1 — algo" → "Día 1, algo" (em dash y en dash a coma para pausa)
+    text = re.sub(r"\s*[—–]\s*", ", ", text)
+
+    # "Total:" o "Ganancia bruta:" al final de línea → coma para que fluya
+    # ("Total: S/ 100" → "Total, cien soles")
+    text = re.sub(r":(\s*\n)", r",\1", text)
+    text = re.sub(r":(\s+(?=[A-ZÁÉÍÓÚÑa-záéíóúñ0-9]))", r",\1", text)
+
+    # Saltos de línea múltiples a punto + espacio para que el TTS haga pausa
+    text = re.sub(r"\n+", ". ", text)
+
+    # Espacios múltiples
+    text = re.sub(r" +", " ", text)
+    # Comas duplicadas que pueden quedar del cleanup
+    text = re.sub(r",[,\s]*,", ", ", text)
+    # Puntos repetidos a uno solo
+    text = re.sub(r"\.\s*\.+", ".", text)
+
+    return text.strip()
 
 
 async def synthesize(

@@ -97,7 +97,11 @@ async def run_agent(
     if quick_mode:
         client = openai_client()
         agent_model = "gpt-5-mini"
-        agent_reasoning: str | None = "minimal"
+        # Subimos de "minimal" a "low" — con minimal el modelo IGNORABA
+        # partes del prompt (listas con guiones, fechas en formato técnico
+        # 04/01, "voy a consultar"). Con "low" sigue siendo rápido (~700ms)
+        # pero obedece las reglas anti-robot. Vale los ~200ms extra.
+        agent_reasoning: str | None = "low"
     else:
         client = deepseek_client()
         agent_model = None  # usa el default del cliente DeepSeek
