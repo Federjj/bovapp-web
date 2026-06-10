@@ -86,8 +86,19 @@ async def run_chat_turn(
     else:
         conv = await db.get(Conversation, conversation_id)
         if conv is None or conv.user_id != user_id:
-            # Si la conversación no es del user actual, tratamos como inexistente
-            raise ValueError(f"Conversación {conversation_id} no existe")
+            # En quick_mode (asistente rápido por voz), si la conv que el
+            # cliente tiene cacheada YA no existe (user la borró del historial
+            # web, por ejemplo), creamos una nueva en silencio. Sin error.
+            # Para el chat web normal SÍ erroreamos — es un bug del cliente
+            # que envíe un conv_id inválido.
+            if quick_mode:
+                conv = Conversation(
+                    user_id=user_id, title=_title_from(user_message),
+                )
+                db.add(conv)
+                await db.flush()
+            else:
+                raise ValueError(f"Conversación {conversation_id} no existe")
 
     user_msg = Message(
         conversation_id=conv.id,

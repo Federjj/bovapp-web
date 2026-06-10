@@ -145,8 +145,12 @@ async def chat_ws(ws: WebSocket) -> None:
                     )
                     continue
 
-            # Si es conversación nueva, mando el conv_id por separado
-            if conv_id is None:
+            # Enviamos `ack` con el conv_id efectivo en estos casos:
+            #  - conv_id original era None (conversación nueva), o
+            #  - el backend reemplazó un conv_id inválido por uno nuevo
+            #    (ej. en quick_mode cuando el user borró la conv del historial)
+            # Sin esto, el cliente seguiría usando el conv_id viejo cacheado.
+            if conv_id is None or conv_id != result.conversation_id:
                 await ws.send_json(
                     {"type": "ack", "conversation_id": result.conversation_id}
                 )
