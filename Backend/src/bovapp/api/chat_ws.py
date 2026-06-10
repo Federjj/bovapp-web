@@ -166,21 +166,17 @@ async def chat_ws(ws: WebSocket) -> None:
 
             # 2) Enviar audio TTS como frame binario (MP3).
             #
-            # Reglas de generación (de más restrictiva a más permisiva):
+            # Reglas de generación:
             #   a) tts_enabled=false (cliente no quiere voz) → no generar.
             #   b) final_text vacío → no hay nada para leer.
-            #   c) **quick_mode + tool mutating ejecutada** → no generar TTS.
-            #      Para acciones de gasto/ingreso/día la card visual basta y
-            #      la voz arriba sería ruidosa. Ahorra créditos sin perder UX.
-            #   d) Resto (queries, chat web normal) → generar.
+            #   c) Resto → generar.
+            #
+            # NOTA: antes filtrábamos TTS para acciones con tool mutating
+            # (gasto/ingreso/día) porque la card visual alcanzaba. Pero el
+            # user quiere que Sia siempre le LEA lo que entendió en voz alta,
+            # también para acciones. La nota debajo de la card y el "Toca
+            # Listo para guardar" van por el audio cuando la bocina está ON.
             should_tts = bool(tts_enabled) and bool(result.final_text)
-            if should_tts and quick_mode:
-                from bovapp.services.tool_executor import _DRY_RUN_AWARE_TOOLS
-                has_mutating = any(
-                    tc.name in _DRY_RUN_AWARE_TOOLS for tc in result.tool_calls
-                )
-                if has_mutating:
-                    should_tts = False
 
             if should_tts:
                 try:
@@ -189,11 +185,13 @@ async def chat_ws(ws: WebSocket) -> None:
                     # punto siete cinco". El texto original (con números) se
                     # muestra en pantalla en el assistant_message de arriba.
                     tts_text = numbers_to_spoken(result.final_text)
-                    # En quick_mode (asistente rápido por voz) hablamos 15%
-                    # más rápido — la conversación tipo "secretaria al
-                    # teléfono" pide ritmo ágil. La web se mantiene en 1.0
-                    # (normal) porque el chat es más reflexivo.
-                    tts_speed = 1.15 if quick_mode else 1.0
+                    # En quick_mode (asistente rápido por voz) hablamos al
+                    # máximo permitido por ElevenLabs (1.2x). Es el techo
+                    # antes de sonar "chipmunk" — la conversación tipo
+                    # "secretaria al teléfono ágil" pide este ritmo. La web
+                    # se mantiene en 1.0 (normal) porque el chat es más
+                    # reflexivo.
+                    tts_speed = 1.2 if quick_mode else 1.0
                     audio = await synthesize(tts_text, speed=tts_speed)
                     await ws.send_bytes(audio)
                     import logging
