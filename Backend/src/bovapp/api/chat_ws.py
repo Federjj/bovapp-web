@@ -187,8 +187,20 @@ async def chat_ws(ws: WebSocket) -> None:
                     tts_text = numbers_to_spoken(result.final_text)
                     audio = await synthesize(tts_text)
                     await ws.send_bytes(audio)
-                except (TtsError, Exception):
-                    pass  # el chat sigue funcionando aunque falle el TTS
+                    import logging
+                    logging.getLogger(__name__).info(
+                        f"TTS enviado: {len(audio)} bytes para texto: {tts_text[:60]!r}"
+                    )
+                except TtsError as tts_exc:
+                    import logging
+                    logging.getLogger(__name__).error(
+                        f"TTS error (no envío audio): {tts_exc}"
+                    )
+                except Exception as exc:
+                    import logging
+                    logging.getLogger(__name__).exception(
+                        f"TTS excepción inesperada: {exc}"
+                    )
 
     except WebSocketDisconnect:
         return
