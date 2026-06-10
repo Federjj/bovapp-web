@@ -189,11 +189,17 @@ async def chat_ws(ws: WebSocket) -> None:
                     # punto siete cinco". El texto original (con números) se
                     # muestra en pantalla en el assistant_message de arriba.
                     tts_text = numbers_to_spoken(result.final_text)
-                    audio = await synthesize(tts_text)
+                    # En quick_mode (asistente rápido por voz) hablamos 15%
+                    # más rápido — la conversación tipo "secretaria al
+                    # teléfono" pide ritmo ágil. La web se mantiene en 1.0
+                    # (normal) porque el chat es más reflexivo.
+                    tts_speed = 1.15 if quick_mode else 1.0
+                    audio = await synthesize(tts_text, speed=tts_speed)
                     await ws.send_bytes(audio)
                     import logging
                     logging.getLogger(__name__).info(
-                        f"TTS enviado: {len(audio)} bytes para texto: {tts_text[:60]!r}"
+                        f"TTS enviado: {len(audio)} bytes a speed={tts_speed} "
+                        f"para texto: {tts_text[:60]!r}"
                     )
                 except TtsError as tts_exc:
                     import logging

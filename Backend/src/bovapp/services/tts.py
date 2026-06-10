@@ -424,10 +424,18 @@ async def synthesize(
     voice_id: str | None = None,
     model: str | None = None,
     output_format: str = "mp3_44100_128",
+    speed: float = 1.0,
 ) -> bytes:
     """Genera audio MP3 con ElevenLabs TTS.
 
     `output_format` opciones: mp3_44100_128 (default), mp3_22050_32, pcm_16000, etc.
+
+    `speed` controla la velocidad de habla. Rango oficial de ElevenLabs: 0.7
+    (lento) → 1.0 (normal) → 1.2 (rápido). Pasarse de 1.2 hace que la voz
+    suene como chipmunk; bajar de 0.7 que arrastre las palabras. Para el
+    asistente rápido por voz pasamos 1.15 que se siente ágil sin perder
+    naturalidad.
+
     Devuelve los bytes crudos del audio para servir directamente al cliente.
     """
     settings = get_settings()
@@ -440,12 +448,17 @@ async def synthesize(
     vid = voice_id or settings.elevenlabs_voice_id
     mid = model or settings.elevenlabs_model
 
+    # Clamp del speed al rango permitido por ElevenLabs.
+    safe_speed = max(0.7, min(1.2, speed))
+
+    voice_settings = {**_DEFAULT_VOICE_SETTINGS, "speed": safe_speed}
+
     url = f"{_ELEVENLABS_BASE}/text-to-speech/{vid}"
     params = {"output_format": output_format}
     payload = {
         "text": text,
         "model_id": mid,
-        "voice_settings": _DEFAULT_VOICE_SETTINGS,
+        "voice_settings": voice_settings,
     }
     headers = {
         "xi-api-key": api_key,
