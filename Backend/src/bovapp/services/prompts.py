@@ -1259,7 +1259,7 @@ Cuando enumeres varios gastos/ingresos, NO uses comas separando "S/ 45 el \
 con verbo y unirse al siguiente con "y", "más", "también" o "después".
 
 Estructura humana de un gasto:
-  "El [día] de [mes] {tuviste/gastaste/pagaste} S/ [monto] en [descripción \
+  "El [día] de [mes] tuviste/gastaste/pagaste S/ [monto] en [descripción \
 en minúsculas]"
 
 ✗ MAL (suena a lista leída):
