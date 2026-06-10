@@ -86,15 +86,19 @@ async def run_agent(
 
     out = AgentResult(final_text="")
 
-    # En quick_mode usamos OpenAI gpt-4o-mini (rápido) en lugar de DeepSeek
-    # (más lento pero más barato). El primero responde en ~500ms vs ~1-2s.
-    # Para el asistente rápido por voz el costo extra vale la pena.
+    # En quick_mode usamos OpenAI gpt-5-mini con reasoning_effort="minimal"
+    # — la combinación más rápida del catálogo de OpenAI para tool calling.
+    # GPT-5-mini con minimal-reasoning responde en ~400-700ms y mantiene la
+    # calidad de tool selection. Ideal para el asistente rápido por voz.
+    # La web sigue con DeepSeek (más barato, suficiente para chat largo).
     if quick_mode:
         client = openai_client()
-        agent_model = "gpt-4o-mini"
+        agent_model = "gpt-5-mini"
+        agent_reasoning: str | None = "minimal"
     else:
         client = deepseek_client()
         agent_model = None  # usa el default del cliente DeepSeek
+        agent_reasoning = None
 
     for iteration in range(MAX_ITERATIONS):
         try:
@@ -103,6 +107,7 @@ async def run_agent(
                 tools=TOOLS,
                 temperature=0.2,
                 model=agent_model,
+                reasoning_effort=agent_reasoning,
             )
         except LLMError as exc:
             out.final_text = f"Tuve un problema técnico llamando al motor: {exc}"
