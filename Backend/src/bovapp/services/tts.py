@@ -256,12 +256,68 @@ def numbers_to_spoken(text: str) -> str:
     return text
 
 
+def _is_separator_row(row: str) -> bool:
+    """True si una línea markdown es la línea separadora de tabla ('|---|...|')."""
+    stripped = row.strip().strip("|").strip()
+    if not stripped:
+        return False
+    # Quitamos pipes intermedios y verificamos que solo queden guiones,
+    # dos puntos y espacios (alineaciones: ---, :---, :---:, ---:).
+    cleaned = stripped.replace("|", "").replace(":", "").replace("-", "")
+    return cleaned.strip() == ""
+
+
+def _flatten_table_row(row: str) -> str:
+    """Convierte una fila de tabla markdown a texto plano separado por comas.
+
+    '| 04/01/2026 | COMBUSTIBLE | S/ 1,215 |' → '04/01/2026, COMBUSTIBLE, S/ 1,215.'
+    """
+    cells = [c.strip() for c in row.strip().strip("|").split("|")]
+    cells = [c for c in cells if c]
+    if not cells:
+        return ""
+    return ", ".join(cells) + "."
+
+
+def _strip_markdown_tables(text: str) -> str:
+    """Detecta bloques de tabla markdown y los convierte a texto plano.
+
+    Una tabla markdown es un bloque de líneas consecutivas que empiezan
+    con '|'. La segunda línea suele ser '|---|---|...' (separator).
+    Convertimos cada fila de datos a 'celda1, celda2, celda3.' y omitimos
+    la separator. El header lo conservamos como texto plano también, así
+    queda 'Fecha, Descripción, Monto. 04/01/2026, Combustible, ...'.
+    """
+    lines = text.split("\n")
+    out: list[str] = []
+    in_table = False
+    for line in lines:
+        is_table_line = line.lstrip().startswith("|") and line.count("|") >= 2
+        if is_table_line:
+            in_table = True
+            if _is_separator_row(line):
+                continue  # omitir |---|---|...
+            flat = _flatten_table_row(line)
+            if flat:
+                out.append(flat)
+        else:
+            if in_table and line.strip() == "":
+                # blank line after table → cerramos bloque pero no la
+                # incluimos (evita doble newline feo)
+                in_table = False
+                continue
+            in_table = False
+            out.append(line)
+    return "\n".join(out)
+
+
 def humanize_for_voice(text: str) -> str:
     """Transforma un texto markdown-ish a una versión HABLADA conversacional.
 
     Esta es la versión que ve el usuario del asistente rápido por voz Y la
     que lee ElevenLabs. Limpia formato que sonaría a robot:
 
+      - Convierte TABLAS markdown ('| col | col |') a 'col1, col2.'
       - Quita guiones de inicio de listas ("- ítem" → "ítem")
       - Aplana saltos de línea múltiples a punto-espacio
       - Quita asteriscos de markdown (**bold** → bold)
@@ -270,6 +326,9 @@ def humanize_for_voice(text: str) -> str:
     Pensado para el quick_mode del asistente rápido por voz. NO se aplica
     al chat web (la web tiene markdown renderer y los guiones se ven bien).
     """
+    # 1) Tablas markdown PRIMERO (antes de tocar pipes o saltos de línea)
+    text = _strip_markdown_tables(text)
+
     # Asteriscos de markdown
     text = re.sub(r"\*+", "", text)
 
@@ -284,6 +343,9 @@ def humanize_for_voice(text: str) -> str:
     text = re.sub(r":(\s*\n)", r",\1", text)
     text = re.sub(r":(\s+(?=[A-ZÁÉÍÓÚÑa-záéíóúñ0-9]))", r",\1", text)
 
+    # Pipes residuales (por si quedan fuera de bloques de tabla)
+    text = text.replace("|", ",")
+
     # Saltos de línea múltiples a punto + espacio para que el TTS haga pausa
     text = re.sub(r"\n+", ". ", text)
 
@@ -293,6 +355,8 @@ def humanize_for_voice(text: str) -> str:
     text = re.sub(r",[,\s]*,", ", ", text)
     # Puntos repetidos a uno solo
     text = re.sub(r"\.\s*\.+", ".", text)
+    # ". ," → ". "
+    text = re.sub(r"\.\s*,", ".", text)
 
     return text.strip()
 
