@@ -49,6 +49,7 @@ async def run_chat_turn(
     today: date | None = None,
     current_user_id: UUID | None = None,
     slides_mode: bool = False,
+    quick_mode: bool = False,
 ) -> ChatResult:
     """Ejecuta un turno completo del chat. Persiste todo en BD.
 
@@ -114,26 +115,44 @@ async def run_chat_turn(
     # 2) Intent + acknowledgment
     #    Le pasamos el mensaje ENRIQUECIDO (con prefijo de adjuntos si hay)
     #    para que el intent classifier sepa que hay PDFs disponibles.
-    intent = await classify_intent(
-        enriched_user_message, history, today, user_name=user_name
-    )
-    # Override de seguridad: si el usuario sólo dijo "hola", "gracias", etc. y
-    # el planner igual lo clasificó como execute (a veces pasa con reasoning),
-    # forzamos chitchat para evitar el "Vale, lo reviso..." absurdo.
-    if intent.kind == "execute" and _is_pure_greeting_or_thanks(user_message):
+    #
+    #    **quick_mode (asistente rápido por voz)**: saltamos el intent classifier
+    #    para ahorrar 1 LLM call (~500-800ms). Para el asistente rápido por voz
+    #    no necesitamos clasificar chitchat porque:
+    #      - El user habló (intencionalmente, no por accidente)
+    #      - Si dijo un saludo puro, el agent contesta breve y listo
+    #      - El "ack" intermedio ya no es útil porque la UI muestra
+    #        "Sia está procesando…" mientras esperamos.
+    if quick_mode:
         intent = IntentResult(
-            kind="chitchat",
+            kind="execute",
             acknowledgment="",
-            instruction="",
-            final_response=_default_greeting_response(user_message, user_name),
-            tokens_prompt=intent.tokens_prompt,
-            tokens_completion=intent.tokens_completion,
+            instruction=enriched_user_message,
+            final_response="",
+            tokens_prompt=0,
+            tokens_completion=0,
         )
-    if on_ack is not None and intent.acknowledgment:
-        try:
-            await on_ack(intent.acknowledgment)
-        except Exception:
-            pass
+    else:
+        intent = await classify_intent(
+            enriched_user_message, history, today, user_name=user_name
+        )
+        # Override de seguridad: si el usuario sólo dijo "hola", "gracias", etc. y
+        # el planner igual lo clasificó como execute (a veces pasa con reasoning),
+        # forzamos chitchat para evitar el "Vale, lo reviso..." absurdo.
+        if intent.kind == "execute" and _is_pure_greeting_or_thanks(user_message):
+            intent = IntentResult(
+                kind="chitchat",
+                acknowledgment="",
+                instruction="",
+                final_response=_default_greeting_response(user_message, user_name),
+                tokens_prompt=intent.tokens_prompt,
+                tokens_completion=intent.tokens_completion,
+            )
+        if on_ack is not None and intent.acknowledgment:
+            try:
+                await on_ack(intent.acknowledgment)
+            except Exception:
+                pass
 
     # 3) Si es chitchat (saludo/charla casual), saltamos agente y formatter
     if intent.kind == "chitchat":
@@ -173,23 +192,36 @@ async def run_chat_turn(
             current_user_id=user_id,
             slides_mode=slides_mode,
             user_name=user_name,
+            quick_mode=quick_mode,
         )
 
-        tools_summary = _summarize_tool_calls(agent_result.tool_calls)
-        formatted = await humanize_response(
-            user_message=user_message,
-            agent_text=agent_result.final_text,
-            tool_calls_summary=tools_summary,
-            user_name=user_name,
-        )
+        # **quick_mode**: saltamos el formatter ("humanizer") para ahorrar
+        # ~500-800ms más. El texto del agent es funcional y la card de la app
+        # móvil muestra los datos importantes. Trade-off: menos markdown/emojis.
+        if quick_mode:
+            final_text = agent_result.final_text or "Listo."
+            tool_call_records = agent_result.tool_calls
+            agent_tokens_p = agent_result.tokens_prompt
+            agent_tokens_c = agent_result.tokens_completion
+            formatter_tokens_p = 0
+            formatter_tokens_c = 0
+            model_label = "deepseek-quick"
+        else:
+            tools_summary = _summarize_tool_calls(agent_result.tool_calls)
+            formatted = await humanize_response(
+                user_message=user_message,
+                agent_text=agent_result.final_text,
+                tool_calls_summary=tools_summary,
+                user_name=user_name,
+            )
 
-        final_text = formatted.text or agent_result.final_text or "Listo."
-        tool_call_records = agent_result.tool_calls
-        agent_tokens_p = agent_result.tokens_prompt
-        agent_tokens_c = agent_result.tokens_completion
-        formatter_tokens_p = formatted.tokens_prompt
-        formatter_tokens_c = formatted.tokens_completion
-        model_label = "deepseek+openai"
+            final_text = formatted.text or agent_result.final_text or "Listo."
+            tool_call_records = agent_result.tool_calls
+            agent_tokens_p = agent_result.tokens_prompt
+            agent_tokens_c = agent_result.tokens_completion
+            formatter_tokens_p = formatted.tokens_prompt
+            formatter_tokens_c = formatted.tokens_completion
+            model_label = "deepseek+openai"
 
     # 4) Persistir mensaje del assistant (con metadata de tool calls)
     assistant_msg = Message(

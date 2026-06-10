@@ -76,6 +76,10 @@ async def chat_ws(ws: WebSocket) -> None:
             # cuando el usuario tiene la voz activada. Si NO viene el campo (cliente
             # viejo) → asumimos false para NO gastar créditos por accidente.
             tts_enabled = bool(data.get("tts_enabled") or False)
+            # quick_mode (asistente rápido por voz): saltamos intent classifier
+            # + formatter para responder más rápido. Reduce ~1-1.5s de latencia.
+            # Default false para no romper el chat web normal.
+            quick_mode = bool(data.get("quick_mode") or False)
 
             # Parsear y validar attachments: solo aceptamos items con file_id string.
             # Cualquier item malformado se descarta silenciosamente para no romper
@@ -130,6 +134,7 @@ async def chat_ws(ws: WebSocket) -> None:
                         on_tool_call=on_tool_call,
                         current_user_id=ws_user.id,
                         slides_mode=slides_mode,
+                        quick_mode=quick_mode,
                     )
                 except ValueError as exc:
                     await ws.send_json({"type": "error", "message": str(exc)})

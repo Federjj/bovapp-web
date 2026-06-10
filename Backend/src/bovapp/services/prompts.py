@@ -1168,18 +1168,58 @@ arriba. Cada variable tiene `type`, `shape` y `ejemplo` documentados. NO invente
 """
 
 
+_QUICK_MODE_APPENDIX = """\
+
+═══ MODO ASISTENTE RÁPIDO POR VOZ ═══
+
+El usuario está usando el ASISTENTE RÁPIDO de la app móvil. Está hablando \
+con el micrófono y la transcripción se procesa con vos.
+
+DIFERENCIAS CLAVE en este modo:
+- Las tools mutating (register_expense, register_extra_income, mark_day, \
+change_tarifa) corren en MODO PREVIEW. Devuelven `preview: true` en el result.
+- **El gasto/ingreso/cambio NO se guarda automáticamente** — el usuario \
+confirma manualmente con un botón "Listo" en la app después de ver el preview.
+
+REGLA DE LENGUAJE — MUY IMPORTANTE:
+- NO digas "registré", "guardé", "actualicé" porque NADA se guardó todavía.
+- Decí frases del tipo: "Entendí esto, {user_name}." o "Anotalo así:" o \
+"Esto fue lo que entendí:" o simplemente confirmá los datos al usuario sin \
+afirmar persistencia.
+- Sé MUY breve — máximo 1-2 frases. La card visual ya muestra los datos, \
+tu texto es solo confirmación natural.
+
+EJEMPLO:
+  Usuario: "anótame un gasto de 400 soles en llantas para Cuno R"
+  Tu respuesta: "Entendí esto, {user_name}. Tocá Listo para guardar el gasto."
+  NO: "Listo, {user_name}. Registré el gasto de S/ 400 en llantas..."
+"""
+
+
 def agent_prompt(
-    today: date, *, user_name: str = "el usuario", slides_mode: bool = False
+    today: date,
+    *,
+    user_name: str = "el usuario",
+    slides_mode: bool = False,
+    quick_mode: bool = False,
 ) -> str:
     """Genera el system prompt del agent. `user_name` es el `display_name` del
-    usuario actual (para que Sia se dirija por nombre y no diga 'tu papá')."""
+    usuario actual (para que Sia se dirija por nombre y no diga 'tu papá').
+
+    `quick_mode`: asistente rápido por voz. Agregamos un apéndice al prompt
+    que le indica a Sia que NO afirme persistencia (porque las tools mutating
+    corren en dry_run en este modo).
+    """
     _ = slides_mode  # compat parameter, no-op
     ctx = date_context(today)
-    return _AGENT_SYSTEM_TEMPLATE.format(
+    base = _AGENT_SYSTEM_TEMPLATE.format(
         slide_templates_manifest=_slide_templates_summary(),
         user_name=user_name or "el usuario",
         **ctx,
     )
+    if quick_mode:
+        return base + _QUICK_MODE_APPENDIX.format(user_name=user_name or "el usuario")
+    return base
 
 
 # ───────────────────────── 3) Formatter / humanizer (OpenAI) ─────────────────────────

@@ -18,7 +18,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.models import Message, MessageRole
-from bovapp.services.llm_clients import LLMError, deepseek_client
+from bovapp.services.llm_clients import LLMError, deepseek_client, openai_client
 from bovapp.services.prompts import agent_prompt
 from bovapp.services.tool_executor import execute_tool
 from bovapp.services.tool_schemas import TOOLS
@@ -57,6 +57,7 @@ async def run_agent(
     slides_mode: bool = False,
     *,
     user_name: str = "el usuario",
+    quick_mode: bool = False,
 ) -> AgentResult:
     """Corre el loop del agente. Devuelve resultado con texto final + log de tools.
 
@@ -65,12 +66,18 @@ async def run_agent(
     `confirm_data_for_document` + `generate_document`) cuando el pedido es
     de armar slides/reportes. Es el toggle "Slides" del frontend.
     `user_name`: display_name del usuario para que Sia se dirija por nombre.
+    `quick_mode`: si True, usa **gpt-4o-mini** (rápido, ~500ms) en lugar de
+    DeepSeek (más lento, ~1-2s). Pensado para el asistente rápido por voz
+    de la app móvil. La web sigue usando DeepSeek.
     """
     messages: list[dict[str, Any]] = [
         {
             "role": "system",
             "content": agent_prompt(
-                today, user_name=user_name, slides_mode=slides_mode
+                today,
+                user_name=user_name,
+                slides_mode=slides_mode,
+                quick_mode=quick_mode,
             ),
         },
         *_history_to_openai_msgs(history),
@@ -79,12 +86,23 @@ async def run_agent(
 
     out = AgentResult(final_text="")
 
+    # En quick_mode usamos OpenAI gpt-4o-mini (rápido) en lugar de DeepSeek
+    # (más lento pero más barato). El primero responde en ~500ms vs ~1-2s.
+    # Para el asistente rápido por voz el costo extra vale la pena.
+    if quick_mode:
+        client = openai_client()
+        agent_model = "gpt-4o-mini"
+    else:
+        client = deepseek_client()
+        agent_model = None  # usa el default del cliente DeepSeek
+
     for iteration in range(MAX_ITERATIONS):
         try:
-            response = await deepseek_client().chat(
+            response = await client.chat(
                 messages=messages,
                 tools=TOOLS,
                 temperature=0.2,
+                model=agent_model,
             )
         except LLMError as exc:
             out.final_text = f"Tuve un problema técnico llamando al motor: {exc}"
@@ -122,7 +140,12 @@ async def run_agent(
             except json.JSONDecodeError:
                 args = {}
 
-            result = await execute_tool(name, args, db, user_id=current_user_id)
+            # En quick_mode, las tools mutating corren en dry_run → preview
+            # sin tocar la BD. El cliente luego llama POST /api/voice/confirm
+            # para ejecutar la tool real con los mismos args.
+            result = await execute_tool(
+                name, args, db, user_id=current_user_id, dry_run=quick_mode,
+            )
             out.tool_calls.append(ToolCallRecord(name=name, args=args, result=result))
 
             if on_tool_call is not None:

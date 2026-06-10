@@ -29,6 +29,7 @@ from bovapp.api import (
     tarifas,
     tts,
     uploads,
+    voice,
 )
 from bovapp.config import get_settings
 from bovapp.db import SessionLocal
@@ -226,5 +227,6 @@ app.include_router(notifications.router, prefix="/api/notifications", tags=["not
 app.include_router(slide_previews.router, prefix="/api/slide-previews", tags=["slide-previews"])
 app.include_router(uploads.router, prefix="/api/uploads", tags=["uploads"])
 app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])
+app.include_router(voice.router, prefix="/api/voice", tags=["voice"])
 app.include_router(business.router, prefix="/api/business", tags=["business"])
 app.include_router(home.router, prefix="/api/home", tags=["home"])

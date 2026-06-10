@@ -482,7 +482,13 @@ async def _exec_query_projection(args: dict, db: AsyncSession, user_id: UUID) ->
 # ─────────────────────────── tools: escritura ───────────────────────────
 
 
-async def _exec_register_expense(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+async def _exec_register_expense(
+    args: dict, db: AsyncSession, user_id: UUID, *, dry_run: bool = False
+) -> dict:
+    """Registra un gasto. Si `dry_run=True`, NO persiste — solo valida y devuelve
+    cómo se vería el result. Pensado para el asistente rápido por voz: Sia
+    interpreta y muestra preview, el user confirma con un click separado que
+    llama al endpoint /api/voice/confirm para hacer el guardado real."""
     # Determinar alcance (explícito o inferido).
     scope, err = _parse_scope(args)
     if scope is None:
@@ -505,6 +511,16 @@ async def _exec_register_expense(args: dict, db: AsyncSession, user_id: UUID) ->
         bus, err = await _resolve_bus(args, db, user_id)
         if bus is None:
             return {"error": err}
+        if dry_run:
+            return _expense_preview(
+                scope=ExpenseScope.UN_BUS,
+                fecha=fecha,
+                monto=monto,
+                categoria=categoria,
+                descripcion=descripcion,
+                bus=bus,
+                shares=[],
+            )
         expense = Expense(
             user_id=user_id,
             bus_id=bus.id,
@@ -518,9 +534,19 @@ async def _exec_register_expense(args: dict, db: AsyncSession, user_id: UUID) ->
         db.add(expense)
         await db.commit()
         await db.refresh(expense)
-        return _expense_result(expense, [])
+        return _expense_result(expense, [], bus=bus)
 
     if scope == ExpenseScope.EXTRACURRICULAR:
+        if dry_run:
+            return _expense_preview(
+                scope=ExpenseScope.EXTRACURRICULAR,
+                fecha=fecha,
+                monto=monto,
+                categoria=categoria,
+                descripcion=descripcion,
+                bus=None,
+                shares=[],
+            )
         expense = Expense(
             user_id=user_id,
             bus_id=None,
@@ -550,6 +576,17 @@ async def _exec_register_expense(args: dict, db: AsyncSession, user_id: UUID) ->
             )
         }
 
+    if dry_run:
+        return _expense_preview(
+            scope=scope,
+            fecha=fecha,
+            monto=monto,
+            categoria=categoria,
+            descripcion=descripcion,
+            bus=None,
+            shares=shares,
+        )
+
     expense = Expense(
         user_id=user_id,
         bus_id=None,
@@ -569,10 +606,54 @@ async def _exec_register_expense(args: dict, db: AsyncSession, user_id: UUID) ->
     return _expense_result(expense, shares)
 
 
-def _expense_result(
-    expense: Expense, shares: list[tuple[int, Decimal]]
+def _expense_preview(
+    *,
+    scope: ExpenseScope,
+    fecha: date,
+    monto: Decimal,
+    categoria: ExpenseCategory,
+    descripcion: str,
+    bus: Bus | None,
+    shares: list[tuple[int, Decimal]],
 ) -> dict:
-    """Resultado JSON estándar para devolverle al LLM tras registrar un gasto."""
+    """Resultado JSON del MODO PREVIEW (dry_run) — mismo shape que el resultado
+    final pero con `preview: True` y sin `id`. El cliente lo usa para mostrar
+    la card y luego mandar los `args` originales a /api/voice/confirm para
+    persistir.
+
+    Nota: importamos `date` localmente porque está en module scope arriba.
+    """
+    out: dict[str, Any] = {
+        "ok": True,
+        "preview": True,
+        "scope": scope.value,
+        "fecha": fecha.isoformat(),
+        "monto": _money(monto),
+        "categoria": categoria.value,
+        "descripcion": descripcion,
+        "bus_id": bus.id if bus else None,
+    }
+    if bus is not None:
+        out["bus_placa"] = bus.placa
+        out["bus_alias"] = bus.alias
+    if shares:
+        out["buses"] = [
+            {"bus_id": bid, "monto_parte": _money(parte)} for bid, parte in shares
+        ]
+    return out
+
+
+def _expense_result(
+    expense: Expense,
+    shares: list[tuple[int, Decimal]],
+    bus: Bus | None = None,
+) -> dict:
+    """Resultado JSON estándar para devolverle al LLM tras registrar un gasto.
+
+    `bus` opcional: cuando el scope es UN_BUS y tenemos el objeto cargado,
+    incluimos `bus_placa` y `bus_alias` para que la app móvil pueda mostrar
+    la card sin tener que hacer otra request al backend.
+    """
     out: dict[str, Any] = {
         "ok": True,
         "id": expense.id,
@@ -583,6 +664,9 @@ def _expense_result(
         "descripcion": expense.descripcion,
         "bus_id": expense.bus_id,
     }
+    if bus is not None:
+        out["bus_placa"] = bus.placa
+        out["bus_alias"] = bus.alias
     if shares:
         out["buses"] = [
             {"bus_id": bid, "monto_parte": _money(parte)} for bid, parte in shares
@@ -590,18 +674,40 @@ def _expense_result(
     return out
 
 
-async def _exec_register_extra_income(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+async def _exec_register_extra_income(
+    args: dict, db: AsyncSession, user_id: UUID, *, dry_run: bool = False
+) -> dict:
+    """Registra ingreso extra. dry_run=True solo valida y devuelve preview."""
     bus, err = await _resolve_bus(args, db, user_id)
     if bus is None:
         return {"error": err}
     bus_id = bus.id
 
+    fecha = _parse_date(args["fecha"])
+    descripcion = str(args["descripcion"])
+    try:
+        monto = Decimal(str(args["monto"]))
+    except Exception:
+        return {"error": "monto inválido"}
+
+    if dry_run:
+        return {
+            "ok": True,
+            "preview": True,
+            "fecha": fecha.isoformat(),
+            "monto": _money(monto),
+            "descripcion": descripcion,
+            "bus_id": bus.id,
+            "bus_placa": bus.placa,
+            "bus_alias": bus.alias,
+        }
+
     ei = ExtraIncome(
         user_id=user_id,
         bus_id=bus_id,
-        fecha=_parse_date(args["fecha"]),
-        descripcion=str(args["descripcion"]),
-        monto=Decimal(str(args["monto"])),
+        fecha=fecha,
+        descripcion=descripcion,
+        monto=monto,
         created_by="chat",
     )
     db.add(ei)
@@ -613,10 +719,16 @@ async def _exec_register_extra_income(args: dict, db: AsyncSession, user_id: UUI
         "fecha": ei.fecha.isoformat(),
         "monto": _money(ei.monto),
         "descripcion": ei.descripcion,
+        "bus_id": bus.id,
+        "bus_placa": bus.placa,
+        "bus_alias": bus.alias,
     }
 
 
-async def _exec_mark_day(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+async def _exec_mark_day(
+    args: dict, db: AsyncSession, user_id: UUID, *, dry_run: bool = False
+) -> dict:
+    """Marca día trabajado/no trabajado. dry_run=True solo valida y preview."""
     fecha = _parse_date(args["fecha"])
     trabajado = bool(args["trabajado"])
 
@@ -637,6 +749,20 @@ async def _exec_mark_day(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     tarifa = await _tarifa_vigente_de(db, user_id, bus_id, fecha)
     tarifa_id = tarifa.id if tarifa else None
 
+    if dry_run:
+        return {
+            "ok": True,
+            "preview": True,
+            "action": "would_update" if existing is not None else "would_create",
+            "trabajado": trabajado,
+            "fecha": fecha.isoformat(),
+            "status": "worked" if trabajado else "not_worked",
+            "bus_id": bus.id,
+            "bus_placa": bus.placa,
+            "bus_alias": bus.alias,
+            "monto": _money(tarifa.valor) if (trabajado and tarifa) else None,
+        }
+
     if existing is not None:
         existing.trabajado = trabajado
         if existing.tarifa_aplicada_id is None and tarifa_id:
@@ -647,6 +773,12 @@ async def _exec_mark_day(args: dict, db: AsyncSession, user_id: UUID) -> dict:
             "action": "updated",
             "record_id": existing.id,
             "trabajado": trabajado,
+            "fecha": fecha.isoformat(),
+            "status": "worked" if trabajado else "not_worked",
+            "bus_id": bus.id,
+            "bus_placa": bus.placa,
+            "bus_alias": bus.alias,
+            "monto": _money(tarifa.valor) if (trabajado and tarifa) else None,
         }
 
     record = DailyRecord(
@@ -670,6 +802,12 @@ async def _exec_mark_day(args: dict, db: AsyncSession, user_id: UUID) -> dict:
         "record_id": record.id,
         "trabajado": trabajado,
         "tarifa_aplicada": _money(tarifa.valor) if tarifa else None,
+        "fecha": fecha.isoformat(),
+        "status": "worked" if trabajado else "not_worked",
+        "bus_id": bus.id,
+        "bus_placa": bus.placa,
+        "bus_alias": bus.alias,
+        "monto": _money(tarifa.valor) if (trabajado and tarifa) else None,
     }
 
 
@@ -736,11 +874,17 @@ async def _exec_set_month_note(args: dict, db: AsyncSession, user_id: UUID) -> d
 # ─────────────────────────── tools: tarifa ───────────────────────────
 
 
-async def _exec_change_tarifa(args: dict, db: AsyncSession, user_id: UUID) -> dict:
+async def _exec_change_tarifa(
+    args: dict, db: AsyncSession, user_id: UUID, *, dry_run: bool = False
+) -> dict:
     """Aplica nueva tarifa al rango [fecha_inicio, fecha_fin]. Reasigna records.
 
     Implementa la lógica inline (sin reusar el endpoint HTTP) para no depender
     de Depends de auth en este context.
+
+    `dry_run=True`: NO modifica nada. Solo valida los datos y devuelve un
+    preview con la nueva tarifa propuesta. El cálculo de cuáles records
+    cambiarían NO se hace (sería caro y el usuario ya entendió el cambio).
     """
     bus, err = await _resolve_bus(args, db, user_id)
     if bus is None:
@@ -752,6 +896,19 @@ async def _exec_change_tarifa(args: dict, db: AsyncSession, user_id: UUID) -> di
     nuevo_valor = Decimal(str(args["nuevo_valor"]))
     if n_fin is not None and n_fin < n_inicio:
         return {"error": "fecha_fin no puede ser anterior a fecha_inicio"}
+
+    if dry_run:
+        return {
+            "ok": True,
+            "preview": True,
+            "bus_id": bus.id,
+            "bus_placa": bus.placa,
+            "bus_alias": bus.alias,
+            "nueva_tarifa": _money(nuevo_valor),
+            "vigente_desde": n_inicio.isoformat(),
+            "vigente_hasta": n_fin.isoformat() if n_fin else None,
+        }
+
     n_fin_eff = n_fin if n_fin is not None else INFINITY
 
     stmt = (
@@ -2084,22 +2241,40 @@ TOOL_EXECUTORS: dict[str, ToolFn] = {
 }
 
 
+# Set de tools que SABEN manejar el modo `dry_run`. Solo las tools mutating
+# que el asistente rápido por voz puede mostrar como preview. Las demás
+# ignoran el flag (lo cual es seguro: queries son no-mutating de igual modo).
+_DRY_RUN_AWARE_TOOLS: set[str] = {
+    "register_expense",
+    "register_extra_income",
+    "mark_day",
+    "change_tarifa",
+}
+
+
 async def execute_tool(
     name: str,
     args: dict[str, Any],
     db: AsyncSession,
     *,
     user_id: UUID | None = None,
+    dry_run: bool = False,
 ) -> dict[str, Any]:
     """Ejecuta una tool por nombre, filtrando por user_id.
 
     Si `user_id` no se pasa explícitamente, cae al user default (transición).
+
+    `dry_run=True`: las tools mutating del asistente rápido NO persisten,
+    solo validan y devuelven preview. Pensado para el flujo de voz: Sia
+    interpreta, muestra preview, user confirma con un click separado.
     """
     fn = TOOL_EXECUTORS.get(name)
     if fn is None:
         return {"error": f"Tool '{name}' desconocida"}
     effective_user_id = user_id or DEFAULT_USER_ID
     try:
+        if dry_run and name in _DRY_RUN_AWARE_TOOLS:
+            return await fn(args, db, effective_user_id, dry_run=True)
         return await fn(args, db, effective_user_id)
     except Exception as exc:  # noqa: BLE001
         return {"error": f"Error ejecutando '{name}': {exc}"}
