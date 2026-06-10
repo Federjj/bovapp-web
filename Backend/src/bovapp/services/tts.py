@@ -311,6 +311,54 @@ def _strip_markdown_tables(text: str) -> str:
     return "\n".join(out)
 
 
+# Abreviaciones técnicas que ElevenLabs lee mal. La key es la abreviación
+# (regex, case-insensitive), el value es cómo debería leerse.
+# Las regex usan \b (word boundary) o sufijo de número para evitar falsos
+# positivos en palabras que CONTIENEN la abreviación (ej. evitar matchear
+# "gl" dentro de "ingles").
+_ABREVIACIONES: list[tuple[str, str]] = [
+    # Unidades de volumen detrás de un número (76GL → 76 galones)
+    (r"(\d+)\s*GL\b", r"\1 galones"),
+    (r"(\d+)\s*LT\b", r"\1 litros"),
+    (r"(\d+)\s*LG\b", r"\1 litros"),  # capaz typo del LLM "LG" por "L"
+    (r"(\d+)\s*ML\b", r"\1 mililitros"),
+    (r"(\d+)\s*KG\b", r"\1 kilos"),
+    (r"(\d+)\s*M\b",  r"\1 metros"),
+    (r"(\d+)\s*KM\b", r"\1 kilómetros"),
+    # Sticker mal escrito
+    (r"\bSTKER\b", "sticker"),
+    (r"\bSTICK\b", "sticker"),
+    # Otras comunes
+    (r"\bDOC\b", "documento"),
+    (r"\bAPROX\b", "aproximadamente"),
+    (r"\bETC\b", "etcétera"),
+    # Categorías típicas que aparecen en el log
+    (r"\bSOAT\b", "soat"),  # lowercase para que no lo deletree
+]
+
+# Palabras que NO queremos bajar a minúsculas (siglas comunes, etc.)
+# Por ahora no es necesario — bajamos TODO lo que esté en mayúsculas y
+# tenga > 3 letras, asumiendo que son "descripciones gritadas" del log.
+
+
+def _normalize_caps(text: str) -> str:
+    """Pasa a minúsculas las palabras escritas TODO EN MAYÚSCULAS de 4+
+    letras. ElevenLabs lee 'COMBUSTIBLE' como 'COM-BUS-TI-BLE' con énfasis
+    raro; en minúsculas suena natural.
+
+    Conservamos palabras de 1-3 letras (siglas como P2R, K1R, G5S que SÍ
+    queremos que se mantengan)."""
+    def repl(m: re.Match) -> str:
+        word = m.group(0)
+        if len(word) >= 4:
+            # Capitalizar primera letra solo si está al inicio de frase.
+            # Para simplicidad bajamos todo a minúsculas — la TTS no hace
+            # diferencia entre "combustible" y "Combustible" sonido-wise.
+            return word.lower()
+        return word
+    return re.sub(r"\b[A-ZÁÉÍÓÚÑ]{2,}\b", repl, text)
+
+
 def humanize_for_voice(text: str) -> str:
     """Transforma un texto markdown-ish a una versión HABLADA conversacional.
 
@@ -319,6 +367,8 @@ def humanize_for_voice(text: str) -> str:
 
       - Convierte TABLAS markdown ('| col | col |') a 'col1, col2.'
       - Quita guiones de inicio de listas ("- ítem" → "ítem")
+      - Expande abreviaciones técnicas (76GL → 76 galones, STKER → sticker)
+      - Baja a minúsculas palabras EN MAYÚSCULAS (COMBUSTIBLE → combustible)
       - Aplana saltos de línea múltiples a punto-espacio
       - Quita asteriscos de markdown (**bold** → bold)
       - Reemplaza ":" con "," al final de líneas tipo "Total:"
@@ -328,6 +378,13 @@ def humanize_for_voice(text: str) -> str:
     """
     # 1) Tablas markdown PRIMERO (antes de tocar pipes o saltos de línea)
     text = _strip_markdown_tables(text)
+
+    # 2) Expandir abreviaciones técnicas (76GL → 76 galones, etc.)
+    for pattern, replacement in _ABREVIACIONES:
+        text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
+
+    # 3) Bajar a minúsculas palabras en MAYÚSCULAS de 4+ letras
+    text = _normalize_caps(text)
 
     # Asteriscos de markdown
     text = re.sub(r"\*+", "", text)
