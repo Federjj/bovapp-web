@@ -38,3 +38,7 @@ redis_data/
 # también `Backend/src/bovapp/` en Windows (donde git ignora el case por
 # default → `Bovapp` == `bovapp`).
 /Bovapp/
+
+# DB backups locales (scripts/backup_db.ps1)
+scripts/.env.backup
+scripts/backups/

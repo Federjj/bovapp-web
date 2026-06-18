@@ -225,11 +225,16 @@ export default function DayDetail({
           </span>
           <div className="flex flex-col gap-1 pt-0.5 min-w-0">
             <div className="text-[13px] font-semibold text-fg-1 leading-tight truncate">
-              {new Date(fecha).toLocaleDateString("es-PE", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-              })}
+              {(() => {
+                // Parsear ISO como fecha LOCAL — sino `new Date("2025-12-29")`
+                // se interpreta UTC y en Perú (UTC-5) sale el día anterior.
+                const [y, m, d] = fecha.split("-").map(Number);
+                return new Date(y, m - 1, d).toLocaleDateString("es-PE", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                });
+              })()}
             </div>
             <span className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-pill bg-brand-50 border border-brand/15 font-mono text-[11px] font-bold text-brand lowercase">
               {data.bus_alias}
