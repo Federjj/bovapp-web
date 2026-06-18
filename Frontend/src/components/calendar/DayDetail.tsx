@@ -21,6 +21,7 @@ import {
   Check,
   CheckCircle2,
   CircleOff,
+  Pencil,
   Plus,
   Receipt,
   Trash2,
@@ -149,6 +150,20 @@ export default function DayDetail({
     onSuccess: invalidate,
   });
 
+  // Cambio de tarifa SOLO para este día (fecha_inicio = fecha_fin = fecha).
+  // El backend en `/tarifas/change` parte la tarifa anterior automáticamente
+  // (línea 165+) para que los días alrededor sigan con la tarifa original.
+  const changeTarifa = useMutation({
+    mutationFn: (nuevo_valor: string) =>
+      api.changeTarifa({
+        bus_id: data.bus_id,
+        fecha_inicio: fecha,
+        fecha_fin: fecha,
+        nuevo_valor,
+      }),
+    onSuccess: invalidate,
+  });
+
   if (!dayData) return null;
 
   const setStatus = (trabajado: boolean) => {
@@ -167,6 +182,37 @@ export default function DayDetail({
   useEffect(() => {
     setNotesDraft(dayData.notas ?? "");
   }, [dayData.notas, dayData.fecha, dayData.record_id]);
+
+  // Editor inline de tarifa del día (Fase tarifa-por-día).
+  // Se activa al tap del monto; al cancelar/guardar vuelve al display normal.
+  // Resetea si el user cambia de día sin guardar.
+  const [editingTarifa, setEditingTarifa] = useState(false);
+  const [tarifaDraft, setTarifaDraft] = useState("");
+  useEffect(() => {
+    setEditingTarifa(false);
+    setTarifaDraft("");
+  }, [fecha]);
+  const startEditTarifa = () => {
+    setTarifaDraft(dayData.tarifa_valor ?? "");
+    setEditingTarifa(true);
+  };
+  const cancelEditTarifa = () => {
+    setEditingTarifa(false);
+    setTarifaDraft("");
+  };
+  const tarifaValid =
+    tarifaDraft.trim().length > 0 &&
+    Number(tarifaDraft) > 0 &&
+    tarifaDraft !== (dayData.tarifa_valor ?? "");
+  const saveTarifa = () => {
+    if (!tarifaValid) return;
+    changeTarifa.mutate(tarifaDraft, {
+      onSuccess: () => {
+        setEditingTarifa(false);
+        setTarifaDraft("");
+      },
+    });
+  };
   const notesDirty = notesDraft !== (dayData.notas ?? "");
   const saveNotes = () => {
     if (dayData.record_id === null) return;
@@ -277,35 +323,111 @@ export default function DayDetail({
         )}
       </section>
 
-      {/* TARIFA — mejor jerarquía: label + valor + hint cuando trabajó */}
-      <section className="px-5 py-3.5 border-b border-line flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-md bg-brand-50 border border-brand/10 grid place-items-center shrink-0">
-            <Receipt size={14} className="text-brand" />
+      {/* TARIFA — clickeable para editar solo este día. El backend crea
+          una Tarifa con fecha_inicio = fecha_fin = este día, y parte la
+          tarifa global anterior para que los demás días no se vean
+          afectados. Útil para "medio día" o tarifas puntuales. */}
+      <section className="px-5 py-3.5 border-b border-line">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-md bg-brand-50 border border-brand/10 grid place-items-center shrink-0">
+              <Receipt size={14} className="text-brand" />
+            </div>
+            <div className="flex flex-col leading-tight min-w-0 flex-1">
+              <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.06em]">
+                Tarifa aplicada
+              </span>
+              {editingTarifa ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveTarifa();
+                  }}
+                  className="flex items-center gap-1.5 mt-1"
+                >
+                  <div className="relative flex-1 min-w-0">
+                    <span className="absolute left-2 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-[11px] pointer-events-none">
+                      S/
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      autoFocus
+                      value={tarifaDraft}
+                      onChange={(e) => setTarifaDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") cancelEditTarifa();
+                      }}
+                      disabled={changeTarifa.isPending}
+                      placeholder="0"
+                      className="w-full pl-7 pr-2 py-1.5 rounded-md border border-brand/40 bg-bg-deep text-[14px] font-mono tabular text-fg-1 placeholder:text-fg-3 focus:outline-none focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!tarifaValid || changeTarifa.isPending}
+                    className="w-7 h-7 grid place-items-center rounded-md bg-brand text-on-brand hover:bg-brand-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed pressable"
+                    aria-label="Guardar tarifa"
+                  >
+                    <Check size={14} strokeWidth={2.5} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelEditTarifa}
+                    disabled={changeTarifa.isPending}
+                    className="w-7 h-7 grid place-items-center rounded-md text-fg-3 hover:text-fg-1 hover:bg-bg-deep transition-colors disabled:opacity-40 pressable"
+                    aria-label="Cancelar"
+                  >
+                    <X size={14} />
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startEditTarifa}
+                  className="group inline-flex items-center gap-1.5 -mx-1.5 px-1.5 py-0.5 rounded text-left transition-colors hover:bg-bg-deep self-start"
+                  aria-label="Editar tarifa solo para este día"
+                >
+                  {dayData.tarifa_valor ? (
+                    <Amount value={dayData.tarifa_valor} size="md" />
+                  ) : (
+                    <span className="text-brand text-sm font-semibold">
+                      Tocá para añadir
+                    </span>
+                  )}
+                  <Pencil
+                    size={11}
+                    className="text-fg-3 opacity-50 group-hover:opacity-100 transition-opacity"
+                  />
+                </button>
+              )}
+            </div>
           </div>
-          <div className="flex flex-col leading-tight min-w-0">
-            <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.06em]">
-              Tarifa aplicada
-            </span>
-            {dayData.tarifa_valor ? (
-              <Amount value={dayData.tarifa_valor} size="md" />
-            ) : (
-              <span className="text-fg-3 text-sm font-medium">Sin tarifa</span>
-            )}
-          </div>
+          {!editingTarifa && status === true && dayData.tarifa_valor && (
+            <motion.span
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.22 }}
+              className="text-[12px] text-worked-strong font-semibold inline-flex items-center gap-1 shrink-0"
+            >
+              <span className="font-mono tabular">
+                +{formatSoles(dayData.tarifa_valor, { prefix: false })}
+              </span>
+              <span className="text-fg-3 font-medium">ingresó</span>
+            </motion.span>
+          )}
         </div>
-        {status === true && dayData.tarifa_valor && (
-          <motion.span
-            initial={{ opacity: 0, x: 8 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.22 }}
-            className="text-[12px] text-worked-strong font-semibold inline-flex items-center gap-1 shrink-0"
-          >
-            <span className="font-mono tabular">
-              +{formatSoles(dayData.tarifa_valor, { prefix: false })}
-            </span>
-            <span className="text-fg-3 font-medium">ingresó</span>
-          </motion.span>
+        {editingTarifa && (
+          <div className="text-[11px] text-fg-3 mt-1.5 ml-[42px]">
+            Solo cambia este día. La tarifa general del bus queda igual.
+          </div>
+        )}
+        {changeTarifa.isError && (
+          <div className="text-[12px] text-not-worked-strong mt-1.5 ml-[42px]">
+            No se pudo guardar la tarifa. Reintenta.
+          </div>
         )}
       </section>
 
