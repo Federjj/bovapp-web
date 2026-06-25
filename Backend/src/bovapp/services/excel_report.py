@@ -6,13 +6,20 @@ datos manteniendo intactas las fórmulas y macros existentes.
 Cambios respecto al template original:
 - B1 se cambia al año pedido (todo el calendario se recalcula por fórmulas).
 - F1 se cambia con la placa del bus.
-- N7 se actualiza con la tarifa principal del mes.
+- N7 se actualiza con la tarifa MÁS COMÚN entre los días trabajados del mes
+  (cuando hay varias tarifas, gana la usada más veces). Cuando el mes tiene
+  tarifa uniforme, N7 sigue siendo esa única tarifa (sin cambio de comportamiento).
 - Las celdas de CONTENIDO (filas pares: B4:H4, B6:H6, ... B14:C14) se pintan
   verde / rojo según trabajó / no trabajó, usando copia exacta de los fills de
   N8 (verde de referencia) y M6 (rojo de referencia) — así `ContarCeldasConColor`
   cuenta bien.
 - Esas mismas celdas reciben las notas del día + ingresos extra + gastos.
-- Las tablas FACTURAS (K15:L28) e INGRESOS EXTRA (N15:O28) se llenan.
+- Las tablas FACTURAS (K15:L28) e INGRESOS EXTRA (N15:O28) se llenan, y al
+  final reciben filas de AJUSTE para días con tarifa distinta a N7 — así
+  el bruto auto-calculado N11 = (M5×N7) + N9 − L115 queda exacto sin tocar
+  ninguna fórmula del template. Ej: si N7 = 500 y un día cobró 510, una
+  fila "Ajuste tarifa (S/ 510 vs base S/ 500) +10" se inyecta en EXTRAS
+  para que N9 absorba la diferencia.
 - Las fórmulas existentes (M5, M6, N8, N9, N10, N11, L29, O29) NO se tocan.
 """
 import calendar as cal
@@ -101,6 +108,105 @@ def _tarifa_vigente(tarifas: list[Tarifa], dia: date) -> Tarifa | None:
 
 def _money(value: Decimal | float | int) -> float:
     return float(value)
+
+
+def _fmt_int(value: Decimal) -> str:
+    """Formato corto para mostrar tarifas en las descripciones de ajuste:
+    `510` (sin decimales) si es entero, sino `510.50`. Sin prefijo S/. """
+    if value == value.to_integral_value():
+        return f"{int(value):,}"
+    return f"{value:,.2f}"
+
+
+def _compute_month_tarifa_ajustes(
+    year: int,
+    month: int,
+    records_by_date: dict[date, DailyRecord],
+    tarifas: list[Tarifa],
+) -> tuple[Decimal | None, list["_ExpenseRow"], list["_ExpenseRow"]]:
+    """Para cada mes:
+      - Elige la tarifa "principal" (la más usada entre los días trabajados).
+        Esa va a N7 — clean visual, lo que el dueño espera ver.
+      - Para los días que trabajaron pero con tarifa distinta a N7, genera
+        filas de **AJUSTE**:
+          * tarifa_dia > N7 (ej. día especial cobró más) → suma en EXTRAS.
+          * tarifa_dia < N7 (ej. media jornada cobró menos) → suma en GASTOS.
+        Estas filas se inyectan al final de sus tablas respectivas. La
+        suma de la tabla se actualiza automáticamente vía la fórmula del
+        template, así N11 = (M5×N7) + N9 − L115 queda matemáticamente
+        exacto sin tocar ninguna fórmula.
+
+    Si no hay días trabajados o no hay tarifa resoluble, cae al
+    comportamiento previo (tarifa vigente al día 1 del mes).
+
+    Returns:
+        (n7_valor, extras_ajustes, gastos_ajustes)
+    """
+    last_day = cal.monthrange(year, month)[1]
+
+    # 1) Tarifa por día trabajado.
+    day_tarifas: list[tuple[date, Decimal]] = []
+    for d in range(1, last_day + 1):
+        fecha = date(year, month, d)
+        record = records_by_date.get(fecha)
+        if record is None or not record.trabajado:
+            continue
+        valor: Decimal | None = None
+        if record.tarifa_aplicada_id is not None:
+            t = next(
+                (tar for tar in tarifas if tar.id == record.tarifa_aplicada_id),
+                None,
+            )
+            if t is not None:
+                valor = t.valor
+        if valor is None:
+            t = _tarifa_vigente(tarifas, fecha)
+            if t is not None:
+                valor = t.valor
+        if valor is not None:
+            day_tarifas.append((fecha, valor))
+
+    # 2) Sin días trabajados → comportamiento previo.
+    if not day_tarifas:
+        t = _tarifa_vigente(tarifas, date(year, month, 1))
+        return (t.valor if t is not None else None, [], [])
+
+    # 3) Tarifa más común. Empates: gana la primera encontrada (= los
+    #    primeros días del mes), comportamiento estable y predecible.
+    counts: dict[Decimal, int] = {}
+    for _, v in day_tarifas:
+        counts[v] = counts.get(v, 0) + 1
+    n7_valor = max(counts.keys(), key=lambda v: counts[v])
+
+    # 4) Generar ajustes para días con tarifa distinta.
+    extras_ajustes: list[_ExpenseRow] = []
+    gastos_ajustes: list[_ExpenseRow] = []
+    for fecha, valor in day_tarifas:
+        diff = valor - n7_valor
+        if diff > 0:
+            extras_ajustes.append(
+                _ExpenseRow(
+                    fecha=fecha,
+                    descripcion=(
+                        f"Ajuste tarifa "
+                        f"(S/ {_fmt_int(valor)} vs base S/ {_fmt_int(n7_valor)})"
+                    ),
+                    monto=diff,
+                )
+            )
+        elif diff < 0:
+            gastos_ajustes.append(
+                _ExpenseRow(
+                    fecha=fecha,
+                    descripcion=(
+                        f"Ajuste tarifa "
+                        f"(S/ {_fmt_int(valor)} vs base S/ {_fmt_int(n7_valor)})"
+                    ),
+                    monto=-diff,  # como gasto: monto positivo
+                )
+            )
+
+    return n7_valor, extras_ajustes, gastos_ajustes
 
 
 def _format_amount(value: Decimal | float) -> str:
@@ -238,11 +344,24 @@ def _fill_month(
     ws["B1"] = year
     # 2) Placa en F1
     ws["F1"] = bus.placa
-    # 3) Tarifa principal en N7 (la vigente al día 1 del mes)
-    primer_dia = date(year, month, 1)
-    tarifa_principal = _tarifa_vigente(tarifas, primer_dia)
-    if tarifa_principal is not None:
-        ws["N7"] = _money(tarifa_principal.valor)
+    # 3) Tarifa principal en N7 = la MÁS USADA entre los días trabajados del
+    #    mes. Mantiene clean el "Precio de día de trabajo" cuando hay tarifa
+    #    uniforme (caso 99%) y elige la modal cuando hay variación.
+    #
+    #    Los días con tarifa distinta a N7 generan filas de AJUSTE que se
+    #    inyectan al FINAL de las tablas FACTURAS (si tarifa < N7) o
+    #    INGRESOS EXTRA (si tarifa > N7). Como las fórmulas N9/L115 del
+    #    template son SUM sobre el rango entero de cada tabla, el bruto
+    #    auto-calculado N11 = (M5×N7) + N9 − L115 queda matemáticamente
+    #    exacto sin tocar ni una fórmula del template.
+    n7_valor, extras_ajustes, gastos_ajustes = _compute_month_tarifa_ajustes(
+        year=year,
+        month=month,
+        records_by_date=records_by_date,
+        tarifas=tarifas,
+    )
+    if n7_valor is not None:
+        ws["N7"] = _money(n7_valor)
 
     # 4) Para cada celda de fecha en el calendario, identificar el día y pintar
     #    la celda de CONTENIDO (fila +1) verde/rojo + escribir notas/extras/gastos.
@@ -294,10 +413,14 @@ def _fill_month(
             content_cell.font = CONTENT_FONT
             content_cell.alignment = CONTENT_ALIGN
 
-    # 5) Llenar tabla FACTURAS (K15:L28) — 14 filas máx
+    # 5) Llenar tabla FACTURAS (K15:L28) — 14 filas máx.
+    #    Después de los gastos reales del mes, agregamos los ajustes de
+    #    tarifa NEGATIVA (días que cobraron menos que N7) — así la SUM
+    #    L115 = bruto sobrestimado − ajustes = bruto real.
     all_expenses = [
         e for d in range(1, last_day + 1) for e in expenses_by_date.get(date(year, month, d), [])
     ]
+    all_expenses.extend(gastos_ajustes)
     facturas_capacity = FACTURAS_END_ROW - FACTURAS_START_ROW + 1
     for i in range(facturas_capacity):
         r = FACTURAS_START_ROW + i
@@ -318,10 +441,14 @@ def _fill_month(
             value=f"(+{overflow} más, ver app)",
         ).font = Font(name="Calibri", size=9, italic=True, color="A03333")
 
-    # 6) Llenar tabla INGRESOS EXTRA (N15:O28) — 14 filas máx
+    # 6) Llenar tabla INGRESOS EXTRA (N15:O28) — 14 filas máx.
+    #    Después de los ingresos extra reales, agregamos los ajustes de
+    #    tarifa POSITIVA (días que cobraron más que N7) — así la SUM
+    #    N9 = extras_reales + ajustes_positivos cuadra con el bruto real.
     all_extras = [
         ei for d in range(1, last_day + 1) for ei in extras_by_date.get(date(year, month, d), [])
     ]
+    all_extras.extend(extras_ajustes)
     extras_capacity = EXTRAS_END_ROW - EXTRAS_START_ROW + 1
     for i in range(extras_capacity):
         r = EXTRAS_START_ROW + i
