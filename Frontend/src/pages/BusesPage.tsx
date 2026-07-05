@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Bus } from "@/lib/types";
+import { busColorAlpha, busColorOr } from "@/lib/busColors";
 import TopBar from "@/components/TopBar";
 import { Button } from "@/components/ui";
 import Tooltip from "@/components/Tooltip";
@@ -144,12 +145,19 @@ export default function BusesPage() {
                         className="border-b border-line/40 last:border-b-0 group hover:bg-bg-deep/40 transition-colors"
                       >
                         <td className="py-3 px-5">
-                          <span className="inline-flex items-center gap-2 font-mono font-bold text-[15px] text-ink lowercase">
-                            <BusIcon
-                              size={15}
-                              className="text-brand"
-                              strokeWidth={2.2}
-                            />
+                          <span className="inline-flex items-center gap-2.5 font-mono font-bold text-[15px] text-ink lowercase">
+                            <span
+                              className="w-6 h-6 rounded-md grid place-items-center flex-none"
+                              style={{
+                                backgroundColor: busColorAlpha(
+                                  busColorOr(bus.color),
+                                  0.15,
+                                ),
+                                color: busColorOr(bus.color),
+                              }}
+                            >
+                              <BusIcon size={13} strokeWidth={2.4} />
+                            </span>
                             {bus.alias}
                           </span>
                         </td>
@@ -258,7 +266,14 @@ function BusCardMobile({
       }}
       className="bg-surface rounded-[18px] border border-line shadow-1 p-3.5 flex items-center gap-3"
     >
-      <div className="w-12 h-12 flex-none rounded-md bg-brand-50 border border-brand/15 grid place-items-center text-brand">
+      <div
+        className="w-12 h-12 flex-none rounded-md grid place-items-center"
+        style={{
+          backgroundColor: busColorAlpha(busColorOr(bus.color), 0.15),
+          color: busColorOr(bus.color),
+          border: `1px solid ${busColorAlpha(busColorOr(bus.color), 0.25)}`,
+        }}
+      >
         <BusIcon size={20} strokeWidth={2.2} />
       </div>
       <div className="min-w-0 flex-1">

@@ -13,18 +13,25 @@ export interface Bus {
   placa: string;
   alias: string;
   modelo: string | null;
+  /** Hex color #RRGGBB para identificación visual (calendar, dashboard,
+   *  etc). Auto-asignado por el backend según orden de creación si el
+   *  user no lo eligió. Puede ser null en buses creados antes de la
+   *  migration `c3d5e7f9a2b4_add_bus_color`. */
+  color: string | null;
 }
 
 export interface BusCreate {
   placa: string;
   alias: string;
   modelo?: string | null;
+  color?: string | null;
 }
 
 export interface BusUpdate {
   placa?: string;
   alias?: string;
   modelo?: string | null;
+  color?: string | null;
 }
 
 export interface Expense {

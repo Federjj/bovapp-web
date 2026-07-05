@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Bus, CalendarDay, CalendarMonth } from "@/lib/types";
+import { busColorAlpha, busColorOr } from "@/lib/busColors";
 import { formatSoles, padStart } from "@/lib/format";
 import TopBar from "@/components/TopBar";
 import { Button, Card } from "@/components/ui";
@@ -305,6 +306,14 @@ export default function CalendarPage() {
                 data={calendarQuery.data}
                 selectedDay={selectedDay}
                 onSelectDay={setSelectedDay}
+                busColor={busColorOr(
+                  busesQuery.data?.find((b) => b.id === activeBusId)?.color ??
+                    null,
+                )}
+                busAlias={
+                  busesQuery.data?.find((b) => b.id === activeBusId)?.alias ??
+                  ""
+                }
               />
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 <MonthNotesPanel data={calendarQuery.data} />
@@ -372,19 +381,33 @@ function BusTabs({
     <div className="flex items-center gap-2 flex-wrap">
       {buses.map((b) => {
         const active = b.id === activeBusId;
+        const busColor = busColorOr(b.color);
+        // Chip activo pintado con el color del bus (background sólido + texto
+        // blanco). Inactivo mantiene el border/bg neutrales pero el icono
+        // usa el color del bus como marcador visual → padre reconoce el
+        // bus incluso sin abrirlo.
         return (
           <button
             key={b.id}
             onClick={() => onChange(b.id)}
+            style={
+              active
+                ? {
+                    backgroundColor: busColor,
+                    boxShadow: `0 0 0 3px ${busColorAlpha(busColor, 0.22)}`,
+                  }
+                : undefined
+            }
             className={`relative flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-md font-mono font-bold text-sm sm:text-base transition-all duration-200 pressable ${
               active
-                ? "bg-brand text-white shadow-glow-brand"
+                ? "text-white"
                 : "bg-surface text-fg-1 border border-line hover:border-brand-200 hover:bg-surface-2"
             }`}
           >
             <BusIcon
               size={17}
-              className={active ? "text-white/85" : "text-brand"}
+              style={active ? undefined : { color: busColor }}
+              className={active ? "text-white/90" : undefined}
               strokeWidth={2.2}
             />
             {b.alias}
@@ -417,10 +440,17 @@ function CalendarGrid({
   data,
   selectedDay,
   onSelectDay,
+  busColor,
+  busAlias,
 }: {
   data: CalendarMonth;
   selectedDay: number | null;
   onSelectDay: (day: number | null) => void;
+  /** Hex color del bus activo — pinta el stripe superior y el chip con
+   *  el alias. Ayuda al user (ramiro, viejo) a saber de un vistazo qué
+   *  bus está viendo sin tener que fijarse en las tabs de arriba. */
+  busColor: string;
+  busAlias: string;
 }) {
   const pad = padStart(data.year, data.month);
   const totalCells = pad + data.days.length;
@@ -454,6 +484,42 @@ function CalendarGrid({
 
   return (
     <div className="bg-surface rounded-[18px] border border-line shadow-1 overflow-hidden flex flex-col shrink-0">
+      {/* Bus indicator bar — franja de color del bus + chip con alias.
+          Es el ancla visual que le confirma al user qué bus está viendo:
+          si mira el calendario sin pasar por las tabs, este stripe lo saca
+          de la duda. Se pinta en block sólido con el color; el chip usa
+          el mismo color con un tint más claro. */}
+      {busAlias && (
+        <div
+          className="flex items-center justify-between gap-3 px-4 sm:px-5 py-2 border-b border-line"
+          style={{
+            backgroundColor: busColorAlpha(busColor, 0.08),
+            borderTop: `3px solid ${busColor}`,
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-6 h-6 rounded-md grid place-items-center flex-none"
+              style={{
+                backgroundColor: busColorAlpha(busColor, 0.2),
+                color: busColor,
+              }}
+            >
+              <BusIcon size={13} strokeWidth={2.4} />
+            </span>
+            <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.08em]">
+              Viendo
+            </span>
+            <span
+              className="font-mono font-extrabold text-[15px] lowercase tracking-tight truncate"
+              style={{ color: busColor }}
+            >
+              {busAlias}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Header de días — fondo muy sutil para diferenciarlo.
           Labels en mobile son 1 char (L/M/X/J/V/S/D) para no overflow celdas
           de ~50px. En sm+ vuelven a la versión completa (Lun/Mar/...). */}

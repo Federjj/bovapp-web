@@ -12,6 +12,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Bus } from "@/lib/types";
+import { BUS_COLOR_PALETTE, busColorOr } from "@/lib/busColors";
 import { Button, IconButton, ModalShell } from "@/components/ui";
 
 export default function BusModal({
@@ -25,11 +26,15 @@ export default function BusModal({
   const [placa, setPlaca] = useState(bus?.placa ?? "");
   const [alias, setAlias] = useState(bus?.alias ?? "");
   const [modelo, setModelo] = useState(bus?.modelo ?? "");
+  // En "crear" arranca vacío (`null`) para que el backend auto-asigne
+  // según orden. En "editar" precargamos el color actual del bus.
+  const [color, setColor] = useState<string | null>(bus?.color ?? null);
 
   useEffect(() => {
     setPlaca(bus?.placa ?? "");
     setAlias(bus?.alias ?? "");
     setModelo(bus?.modelo ?? "");
+    setColor(bus?.color ?? null);
   }, [bus]);
 
   const queryClient = useQueryClient();
@@ -40,6 +45,7 @@ export default function BusModal({
         placa: placa.trim(),
         alias: alias.trim(),
         modelo: modelo.trim() || null,
+        color: color ?? null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["buses"] });
@@ -53,6 +59,7 @@ export default function BusModal({
         placa: placa.trim(),
         alias: alias.trim(),
         modelo: modelo.trim() || null,
+        color: color ?? null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["buses"] });
@@ -135,6 +142,49 @@ export default function BusModal({
               maxLength={100}
             />
           </label>
+
+          {/* Color picker — 8 swatches de la paleta. Si el user no
+              selecciona ninguno en modo crear, el backend auto-asigna. */}
+          <div className="block">
+            <span className={labelCls}>Color</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              {BUS_COLOR_PALETTE.map((c) => {
+                const selected = color?.toUpperCase() === c.hex.toUpperCase();
+                return (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => setColor(c.hex)}
+                    title={c.label}
+                    aria-label={c.label}
+                    aria-pressed={selected}
+                    className={`w-8 h-8 rounded-full pressable transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
+                      selected
+                        ? "ring-2 ring-offset-2 ring-offset-surface ring-ink scale-110"
+                        : "ring-1 ring-line hover:scale-105"
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                );
+              })}
+            </div>
+            {!isEdit && !color && (
+              <span className="text-[11px] text-fg-3 mt-1.5 block leading-snug">
+                Si no elegís, se asigna el siguiente color libre de la paleta.
+              </span>
+            )}
+            {isEdit && color && (
+              <div className="mt-2 flex items-center gap-2 text-[11px] text-fg-3">
+                <span
+                  className="w-3 h-3 rounded-full"
+                  style={{ backgroundColor: busColorOr(color) }}
+                />
+                <span className="font-mono uppercase tabular tracking-tight">
+                  {color}
+                </span>
+              </div>
+            )}
+          </div>
 
           {errorMessage && (
             <div className="flex items-start gap-2 px-3 py-2.5 rounded-md bg-not-worked-bg/60 border border-not-worked/30 text-[13px] text-not-worked-strong">

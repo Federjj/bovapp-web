@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,22 @@ from bovapp.schemas.bus import BusCreate, BusRead, BusUpdate
 from bovapp.services.auth import get_current_user, require_csrf
 
 router = APIRouter()
+
+# Paleta compartida con la migration `c3d5e7f9a2b4_add_bus_color`. Si
+# cambian estos valores, actualizar también la migration y la constante
+# del frontend (Frontend/src/constants/busColors.ts). El auto-asign usa
+# el count de buses del user como índice → primer bus rojo, segundo
+# naranja, etc.
+BUS_COLOR_PALETTE = [
+    "#EF4444",  # rojo
+    "#F97316",  # naranja
+    "#EAB308",  # amarillo
+    "#22C55E",  # verde
+    "#06B6D4",  # cyan
+    "#3B82F6",  # azul
+    "#A855F7",  # morado
+    "#EC4899",  # rosa
+]
 
 
 @router.get("", response_model=list[BusRead])
@@ -35,7 +51,17 @@ async def create_bus(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
 ) -> Bus:
-    bus = Bus(user_id=current_user.id, **payload.model_dump())
+    data = payload.model_dump()
+    # Auto-asignar color de la paleta si el user no eligió uno. Índice =
+    # count actual de buses del user → rota cíclicamente cada 8.
+    if data.get("color") is None:
+        count = await db.scalar(
+            select(func.count())
+            .select_from(Bus)
+            .where(Bus.user_id == current_user.id)
+        )
+        data["color"] = BUS_COLOR_PALETTE[(count or 0) % len(BUS_COLOR_PALETTE)]
+    bus = Bus(user_id=current_user.id, **data)
     db.add(bus)
     try:
         await db.commit()

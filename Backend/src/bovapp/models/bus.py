@@ -26,6 +26,10 @@ class Bus(Base, TimestampMixin):
     placa: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     alias: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
     modelo: Mapped[str | None] = mapped_column(String(100))
+    # Color hex (#RRGGBB) para identificación visual del bus en el
+    # calendario, dashboard, etc. Se auto-asigna en el create si el
+    # user no lo especifica; puede cambiarse desde el BusModal.
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
 
     tarifas: Mapped[list["Tarifa"]] = relationship(
         back_populates="bus", cascade="all, delete-orphan"
