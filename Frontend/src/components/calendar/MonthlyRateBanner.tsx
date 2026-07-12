@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 import { AlertCircle, Check, Coins, Pencil, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatSoles } from "@/lib/format";
