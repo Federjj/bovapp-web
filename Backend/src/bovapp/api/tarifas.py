@@ -1,3 +1,4 @@
+import calendar as cal
 from datetime import date, timedelta
 from typing import Annotated
 
@@ -6,7 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import get_db
-from bovapp.models import Bus, DailyRecord, Tarifa, User
+from bovapp.models import Bus, DailyRecord, MonthlyRate, Tarifa, User
 from bovapp.schemas.tarifa import (
     TarifaChangeRequest,
     TarifaChangeResponse,
@@ -17,6 +18,87 @@ from bovapp.schemas.tarifa import (
 from bovapp.services.auth import get_current_user, require_csrf
 
 INFINITY = date(2100, 12, 31)
+
+
+def _months_fully_covered(inicio: date, fin_eff: date) -> list[tuple[int, int]]:
+    """Devuelve la lista de (year, month) que están COMPLETAMENTE
+    cubiertos por el rango [inicio, fin_eff].
+
+    Un mes está "completo" si su primer día >= inicio y su último día
+    <= fin_eff. Meses que caen parcialmente en el rango se excluyen.
+
+    Cap: si fin_eff es lejano (rango indefinido → INFINITY), se
+    limita a "hoy + 12 meses". Los meses más allá no se crean; el
+    fallback del Excel/Sia devuelve el valor correcto de todas formas.
+    """
+    today = date.today()
+    # Cap: último día del mes que cae 12 meses en el futuro.
+    cap_y, cap_m = today.year + 1, today.month
+    cap_last = cal.monthrange(cap_y, cap_m)[1]
+    cap_date = date(cap_y, cap_m, cap_last)
+    if fin_eff > cap_date:
+        fin_eff = cap_date
+
+    if fin_eff < inicio:
+        return []
+
+    result: list[tuple[int, int]] = []
+    y, m = inicio.year, inicio.month
+    if inicio.day != 1:
+        m += 1
+        if m > 12:
+            y += 1
+            m = 1
+
+    while True:
+        if y > 2100:  # safety absoluto
+            break
+        last_day_num = cal.monthrange(y, m)[1]
+        last_of_month = date(y, m, last_day_num)
+        if last_of_month > fin_eff:
+            break
+        result.append((y, m))
+        m += 1
+        if m > 12:
+            y += 1
+            m = 1
+
+    return result
+
+
+async def _upsert_monthly_rates_for_covered_months(
+    db: AsyncSession,
+    user_id,
+    bus_id: int,
+    covered_months: list[tuple[int, int]],
+    valor,
+) -> int:
+    """Upsertea MonthlyRate para cada (year, month) en `covered_months`.
+    Devuelve la cantidad de rows afectadas (create + update).
+    """
+    if not covered_months:
+        return 0
+    affected = 0
+    for (y, m) in covered_months:
+        existing = (await db.execute(
+            select(MonthlyRate)
+            .where(MonthlyRate.user_id == user_id)
+            .where(MonthlyRate.bus_id == bus_id)
+            .where(MonthlyRate.year == y)
+            .where(MonthlyRate.month == m)
+        )).scalar_one_or_none()
+        if existing is not None:
+            existing.valor = valor
+        else:
+            db.add(MonthlyRate(
+                user_id=user_id,
+                bus_id=bus_id,
+                year=y,
+                month=m,
+                valor=valor,
+            ))
+        affected += 1
+    return affected
 
 router = APIRouter()
 
@@ -161,8 +243,21 @@ async def change_tarifa(
     modified = 0
     deleted = 0
     to_add: list[Tarifa] = []
+    # Un "override de día individual" es una tarifa con fecha_inicio ==
+    # fecha_fin — la crea el DayDetail al editar la tarifa de UN día.
+    # Si el user pidió preservarlos, no los tocamos ni al partir/borrar
+    # las tarifas overlapping, ni al reasignar records de esas fechas.
+    preserved_dates: set[date] = set()
 
     for t in overlapping:
+        if (
+            payload.preserve_day_overrides
+            and t.fecha_fin is not None
+            and t.fecha_inicio == t.fecha_fin
+        ):
+            preserved_dates.add(t.fecha_inicio)
+            continue
+
         t_inicio = t.fecha_inicio
         t_fin_eff = t.fecha_fin if t.fecha_fin is not None else INFINITY
 
@@ -217,8 +312,25 @@ async def change_tarifa(
     records = list((await db.execute(records_stmt)).scalars().all())
     affected = 0
     for r in records:
+        if r.fecha in preserved_dates:
+            # Este día tiene override manual que estamos preservando →
+            # su tarifa_aplicada_id sigue apuntando al override intacto.
+            continue
         r.tarifa_aplicada_id = new_tarifa.id
         affected += 1
+
+    # Propagar a MonthlyRate para los meses COMPLETAMENTE cubiertos por
+    # el rango del cambio. Ejemplo: si el user pone "desde 1 ene hasta 12
+    # jul" con valor 515, la tarifa del mes de ene..jun (completos) pasa
+    # a 515. Julio no porque el rango no llega al 31 de julio.
+    covered_months = _months_fully_covered(n_inicio, n_fin_eff)
+    await _upsert_monthly_rates_for_covered_months(
+        db,
+        user_id=current_user.id,
+        bus_id=payload.bus_id,
+        covered_months=covered_months,
+        valor=payload.nuevo_valor,
+    )
 
     await db.commit()
     await db.refresh(new_tarifa)

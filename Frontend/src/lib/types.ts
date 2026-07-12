@@ -105,6 +105,10 @@ export interface CalendarMonth {
   extra_incomes: ExtraIncome[];
   totals: CalendarTotals;
   monthly_note: string | null;
+  /** Tarifa oficial del mes fijada por el user desde el banner del
+   *  calendario. Si es null, aún no la fijó (o fue borrada) y el N7 del
+   *  Excel usa el fallback (tarifa vigente al fin del mes). */
+  monthly_rate: string | null;
 }
 
 export interface MonthlyNoteUpsert {
@@ -112,6 +116,21 @@ export interface MonthlyNoteUpsert {
   year: number;
   month: number;
   contenido: string;
+}
+
+export interface MonthlyRate {
+  id: number;
+  bus_id: number;
+  year: number;
+  month: number;
+  valor: string;
+}
+
+export interface MonthlyRateUpsert {
+  bus_id: number;
+  year: number;
+  month: number;
+  valor: string;
 }
 
 export interface Tarifa {
@@ -127,6 +146,9 @@ export interface TarifaChangeRequest {
   fecha_inicio: string;
   fecha_fin: string | null;
   nuevo_valor: string;
+  /** Si true (default), las tarifas de UN solo día creadas por el user
+   *  desde el DayDetail se preservan al aplicar el cambio del rango. */
+  preserve_day_overrides?: boolean;
 }
 
 export interface TarifaChangeResponse {

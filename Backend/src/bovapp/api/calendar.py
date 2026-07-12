@@ -16,6 +16,7 @@ from bovapp.models import (
     ExpenseBus,
     ExtraIncome,
     MonthlyNote,
+    MonthlyRate,
     Tarifa,
     User,
 )
@@ -118,6 +119,15 @@ async def get_calendar(
         .where(MonthlyNote.month == month)
     )
     monthly_note = monthly_note_q.scalar_one_or_none()
+
+    monthly_rate_q = await db.execute(
+        select(MonthlyRate)
+        .where(MonthlyRate.user_id == current_user.id)
+        .where(MonthlyRate.bus_id == bus_id)
+        .where(MonthlyRate.year == year)
+        .where(MonthlyRate.month == month)
+    )
+    monthly_rate = monthly_rate_q.scalar_one_or_none()
 
     days: list[CalendarDay] = []
     ingresos = Decimal("0")
@@ -228,4 +238,5 @@ async def get_calendar(
         extra_incomes=[ExtraIncomeRead.model_validate(ei) for ei in extra_incomes],
         totals=totals,
         monthly_note=monthly_note.contenido if monthly_note else None,
+        monthly_rate=monthly_rate.valor if monthly_rate else None,
     )

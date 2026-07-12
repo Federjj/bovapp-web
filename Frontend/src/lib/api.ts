@@ -47,6 +47,8 @@ import type {
   UploadOnConflict,
   LoginResponse,
   MonthlyNoteUpsert,
+  MonthlyRate,
+  MonthlyRateUpsert,
   RegisterInvoiceAsExpense,
   RegisterInvoiceAsIncome,
   RegisterRequest,
@@ -182,6 +184,21 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+
+  getMonthlyRate: (busId: number, year: number, month: number) =>
+    http<MonthlyRate | null>(
+      `/monthly-rates?bus_id=${busId}&year=${year}&month=${month}`,
+    ),
+  upsertMonthlyRate: (payload: MonthlyRateUpsert) =>
+    http<MonthlyRate>("/monthly-rates", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteMonthlyRate: (busId: number, year: number, month: number) =>
+    http<void>(
+      `/monthly-rates?bus_id=${busId}&year=${year}&month=${month}`,
+      { method: "DELETE" },
+    ),
 
   changeTarifa: (payload: TarifaChangeRequest) =>
     http<TarifaChangeResponse>("/tarifas/change", {

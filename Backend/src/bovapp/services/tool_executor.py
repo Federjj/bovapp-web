@@ -335,6 +335,35 @@ async def _exec_query_calendar(args: dict, db: AsyncSession, user_id: UUID) -> d
         )
     ).scalar_one_or_none()
 
+    # Cargar Tarifas del bus que solapan con el mes. Sirven de fallback
+    # para calcular la tarifa vigente de días SIN DailyRecord (ej. días
+    # futuros que aún no marcaste). Los días con record ya tienen
+    # `tarifa_aplicada` cargada arriba.
+    tarifas = list(
+        (
+            await db.execute(
+                select(Tarifa)
+                .where(Tarifa.user_id == user_id)
+                .where(Tarifa.bus_id == bus_id)
+                .where(Tarifa.fecha_inicio <= hasta)
+                .where(or_(Tarifa.fecha_fin.is_(None), Tarifa.fecha_fin >= desde))
+                .order_by(Tarifa.fecha_inicio.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    def _tarifa_vigente_dia(dia: date) -> Decimal | None:
+        for t in tarifas:
+            if t.fecha_inicio <= dia and (
+                t.fecha_fin is None or t.fecha_fin >= dia
+            ):
+                return t.valor
+        return None
+
+    records_by_date = {r.fecha: r for r in records}
+
     dias_trab = sum(1 for r in records if r.trabajado)
     dias_no = sum(1 for r in records if not r.trabajado)
     bruta_tarifa = sum(
@@ -348,6 +377,46 @@ async def _exec_query_calendar(args: dict, db: AsyncSession, user_id: UUID) -> d
     bruta_total = bruta_tarifa + total_extras
     liquida = bruta_total - total_gastos
 
+    # Tarifa del mes: primero la MonthlyRate explícita fijada por el
+    # user (ese es su "voto oficial"). Si no hay, fallback a la vigente
+    # al último día del mes. Sia responde con este valor cuando el user
+    # pregunta "¿cuál es la tarifa?" — sin cálculos, sin promedios.
+    from bovapp.models import MonthlyRate  # local import para evitar ciclos
+
+    mr_row = (
+        await db.execute(
+            select(MonthlyRate)
+            .where(MonthlyRate.user_id == user_id)
+            .where(MonthlyRate.bus_id == bus_id)
+            .where(MonthlyRate.year == year)
+            .where(MonthlyRate.month == month)
+        )
+    ).scalar_one_or_none()
+    if mr_row is not None:
+        tarifa_mes_valor: Decimal | None = mr_row.valor
+    else:
+        t_fallback = await _tarifa_vigente_de(db, user_id, bus_id, hasta)
+        tarifa_mes_valor = t_fallback.valor if t_fallback else None
+
+    # Array por día — tarifa REALMENTE aplicada + estado trabajado.
+    # Crítico para que Sia pueda responder preguntas del tipo
+    # "¿cuál fue la tarifa del 12 de julio?" con el valor de ese día
+    # específico (posiblemente un override), no con la del mes.
+    days_out: list[dict] = []
+    for d in range(1, last_day + 1):
+        dia = date(year, month, d)
+        r = records_by_date.get(dia)
+        if r is not None and r.tarifa_aplicada is not None:
+            tarifa_dia = r.tarifa_aplicada.valor
+        else:
+            tarifa_dia = _tarifa_vigente_dia(dia)
+        days_out.append({
+            "fecha": dia.isoformat(),
+            "trabajado": r.trabajado if r is not None else None,
+            "tarifa_valor": _money(tarifa_dia) if tarifa_dia is not None else None,
+            "notas": r.notas if r is not None else None,
+        })
+
     return {
         "bus": {"id": bus.id, "alias": bus.alias, "placa": bus.placa},
         "year": year,
@@ -355,6 +424,12 @@ async def _exec_query_calendar(args: dict, db: AsyncSession, user_id: UUID) -> d
         "dias_trabajados": dias_trab,
         "dias_no_trabajados": dias_no,
         "dias_sin_registro": last_day - dias_trab - dias_no,
+        "tarifa_mes_vigente": _money(tarifa_mes_valor) if tarifa_mes_valor else None,
+        # `days` tiene la tarifa aplicada por día individual. Si el user
+        # pregunta por un día específico (o rango), usar ESTA info, no
+        # `tarifa_mes_vigente` (que es el valor "oficial" del mes y no
+        # refleja overrides puntuales de tarifa por día).
+        "days": days_out,
         "ganancia_bruta_tarifa": _money(bruta_tarifa),
         "ingresos_extra_total": _money(total_extras),
         "ganancia_bruta_total": _money(bruta_total),
@@ -896,6 +971,9 @@ async def _exec_change_tarifa(
     nuevo_valor = Decimal(str(args["nuevo_valor"]))
     if n_fin is not None and n_fin < n_inicio:
         return {"error": "fecha_fin no puede ser anterior a fecha_inicio"}
+    # Default = preservar, igual que el endpoint HTTP. Sia puede pasarlo
+    # en args si el user pide explícitamente sobrescribir los overrides.
+    preserve_day_overrides = bool(args.get("preserve_day_overrides", True))
 
     if dry_run:
         return {
@@ -924,8 +1002,16 @@ async def _exec_change_tarifa(
     modified = 0
     deleted = 0
     to_add: list[Tarifa] = []
+    preserved_dates: set[date] = set()
 
     for t in overlapping:
+        if (
+            preserve_day_overrides
+            and t.fecha_fin is not None
+            and t.fecha_inicio == t.fecha_fin
+        ):
+            preserved_dates.add(t.fecha_inicio)
+            continue
         t_inicio = t.fecha_inicio
         t_fin_eff = t.fecha_fin if t.fecha_fin is not None else INFINITY
         starts_inside = t_inicio >= n_inicio
@@ -978,8 +1064,26 @@ async def _exec_change_tarifa(
     records = list((await db.execute(rec_stmt)).scalars().all())
     affected = 0
     for r in records:
+        if r.fecha in preserved_dates:
+            continue
         r.tarifa_aplicada_id = new_t.id
         affected += 1
+
+    # Propagar a MonthlyRate para meses completos (misma semántica que
+    # el endpoint HTTP `/api/tarifas/change`). Import local para evitar
+    # ciclo entre tool_executor ↔ api.tarifas.
+    from bovapp.api.tarifas import (
+        _months_fully_covered,
+        _upsert_monthly_rates_for_covered_months,
+    )
+    covered_months = _months_fully_covered(n_inicio, n_fin_eff)
+    await _upsert_monthly_rates_for_covered_months(
+        db,
+        user_id=user_id,
+        bus_id=bus_id,
+        covered_months=covered_months,
+        valor=nuevo_valor,
+    )
 
     await db.commit()
     await db.refresh(new_t)
@@ -990,6 +1094,7 @@ async def _exec_change_tarifa(
         "registros_reasignados": affected,
         "tarifas_modificadas": modified,
         "tarifas_eliminadas": deleted,
+        "meses_actualizados": len(covered_months),
     }
 
 

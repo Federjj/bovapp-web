@@ -43,10 +43,21 @@ TOOLS: list[dict] = [
             "description": (
                 "Devuelve el resumen del calendario mensual de un bus específico: "
                 "días trabajados / no trabajados / sin registro, gastos del mes, "
-                "ingresos extra del mes, ganancia bruta/líquida, notas del mes. "
+                "ingresos extra del mes, ganancia bruta/líquida, notas del mes, "
+                "y un array `days` con la tarifa REAL aplicada por cada día. "
                 "Usa esto cuando el usuario pregunte por un mes específico de un bus. "
                 "Identificá el bus con `bus_id` (entero REAL del response de list_buses) "
-                "O con `bus_alias` (string como 'k1r' — más seguro si dudas del id)."
+                "O con `bus_alias` (string como 'k1r' — más seguro si dudas del id).\n\n"
+                "IMPORTANTE — tarifa por día vs tarifa del mes:\n"
+                "• `tarifa_mes_vigente` = la tarifa oficial del mes fijada por el "
+                "user (aplica al mes entero como base).\n"
+                "• `days[i].tarifa_valor` = la tarifa que REALMENTE se aplicó ese "
+                "día, incluyendo overrides (ej. media jornada, día especial).\n"
+                "• Si el user pregunta por la tarifa de UN DÍA específico (ej. "
+                "'¿cuál fue la tarifa de hoy?', '¿cuánto cobré el 12?'), buscá "
+                "el día en `days` y respondé con `days[i].tarifa_valor`. "
+                "NO uses `tarifa_mes_vigente` para preguntas de días específicos "
+                "porque puede ser distinta si ese día tuvo override."
             ),
             "parameters": {
                 "type": "object",

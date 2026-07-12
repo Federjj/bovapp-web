@@ -46,6 +46,7 @@ from bovapp.models import (
     ExpenseBus,
     ExtraIncome,
     MonthlyNote,
+    MonthlyRate,
     Tarifa,
 )
 
@@ -123,28 +124,59 @@ def _compute_month_tarifa_ajustes(
     month: int,
     records_by_date: dict[date, DailyRecord],
     tarifas: list[Tarifa],
+    monthly_rate: Decimal | None = None,
 ) -> tuple[Decimal | None, list["_ExpenseRow"], list["_ExpenseRow"]]:
     """Para cada mes:
-      - Elige la tarifa "principal" (la más usada entre los días trabajados).
-        Esa va a N7 — clean visual, lo que el dueño espera ver.
-      - Para los días que trabajaron pero con tarifa distinta a N7, genera
+      - La 'tarifa base' del mes = `monthly_rate` si existe (valor
+        explícito fijado por el user desde el banner del calendario),
+        SINO la vigente al último día del mes como fallback. Esa va a
+        N7 — es lo que el dueño ESPERA ver.
+      - Para los días trabajados con tarifa distinta a esa base, genera
         filas de **AJUSTE**:
-          * tarifa_dia > N7 (ej. día especial cobró más) → suma en EXTRAS.
-          * tarifa_dia < N7 (ej. media jornada cobró menos) → suma en GASTOS.
+          * tarifa_dia > N7 → suma en EXTRAS.
+          * tarifa_dia < N7 (ej. media jornada, override manual) → suma
+            en GASTOS.
         Estas filas se inyectan al final de sus tablas respectivas. La
         suma de la tabla se actualiza automáticamente vía la fórmula del
         template, así N11 = (M5×N7) + N9 − L115 queda matemáticamente
         exacto sin tocar ninguna fórmula.
 
-    Si no hay días trabajados o no hay tarifa resoluble, cae al
-    comportamiento previo (tarifa vigente al día 1 del mes).
+    Historia:
+      1. Al principio: 'tarifa más frecuente' entre días trabajados.
+         Rompía el mental model del user al cambiar la tarifa mid-mes.
+      2. Segundo intento: 'vigente al fin del mes'. Mejor pero seguía
+         siendo una heurística — si el user bajaba la tarifa al día 17,
+         el N7 salía con la nueva más baja aunque él pensara "la tarifa
+         del mes es la que tenía antes".
+      3. Ahora: `monthly_rate` es un valor EXPLÍCITO fijado por el user
+         desde el banner de tarifa del mes en el calendario. Si existe,
+         gana. Si no (mes viejo sin backfill), cae al fallback.
 
     Returns:
         (n7_valor, extras_ajustes, gastos_ajustes)
     """
     last_day = cal.monthrange(year, month)[1]
+    end_of_month = date(year, month, last_day)
 
-    # 1) Tarifa por día trabajado.
+    # 1) Base = MonthlyRate explícita del user, con fallback al vigente
+    #    al fin del mes si no hay ninguna configurada.
+    n7_valor: Decimal | None = monthly_rate
+    if n7_valor is None:
+        t_end = _tarifa_vigente(tarifas, end_of_month)
+        if t_end is not None:
+            n7_valor = t_end.valor
+        else:
+            for d in range(1, last_day + 1):
+                t = _tarifa_vigente(tarifas, date(year, month, d))
+                if t is not None:
+                    n7_valor = t.valor
+                    break
+
+    if n7_valor is None:
+        return (None, [], [])
+
+    # 2) Recopilar tarifa por día trabajado — para detectar los días con
+    #    valor distinto a la base y generar ajustes.
     day_tarifas: list[tuple[date, Decimal]] = []
     for d in range(1, last_day + 1):
         fecha = date(year, month, d)
@@ -166,19 +198,7 @@ def _compute_month_tarifa_ajustes(
         if valor is not None:
             day_tarifas.append((fecha, valor))
 
-    # 2) Sin días trabajados → comportamiento previo.
-    if not day_tarifas:
-        t = _tarifa_vigente(tarifas, date(year, month, 1))
-        return (t.valor if t is not None else None, [], [])
-
-    # 3) Tarifa más común. Empates: gana la primera encontrada (= los
-    #    primeros días del mes), comportamiento estable y predecible.
-    counts: dict[Decimal, int] = {}
-    for _, v in day_tarifas:
-        counts[v] = counts.get(v, 0) + 1
-    n7_valor = max(counts.keys(), key=lambda v: counts[v])
-
-    # 4) Generar ajustes para días con tarifa distinta.
+    # 3) Ajustes: cada día con tarifa != base genera una fila.
     extras_ajustes: list[_ExpenseRow] = []
     gastos_ajustes: list[_ExpenseRow] = []
     for fecha, valor in day_tarifas:
@@ -239,6 +259,17 @@ async def generate_year_report(
         .where(or_(Tarifa.fecha_fin.is_(None), Tarifa.fecha_fin >= desde))
         .order_by(Tarifa.fecha_inicio.desc())
     )).scalars().all())
+
+    # Tarifas oficiales del mes fijadas por el user. Ganan sobre el
+    # fallback derivado de `tarifas`. Mapeamos por month → valor.
+    monthly_rates_rows = list((await db.execute(
+        select(MonthlyRate)
+        .where(MonthlyRate.bus_id == bus_id)
+        .where(MonthlyRate.year == year)
+    )).scalars().all())
+    monthly_rates_by_month: dict[int, Decimal] = {
+        mr.month: mr.valor for mr in monthly_rates_rows
+    }
 
     # Gastos UN_BUS de este bus (monto entero).
     un_bus_expenses = list((await db.execute(
@@ -309,6 +340,7 @@ async def generate_year_report(
             month=month,
             records_by_date=records_by_date,
             tarifas=tarifas,
+            monthly_rate=monthly_rates_by_month.get(month),
             expenses_by_date=expenses_by_date,
             extras_by_date=extras_by_date,
             monthly_note=notes_by_month.get(month),
@@ -332,6 +364,7 @@ def _fill_month(
     month: int,
     records_by_date: dict[date, DailyRecord],
     tarifas: list[Tarifa],
+    monthly_rate: Decimal | None,
     expenses_by_date: dict[date, list[_ExpenseRow]],
     extras_by_date: dict[date, list[ExtraIncome]],
     monthly_note: str | None,
@@ -359,6 +392,7 @@ def _fill_month(
         month=month,
         records_by_date=records_by_date,
         tarifas=tarifas,
+        monthly_rate=monthly_rate,
     )
     if n7_valor is not None:
         ws["N7"] = _money(n7_valor)

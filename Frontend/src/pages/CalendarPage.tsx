@@ -18,6 +18,7 @@ import { Button, Card } from "@/components/ui";
 import { useIsMobile } from "@/lib/useMediaQuery";
 import DayDetail from "@/components/calendar/DayDetail";
 import DownloadReportModal from "@/components/calendar/DownloadReportModal";
+import MonthlyRateBanner from "@/components/calendar/MonthlyRateBanner";
 import { DailyNotesList, MonthNotesPanel } from "@/components/calendar/Notes";
 import TarifaModal from "@/components/calendar/TarifaModal";
 
@@ -74,6 +75,8 @@ export default function CalendarPage() {
 
   const activeBusId =
     busId ?? (busesQuery.data && busesQuery.data.length > 0 ? busesQuery.data[0].id : null);
+  const activeBus = busesQuery.data?.find((b) => b.id === activeBusId) ?? null;
+  const activeBusColor = busColorOr(activeBus?.color);
 
   const calendarQuery = useQuery({
     queryKey: ["calendar", activeBusId, year, month],
@@ -300,8 +303,18 @@ export default function CalendarPage() {
                     : 1,
               }}
               transition={{ duration: 0.18 }}
-              className="flex flex-col gap-5"
+              className="flex flex-col gap-4"
             >
+              {activeBusId !== null && activeBus && (
+                <MonthlyRateBanner
+                  busId={activeBusId}
+                  busAlias={activeBus.alias}
+                  busColor={activeBusColor}
+                  year={year}
+                  month={month}
+                  monthlyRate={calendarQuery.data.monthly_rate}
+                />
+              )}
               <CalendarGrid
                 data={calendarQuery.data}
                 selectedDay={selectedDay}

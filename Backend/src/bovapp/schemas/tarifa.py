@@ -32,6 +32,12 @@ class TarifaChangeRequest(BaseModel):
     fecha_inicio: date
     fecha_fin: date | None  # None = indefinido (sin tope superior)
     nuevo_valor: Decimal = Field(..., gt=0, max_digits=10, decimal_places=2)
+    # Si True (default), los overrides de día individual (tarifas con
+    # fecha_inicio == fecha_fin, creadas al editar la tarifa de UN día
+    # desde el DayDetail) se PRESERVAN al aplicar el cambio del rango
+    # amplio. Sin esto, cambiar la tarifa del mes pisa los días que el
+    # user ajustó manualmente (ej. media jornada, día especial).
+    preserve_day_overrides: bool = True
 
 
 class TarifaChangeResponse(BaseModel):

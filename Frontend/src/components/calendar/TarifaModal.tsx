@@ -65,6 +65,9 @@ export default function TarifaModal({
   const [desdeCustom, setDesdeCustom] = useState(today);
   const [hastaMode, setHastaMode] = useState<HastaMode>("today");
   const [hastaCustom, setHastaCustom] = useState(today);
+  // Preservar por default: si el user ya editó la tarifa de algún día
+  // específico desde el DayDetail, no se pisa al aplicar este cambio.
+  const [preserveOverrides, setPreserveOverrides] = useState(true);
 
   const desde =
     desdeMode === "today" ? today : desdeMode === "first" ? firstOfMonth : desdeCustom;
@@ -89,6 +92,7 @@ export default function TarifaModal({
         fecha_inicio: desde,
         fecha_fin: hasta,
         nuevo_valor: valor,
+        preserve_day_overrides: preserveOverrides,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["calendar"] });
@@ -223,6 +227,38 @@ export default function TarifaModal({
               hint="sobreescribe tarifas posteriores"
             />
           </Section>
+
+          {/* Info: si el rango cubre un mes completo, la "tarifa del mes"
+              se sincroniza automáticamente. Esto evita que el user tenga
+              que abrir el banner arriba y editar a mano por cada mes. */}
+          <div className="mb-4 px-3.5 py-2.5 rounded-md bg-brand-50/60 border border-brand/20 text-[12px] text-fg-1 leading-snug">
+            <strong className="text-brand">Nota:</strong> si el rango cubre un
+            mes completo (o varios), la <strong>Tarifa del mes</strong> de esos
+            meses se actualiza automáticamente al nuevo valor.
+          </div>
+
+          {/* Preservar overrides de día individual. Default: activado.
+              El <label> con el <input> como hijo hace linking implícito
+              del click: cualquier zona del label toggle el checkbox. No
+              agregamos onClick manual porque duplicaría el toggle y se
+              cancela solo. */}
+          <label className="mb-4 flex items-start gap-3 px-3.5 py-2.5 rounded-md bg-bg-deep border border-line-2 cursor-pointer hover:border-brand-200 transition-colors pressable">
+            <input
+              type="checkbox"
+              checked={preserveOverrides}
+              onChange={(e) => setPreserveOverrides(e.target.checked)}
+              className="mt-0.5 w-4 h-4 flex-none accent-brand cursor-pointer"
+            />
+            <div className="flex-1 min-w-0">
+              <div className="text-[13.5px] font-semibold text-fg-1">
+                Preservar días con tarifa editada individualmente
+              </div>
+              <div className="text-[12px] text-fg-3 mt-0.5 leading-snug">
+                Si un día tuvo tarifa distinta (ej. media jornada S/ 225), se
+                mantiene ese valor aunque cambies la tarifa del rango.
+              </div>
+            </div>
+          </label>
 
           {/* PREVIEW — tinted dinámico según estado */}
           <PreviewBox

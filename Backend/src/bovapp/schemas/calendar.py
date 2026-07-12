@@ -48,3 +48,7 @@ class CalendarMonth(BaseModel):
     extra_incomes: list[ExtraIncomeRead]
     totals: CalendarTotals
     monthly_note: str | None
+    # Tarifa oficial del mes fijada por el user (banner del calendario).
+    # None si aún no la fijó; el frontend puede caer al fallback visual
+    # o simplemente mostrar "Sin fijar" con un CTA para configurarla.
+    monthly_rate: Decimal | None

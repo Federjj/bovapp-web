@@ -15,6 +15,7 @@ from bovapp.models.expense import Expense, ExpenseBus, ExpenseCategory, ExpenseS
 from bovapp.models.extra_income import ExtraIncome
 from bovapp.models.invoice import Invoice, InvoiceFileKind, InvoiceKind
 from bovapp.models.monthly_note import MonthlyNote
+from bovapp.models.monthly_rate import MonthlyRate
 from bovapp.models.notification import (
     Notification,
     NotificationKind,
@@ -45,6 +46,7 @@ __all__ = [
     "InvoiceFileKind",
     "InvoiceKind",
     "MonthlyNote",
+    "MonthlyRate",
     "Notification",
     "NotificationKind",
     "NotificationSeverity",
