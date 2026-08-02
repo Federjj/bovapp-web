@@ -2,6 +2,7 @@ export type ExpenseCategory =
   | "llantas"
   | "combustible"
   | "sueldo"
+  | "adelanto_sueldo"
   | "mantenimiento"
   | "repuestos"
   | "soat_seguro"
@@ -18,6 +19,10 @@ export interface Bus {
    *  user no lo eligió. Puede ser null en buses creados antes de la
    *  migration `c3d5e7f9a2b4_add_bus_color`. */
   color: string | null;
+  /** Sueldo del chofer de este bus (liquidación semanal). null = el
+   *  cálculo usa el default (90 diario / 15 por viaje). */
+  sueldo_diario: string | null;
+  monto_por_viaje: string | null;
 }
 
 export interface BusCreate {
@@ -25,6 +30,8 @@ export interface BusCreate {
   alias: string;
   modelo?: string | null;
   color?: string | null;
+  sueldo_diario?: string | null;
+  monto_por_viaje?: string | null;
 }
 
 export interface BusUpdate {
@@ -32,6 +39,33 @@ export interface BusUpdate {
   alias?: string;
   modelo?: string | null;
   color?: string | null;
+  sueldo_diario?: string | null;
+  monto_por_viaje?: string | null;
+}
+
+export interface PayrollAdvance {
+  id: number;
+  fecha: string;
+  descripcion: string;
+  monto: string;
+}
+
+export interface PayrollWeek {
+  bus_id: number;
+  bus_alias: string;
+  semana_inicio: string; // lunes (ISO)
+  semana_fin: string; // sábado (ISO)
+  sueldo_diario: string;
+  monto_por_viaje: string;
+  usa_default: boolean;
+  dias_trabajados: number;
+  viajes_internos: number;
+  monto_dias: string;
+  monto_viajes: string;
+  bruto: string;
+  adelantos: PayrollAdvance[];
+  total_adelantos: string;
+  a_pagar: string;
 }
 
 export interface Expense {
@@ -76,6 +110,19 @@ export interface CalendarDay {
   record_id: number | null;
 }
 
+/** Día de otro mes que completa la semana lun–dom del grid. Traslúcido y
+ *  editable (al clickearlo la UI navega a su mes). */
+export interface CalendarOverflowDay {
+  fecha: string;
+  trabajado: boolean | null;
+  tarifa_valor: string | null;
+  record_id: number | null;
+  expenses_count: number;
+  extras_count: number;
+  has_fuel: boolean;
+  has_salary: boolean;
+}
+
 export interface CalendarExpenseGroup {
   categoria: ExpenseCategory;
   total: string;
@@ -100,6 +147,7 @@ export interface CalendarMonth {
   year: number;
   month: number;
   days: CalendarDay[];
+  overflow_days: CalendarOverflowDay[];
   expenses: Expense[];
   expenses_by_category: CalendarExpenseGroup[];
   extra_incomes: ExtraIncome[];

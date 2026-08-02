@@ -23,6 +23,7 @@ from bovapp.api import (
     monthly_notes,
     monthly_rates,
     notifications,
+    payroll,
     records,
     reports,
     slide_previews,
@@ -217,6 +218,7 @@ app.include_router(extra_incomes.router, prefix="/api/extra-incomes", tags=["ext
 app.include_router(calendar.router, prefix="/api/calendar", tags=["calendar"])
 app.include_router(monthly_notes.router, prefix="/api/monthly-notes", tags=["monthly-notes"])
 app.include_router(monthly_rates.router, prefix="/api/monthly-rates", tags=["monthly-rates"])
+app.include_router(payroll.router, prefix="/api/payroll", tags=["payroll"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["dashboard"])
 app.include_router(reports.router, prefix="/api/reports", tags=["reports"])
 app.include_router(conversations.router, prefix="/api/conversations", tags=["conversations"])

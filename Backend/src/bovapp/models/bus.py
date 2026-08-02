@@ -1,7 +1,8 @@
+from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, Numeric, String
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -30,6 +31,14 @@ class Bus(Base, TimestampMixin):
     # calendario, dashboard, etc. Se auto-asigna en el create si el
     # user no lo especifica; puede cambiarse desde el BusModal.
     color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+
+    # Sueldo del CHOFER de este bus (liquidación semanal, Fase sueldos).
+    # Nullable → si no se fijó, el cálculo cae a un default (ver
+    # services/payroll.py). Editables desde el BusModal. NOTA: no llevan
+    # historial de vigencia; cambiar el monto recalcula semanas viejas con
+    # el nuevo valor (aceptable para pagos ya liquidados).
+    sueldo_diario: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+    monto_por_viaje: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
 
     tarifas: Mapped[list["Tarifa"]] = relationship(
         back_populates="bus", cascade="all, delete-orphan"

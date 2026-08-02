@@ -42,3 +42,6 @@ redis_data/
 # DB backups locales (scripts/backup_db.ps1)
 scripts/.env.backup
 scripts/backups/
+
+# Notas locales
+/docs/

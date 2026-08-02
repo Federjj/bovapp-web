@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # "minimal" | "low" | "medium" | "high" | "xhigh".
     openai_reasoning_effort: str = "high"
     deepseek_api_key: str = ""
-    deepseek_model: str = "deepseek-reasoner"
+    deepseek_model: str = "deepseek-v4-pro"
     elevenlabs_api_key: str = ""
     # Voz por defecto: "Bella" (femenina, multilingüe). Cámbialo por cualquier voice_id
     # de tu cuenta ElevenLabs (https://elevenlabs.io/app/voice-library).

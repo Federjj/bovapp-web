@@ -15,12 +15,13 @@
  *  - Header con typography refinada + bus_alias como pill brand
  */
 import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   CheckCircle2,
   CircleOff,
+  Coins,
   Pencil,
   Plus,
   Receipt,
@@ -36,6 +37,7 @@ import type {
   Expense,
   ExpenseCategory,
   ExtraIncome,
+  PayrollWeek,
 } from "@/lib/types";
 import { formatSoles } from "@/lib/format";
 import { useIsMobile } from "@/lib/useMediaQuery";
@@ -46,6 +48,7 @@ const CATEGORIES: { value: ExpenseCategory; label: string }[] = [
   { value: "combustible", label: "Combustible" },
   { value: "llantas", label: "Llantas" },
   { value: "sueldo", label: "Sueldo" },
+  { value: "adelanto_sueldo", label: "Adelanto de sueldo" },
   { value: "mantenimiento", label: "Mantenimiento" },
   { value: "repuestos", label: "Repuestos" },
   { value: "soat_seguro", label: "SOAT / Seguro" },
@@ -84,11 +87,13 @@ const ITEM_VARIANTS = {
 
 export default function DayDetail({
   data,
-  day,
+  fecha,
   onClose,
 }: {
   data: CalendarMonth;
-  day: number;
+  /** ISO YYYY-MM-DD. Puede ser un día de OTRO mes (celda de relleno del
+   *  grid): en ese caso traemos ese mes sin mover el calendario. */
+  fecha: string;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -96,13 +101,56 @@ export default function DayDetail({
   // no un side panel dentro del row del calendar (no caben 400px en 380px
   // de viewport). En sm+ se mantiene como side panel embebido.
   const isMobile = useIsMobile();
-  const fecha = `${data.year}-${String(data.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  const dayData = data.days.find((d) => d.fecha === fecha);
-  const dayExpenses = data.expenses.filter((e) => e.fecha === fecha);
-  const dayExtras = data.extra_incomes.filter((ei) => ei.fecha === fecha);
+  const day = Number(fecha.slice(-2));
+  const targetYear = Number(fecha.slice(0, 4));
+  const targetMonth = Number(fecha.slice(5, 7));
+  const isSameMonth = targetYear === data.year && targetMonth === data.month;
 
-  const calendarKey = ["calendar", data.bus_id, data.year, data.month];
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: calendarKey });
+  // Si el día es de OTRO mes (celda de relleno del grid), traemos ese mes en
+  // vez de navegar — el calendario se queda quieto y el detalle abre igual.
+  // Para días del mes actual usamos `data` directo (sin fetch extra).
+  const otherMonthQuery = useQuery({
+    queryKey: ["calendar", data.bus_id, targetYear, targetMonth],
+    queryFn: () => api.getCalendar(data.bus_id, targetYear, targetMonth),
+    enabled: !isSameMonth,
+  });
+  const monthData = isSameMonth ? data : otherMonthQuery.data;
+
+  const dayData = monthData?.days.find((d) => d.fecha === fecha) ?? null;
+  const dayExpenses = monthData?.expenses.filter((e) => e.fecha === fecha) ?? [];
+  const dayExtras =
+    monthData?.extra_incomes.filter((ei) => ei.fecha === fecha) ?? [];
+
+  // La invalidación apunta al mes que REALMENTE contiene el día (puede no
+  // ser el mes visible). El bus es el mismo, así que bus_id sale de `data`.
+  const calendarKey = ["calendar", data.bus_id, targetYear, targetMonth];
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: calendarKey });
+    // Si editamos un día de OTRO mes, el mes VISIBLE también puede tener que
+    // refrescar sus rellenos, así que invalidamos todo el calendario del bus.
+    queryClient.invalidateQueries({ queryKey: ["calendar", data.bus_id] });
+    // La liquidación del chofer depende de días/ingresos/adelantos, así que
+    // se refresca cuando cambia cualquiera de ellos.
+    queryClient.invalidateQueries({ queryKey: ["payroll", data.bus_id] });
+  };
+
+  // Liquidación semanal del chofer para la semana lun–sáb de este día.
+  const payroll = useQuery({
+    queryKey: ["payroll", data.bus_id, fecha],
+    queryFn: () => api.getPayrollWeek(data.bus_id, fecha),
+  });
+
+  // Recalcula la liquidación cada vez que cambian los datos del calendario
+  // (días trabajados, gastos —incluidos adelantos— o ingresos), venga el
+  // cambio desde este panel o desde cualquier otro lado. Se dispara porque
+  // al mutar, `invalidate` refresca el calendario y estas arrays cambian de
+  // referencia. Es el mecanismo robusto: si el dato que alimenta el sueldo
+  // cambió, la liquidación se rehace sí o sí.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    payroll.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monthData?.days, monthData?.expenses, monthData?.extra_incomes]);
 
   const [editMovement, setEditMovement] = useState<
     { kind: "gasto" | "ingreso"; id: number } | null
@@ -164,6 +212,9 @@ export default function DayDetail({
     onSuccess: invalidate,
   });
 
+  // Día de otro mes que todavía está cargando su calendario → no rompemos
+  // el orden de hooks (ya corrieron todos arriba); solo evitamos render sin
+  // datos. El fetch del otro mes suele estar cacheado, así que es un flash.
   if (!dayData) return null;
 
   const setStatus = (trabajado: boolean) => {
@@ -569,6 +620,26 @@ export default function DayDetail({
         />
       </section>
 
+      {/* SUELDO DEL CHOFER — liquidación de la semana lun–sáb que contiene
+          este día. El papá lo ve donde ya mira (al clickear un día). */}
+      <section className="px-5 py-4 border-b border-line">
+        {payroll.isLoading ? (
+          <>
+            <SectionLabel>Sueldo del chofer</SectionLabel>
+            <div className="text-[12.5px] text-fg-3 italic mt-2">Calculando…</div>
+          </>
+        ) : payroll.isError || !payroll.data ? (
+          <>
+            <SectionLabel>Sueldo del chofer</SectionLabel>
+            <div className="text-[12px] text-not-worked-strong mt-2">
+              No se pudo calcular el sueldo.
+            </div>
+          </>
+        ) : (
+          <PayrollSummary data={payroll.data} />
+        )}
+      </section>
+
       {/* NOTAS */}
       <section className="px-5 py-4">
         <SectionLabel>Notas del día</SectionLabel>
@@ -678,6 +749,102 @@ function EmptyHint({ icon, text }: { icon: React.ReactNode; text: string }) {
     <div className="flex items-center gap-2 mb-3 text-[12.5px] text-fg-3 italic">
       <span className="opacity-60">{icon}</span>
       {text}
+    </div>
+  );
+}
+
+/* ============================================================
+ * PayrollSummary — liquidación semanal del chofer
+ * ============================================================ */
+
+function fmtWeekRange(inicioIso: string, finIso: string): string {
+  const parse = (iso: string) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  };
+  const ini = parse(inicioIso);
+  const fin = parse(finIso);
+  const diaMes = (dt: Date) =>
+    dt.toLocaleDateString("es-PE", { day: "numeric", month: "short" });
+  return `${diaMes(ini)} – ${diaMes(fin)}`;
+}
+
+function PayrollSummary({ data }: { data: PayrollWeek }) {
+  const aPagarNum = Number(data.a_pagar);
+  return (
+    <>
+      <div className="flex items-center justify-between mb-3">
+        <div className="inline-flex items-center gap-1.5">
+          <Coins size={12} className="text-amber-500" />
+          <span className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
+            Sueldo del chofer
+          </span>
+        </div>
+        <span className="text-[11px] font-medium text-fg-3 capitalize">
+          {fmtWeekRange(data.semana_inicio, data.semana_fin)}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-1.5 text-[13px]">
+        <PayrollRow
+          label={`Días trabajados (${data.dias_trabajados} × ${formatSoles(data.sueldo_diario)})`}
+          value={`+${formatSoles(data.monto_dias, { prefix: false })}`}
+          tone="fg"
+        />
+        <PayrollRow
+          label={`Viajes internos (${data.viajes_internos} × ${formatSoles(data.monto_por_viaje)})`}
+          value={`+${formatSoles(data.monto_viajes, { prefix: false })}`}
+          tone="fg"
+        />
+        {Number(data.total_adelantos) > 0 && (
+          <PayrollRow
+            label={`Adelantos (${data.adelantos.length})`}
+            value={`−${formatSoles(data.total_adelantos, { prefix: false })}`}
+            tone="down"
+          />
+        )}
+        <div className="h-px bg-line-2 my-1" />
+        <div className="flex items-center justify-between">
+          <span className="text-[13px] font-bold text-fg-1">A pagar</span>
+          <span
+            className={`font-mono tabular font-extrabold text-[16px] ${
+              aPagarNum >= 0 ? "text-worked-strong" : "text-not-worked-strong"
+            }`}
+          >
+            {formatSoles(data.a_pagar)}
+          </span>
+        </div>
+      </div>
+
+      {data.usa_default && (
+        <div className="text-[11px] text-fg-3 mt-2.5 leading-snug">
+          Usando tarifa por defecto (S/90 diario · S/15 por viaje). Podés
+          fijar la del chofer en la ficha del bus.
+        </div>
+      )}
+    </>
+  );
+}
+
+function PayrollRow({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone: "fg" | "down";
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-fg-2 leading-tight">{label}</span>
+      <span
+        className={`font-mono tabular font-semibold whitespace-nowrap ${
+          tone === "down" ? "text-not-worked-strong" : "text-fg-1"
+        }`}
+      >
+        {value}
+      </span>
     </div>
   );
 }

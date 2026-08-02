@@ -19,6 +19,22 @@ class CalendarDay(BaseModel):
     record_id: int | None
 
 
+class CalendarOverflowDay(BaseModel):
+    """Día de OTRO mes que completa la semana lun–dom del grid del
+    calendario. Se muestra traslúcido y editable (al clickearlo, la UI
+    navega a su mes). Trae lo justo para pintar la celda: estado, tarifa,
+    conteos y flags de marca de agua."""
+
+    fecha: date
+    trabajado: bool | None
+    tarifa_valor: Decimal | None
+    record_id: int | None
+    expenses_count: int
+    extras_count: int
+    has_fuel: bool
+    has_salary: bool
+
+
 class CalendarExpenseGroup(BaseModel):
     categoria: ExpenseCategory
     total: Decimal
@@ -43,6 +59,9 @@ class CalendarMonth(BaseModel):
     year: int
     month: int
     days: list[CalendarDay]
+    # Días de meses adyacentes que completan las semanas del grid (relleno
+    # traslúcido). NO cuentan en los totales del mes.
+    overflow_days: list[CalendarOverflowDay]
     expenses: list[ExpenseRead]
     expenses_by_category: list[CalendarExpenseGroup]
     extra_incomes: list[ExtraIncomeRead]

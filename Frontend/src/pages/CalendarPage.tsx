@@ -8,9 +8,16 @@ import {
   FileSpreadsheet,
   Receipt,
   Bus as BusIcon,
+  Fuel,
+  Coins,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { Bus, CalendarDay, CalendarMonth } from "@/lib/types";
+import type {
+  Bus,
+  CalendarDay,
+  CalendarMonth,
+  CalendarOverflowDay,
+} from "@/lib/types";
 import { busColorAlpha, busColorOr } from "@/lib/busColors";
 import { formatSoles, padStart } from "@/lib/format";
 import TopBar from "@/components/TopBar";
@@ -68,6 +75,11 @@ export default function CalendarPage() {
   const [month, setMonth] = useState(TODAY.getMonth() + 1);
   const [busId, setBusId] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  // Fecha (ISO) cuyo detalle está abierto. Es lo que maneja el DayDetail.
+  // Puede ser un día del mes actual O uno de relleno (otro mes) — en ese
+  // caso el DayDetail trae ese mes SIN mover el calendario. `selectedDay`
+  // sigue siendo solo el resaltado de la celda del mes visible.
+  const [detailFecha, setDetailFecha] = useState<string | null>(null);
   const [tarifaModalOpen, setTarifaModalOpen] = useState(false);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
 
@@ -91,6 +103,7 @@ export default function CalendarPage() {
 
   const goPrevMonth = () => {
     setSelectedDay(null);
+    setDetailFecha(null);
     if (month === 1) {
       setYear((y) => y - 1);
       setMonth(12);
@@ -100,6 +113,7 @@ export default function CalendarPage() {
   };
   const goNextMonth = () => {
     setSelectedDay(null);
+    setDetailFecha(null);
     if (month === 12) {
       setYear((y) => y + 1);
       setMonth(1);
@@ -109,16 +123,45 @@ export default function CalendarPage() {
   };
   const goPrevYear = () => {
     setSelectedDay(null);
+    setDetailFecha(null);
     setYear((y) => y - 1);
   };
   const goNextYear = () => {
     setSelectedDay(null);
+    setDetailFecha(null);
     setYear((y) => y + 1);
   };
   const goToday = () => {
     setSelectedDay(null);
+    setDetailFecha(null);
     setYear(TODAY.getFullYear());
     setMonth(TODAY.getMonth() + 1);
+  };
+
+  // Abre el detalle de un día del MES ACTUAL (o lo cierra si se re-clickea).
+  // Setea el resaltado (selectedDay) y la fecha del detalle.
+  const selectMonthDay = (dayNum: number | null) => {
+    if (dayNum === null) {
+      setSelectedDay(null);
+      setDetailFecha(null);
+    } else {
+      setSelectedDay(dayNum);
+      setDetailFecha(
+        `${year}-${String(month).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`,
+      );
+    }
+  };
+
+  // Abre el detalle de un día de OTRO mes (celda de relleno) SIN mover el
+  // calendario. No resalta ninguna celda del mes visible (selectedDay=null).
+  const openOverflow = (iso: string) => {
+    setSelectedDay(null);
+    setDetailFecha(iso);
+  };
+
+  const closeDetail = () => {
+    setSelectedDay(null);
+    setDetailFecha(null);
   };
 
   const isCurrentMonth =
@@ -318,7 +361,8 @@ export default function CalendarPage() {
               <CalendarGrid
                 data={calendarQuery.data}
                 selectedDay={selectedDay}
-                onSelectDay={setSelectedDay}
+                onSelectDay={selectMonthDay}
+                onOpenOverflow={openOverflow}
                 busColor={busColorOr(
                   busesQuery.data?.find((b) => b.id === activeBusId)?.color ??
                     null,
@@ -339,11 +383,11 @@ export default function CalendarPage() {
         {/* AnimatePresence necesario para que el slide-out al cerrar
             anime correctamente (sin él, el componente desmonta de golpe). */}
         <AnimatePresence>
-          {selectedDay && calendarQuery.data && (
+          {detailFecha && calendarQuery.data && (
             <DayDetail
               data={calendarQuery.data}
-              day={selectedDay}
-              onClose={() => setSelectedDay(null)}
+              fecha={detailFecha}
+              onClose={closeDetail}
             />
           )}
         </AnimatePresence>
@@ -453,12 +497,15 @@ function CalendarGrid({
   data,
   selectedDay,
   onSelectDay,
+  onOpenOverflow,
   busColor,
   busAlias,
 }: {
   data: CalendarMonth;
   selectedDay: number | null;
   onSelectDay: (day: number | null) => void;
+  /** Abre el detalle de un día de otro mes (relleno) SIN mover el calendario. */
+  onOpenOverflow: (iso: string) => void;
   /** Hex color del bus activo — pinta el stripe superior y el chip con
    *  el alias. Ayuda al user (ramiro, viejo) a saber de un vistazo qué
    *  bus está viendo sin tener que fijarse en las tabs de arriba. */
@@ -468,6 +515,13 @@ function CalendarGrid({
   const pad = padStart(data.year, data.month);
   const totalCells = pad + data.days.length;
   const endPad = (7 - (totalCells % 7)) % 7;
+
+  // Días de relleno (otro mes) que completan la primera/última semana.
+  // Los que vienen ANTES del 1 son leading; los de DESPUÉS, trailing.
+  const firstIso = `${data.year}-${String(data.month).padStart(2, "0")}-01`;
+  const overflow = data.overflow_days ?? [];
+  const leadingDays = overflow.filter((d) => d.fecha < firstIso);
+  const trailingDays = overflow.filter((d) => d.fecha > firstIso);
 
   const expensesByDay = useMemo(() => {
     const map = new Map<string, typeof data.expenses>();
@@ -561,12 +615,21 @@ function CalendarGrid({
           transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
           className="grid grid-cols-7"
         >
-          {Array.from({ length: pad }).map((_, i) => (
-            <div
-              key={`p-${i}`}
-              className="min-h-[64px] sm:min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
-            />
-          ))}
+          {leadingDays.length === pad
+            ? leadingDays.map((od) => (
+                <OverflowCell
+                  key={od.fecha}
+                  od={od}
+                  todayIso={todayIso}
+                  onClick={() => onOpenOverflow(od.fecha)}
+                />
+              ))
+            : Array.from({ length: pad }).map((_, i) => (
+                <div
+                  key={`p-${i}`}
+                  className="min-h-[64px] sm:min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
+                />
+              ))}
 
           {data.days.map((day) => {
             const dayNum = Number(day.fecha.slice(-2));
@@ -574,6 +637,13 @@ function CalendarGrid({
             const isToday = day.fecha === todayIso;
             const dayExpenses = expensesByDay.get(day.fecha) ?? [];
             const dayExtras = extrasByDay.get(day.fecha) ?? [];
+            // Marca de agua por categoría: combustible (surtidor) y
+            // sueldo (monedas). Se calcula acá porque cada gasto ya trae
+            // su categoría — sin tocar el backend.
+            const hasFuel = dayExpenses.some((e) => e.categoria === "combustible");
+            const hasSalary = dayExpenses.some(
+              (e) => e.categoria === "sueldo" || e.categoria === "adelanto_sueldo",
+            );
             return (
               <DayCell
                 key={day.fecha}
@@ -583,17 +653,28 @@ function CalendarGrid({
                 isToday={isToday}
                 expensesCount={dayExpenses.length}
                 extrasCount={dayExtras.length}
+                hasFuel={hasFuel}
+                hasSalary={hasSalary}
                 onClick={() => onSelectDay(isSelected ? null : dayNum)}
               />
             );
           })}
 
-          {Array.from({ length: endPad }).map((_, i) => (
-            <div
-              key={`e-${i}`}
-              className="min-h-[64px] sm:min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
-            />
-          ))}
+          {trailingDays.length === endPad
+            ? trailingDays.map((od) => (
+                <OverflowCell
+                  key={od.fecha}
+                  od={od}
+                  todayIso={todayIso}
+                  onClick={() => onOpenOverflow(od.fecha)}
+                />
+              ))
+            : Array.from({ length: endPad }).map((_, i) => (
+                <div
+                  key={`e-${i}`}
+                  className="min-h-[64px] sm:min-h-[96px] border-r border-b border-line/50 bg-bg-deep/30"
+                />
+              ))}
         </motion.div>
       </AnimatePresence>
 
@@ -609,6 +690,9 @@ function DayCell({
   isToday,
   expensesCount,
   extrasCount,
+  hasFuel,
+  hasSalary,
+  dimmed = false,
   onClick,
 }: {
   day: CalendarDay;
@@ -617,6 +701,10 @@ function DayCell({
   isToday: boolean;
   expensesCount: number;
   extrasCount: number;
+  hasFuel: boolean;
+  hasSalary: boolean;
+  /** Día de otro mes (relleno del grid): se muestra traslúcido. */
+  dimmed?: boolean;
   onClick: () => void;
 }) {
   const status = day.trabajado;
@@ -638,13 +726,23 @@ function DayCell({
           ? "text-brand-500"
           : "text-ink";
 
+  // Tinte suave por categoría (lo que pidió el papá: "pintar ligeramente
+  // el día"). Va en el fondo — libre, porque el status trabajado/no va en
+  // la stripe izquierda, no en el bg. El seleccionado siempre gana; entre
+  // categorías, el sueldo (ámbar) tiene prioridad sobre combustible (teal).
+  const bgClass = isSelected
+    ? "bg-brand-50 ring-2 ring-brand ring-inset"
+    : hasSalary
+      ? "bg-amber-500/10 hover:bg-amber-500/20"
+      : hasFuel
+        ? "bg-teal-500/[0.07] hover:bg-teal-500/[0.14]"
+        : "bg-surface hover:bg-bg-deep/40";
+
   return (
     <button
       onClick={onClick}
-      className={`relative min-h-[64px] sm:min-h-[96px] p-1.5 sm:p-2.5 border-r border-b border-line/50 text-left flex flex-col items-start gap-1 sm:gap-1.5 cursor-pointer transition-all duration-150 pressable group ${
-        isSelected
-          ? "bg-brand-50 ring-2 ring-brand ring-inset"
-          : "bg-surface hover:bg-bg-deep/40"
+      className={`relative min-h-[64px] sm:min-h-[96px] p-1.5 sm:p-2.5 border-r border-b border-line/50 text-left flex flex-col items-start gap-1 sm:gap-1.5 cursor-pointer transition-all duration-150 pressable group ${bgClass} ${
+        dimmed ? "opacity-45 hover:opacity-80" : ""
       }`}
     >
       {/* Stripe vertical izquierda con el color del status — más sutil que
@@ -655,6 +753,25 @@ function DayCell({
           style={{ background: stripeColor }}
           aria-hidden
         />
+      )}
+
+      {/* Marca de agua de categoría — surtidor (combustible) y monedas
+          (sueldo). Tenue y en la esquina para no competir con el número.
+          Si hay ambas, se apilan. Usamos la paleta `teal` NATIVA de
+          Tailwind (no `brand`, que al ser `var(--teal-400)` no admite el
+          modificador de opacidad `/n`); el tono es el mismo petróleo. */}
+      {(hasFuel || hasSalary) && (
+        <div
+          className="absolute right-1 bottom-1 flex items-center gap-1 pointer-events-none"
+          aria-hidden
+        >
+          {hasFuel && (
+            <Fuel className="w-5 h-5 sm:w-7 sm:h-7 text-teal-600/30" strokeWidth={1.75} />
+          )}
+          {hasSalary && (
+            <Coins className="w-5 h-5 sm:w-7 sm:h-7 text-amber-500/30" strokeWidth={1.75} />
+          )}
+        </div>
       )}
 
       <div className="flex items-center justify-between w-full">
@@ -702,6 +819,42 @@ function DayCell({
         </div>
       )}
     </button>
+  );
+}
+
+/** Celda de un día de OTRO mes que completa la semana. Traslúcida y
+ *  clickeable: al tocarla, el calendario navega a su mes y la selecciona
+ *  (así el papá edita ese día sin cambiar de mes a mano). Reutiliza DayCell
+ *  con `dimmed`. */
+function OverflowCell({
+  od,
+  todayIso,
+  onClick,
+}: {
+  od: CalendarOverflowDay;
+  todayIso: string;
+  onClick: () => void;
+}) {
+  return (
+    <DayCell
+      day={{
+        fecha: od.fecha,
+        trabajado: od.trabajado,
+        tarifa_id: null,
+        tarifa_valor: od.tarifa_valor,
+        notas: null,
+        record_id: od.record_id,
+      }}
+      dayNum={Number(od.fecha.slice(-2))}
+      isSelected={false}
+      isToday={od.fecha === todayIso}
+      expensesCount={od.expenses_count}
+      extrasCount={od.extras_count}
+      hasFuel={od.has_fuel}
+      hasSalary={od.has_salary}
+      dimmed
+      onClick={onClick}
+    />
   );
 }
 

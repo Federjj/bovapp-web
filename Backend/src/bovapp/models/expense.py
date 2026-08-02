@@ -18,6 +18,10 @@ class ExpenseCategory(str, enum.Enum):
     LLANTAS = "llantas"
     COMBUSTIBLE = "combustible"
     SUELDO = "sueldo"
+    # Adelanto de sueldo AL CHOFER de un bus. Separado de `sueldo` (que
+    # puede ser el contador u otro) para que la liquidación semanal del
+    # chofer reste SOLO estos adelantos y no se confunda con otros sueldos.
+    ADELANTO_SUELDO = "adelanto_sueldo"
     MANTENIMIENTO = "mantenimiento"
     REPUESTOS = "repuestos"
     SOAT_SEGURO = "soat_seguro"

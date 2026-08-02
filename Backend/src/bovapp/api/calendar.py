@@ -1,5 +1,5 @@
 import calendar as cal
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated
 
@@ -20,10 +20,12 @@ from bovapp.models import (
     Tarifa,
     User,
 )
+from bovapp.models.expense import ExpenseCategory
 from bovapp.schemas.calendar import (
     CalendarDay,
     CalendarExpenseGroup,
     CalendarMonth,
+    CalendarOverflowDay,
     CalendarTotals,
 )
 from bovapp.schemas.expense import ExpenseRead
@@ -215,6 +217,94 @@ async def get_calendar(
     extra_incomes_total = sum((ei.monto for ei in extra_incomes), Decimal("0"))
     ganancia_bruta_total = ingresos + extra_incomes_total
 
+    # ── Días de relleno (overflow) — semanas completas lun–dom del grid ──
+    # El grid del calendario arranca en lunes y muestra semanas completas.
+    # Los días de los meses vecinos que completan la primera/última semana
+    # se devuelven acá (traslúcidos y editables en la UI). NO tocan los
+    # totales del mes. weekday(): lunes=0 … domingo=6.
+    grid_start = inicio - timedelta(days=inicio.weekday())
+    grid_end = fin + timedelta(days=(6 - fin.weekday()))
+    overflow_days: list[CalendarOverflowDay] = []
+    if grid_start < inicio or grid_end > fin:
+        of_records_q = await db.execute(
+            select(DailyRecord)
+            .options(selectinload(DailyRecord.tarifa_aplicada))
+            .where(DailyRecord.user_id == current_user.id)
+            .where(DailyRecord.bus_id == bus_id)
+            .where(DailyRecord.fecha >= grid_start)
+            .where(DailyRecord.fecha <= grid_end)
+        )
+        of_records = {r.fecha: r for r in of_records_q.scalars().all()}
+
+        of_tarifas_q = await db.execute(
+            select(Tarifa)
+            .where(Tarifa.user_id == current_user.id)
+            .where(Tarifa.bus_id == bus_id)
+            .where(Tarifa.fecha_inicio <= grid_end)
+            .where(or_(Tarifa.fecha_fin.is_(None), Tarifa.fecha_fin >= grid_start))
+            .order_by(Tarifa.fecha_inicio.desc())
+        )
+        of_tarifas = list(of_tarifas_q.scalars().all())
+
+        # Gastos (UN_BUS + compartidos que tocan este bus) del grid.
+        of_exp_q = await db.execute(
+            select(Expense.fecha, Expense.categoria)
+            .where(Expense.user_id == current_user.id)
+            .where(Expense.bus_id == bus_id)
+            .where(Expense.fecha >= grid_start)
+            .where(Expense.fecha <= grid_end)
+        )
+        of_shared_q = await db.execute(
+            select(Expense.fecha, Expense.categoria)
+            .join(ExpenseBus, ExpenseBus.expense_id == Expense.id)
+            .where(Expense.user_id == current_user.id)
+            .where(ExpenseBus.bus_id == bus_id)
+            .where(Expense.fecha >= grid_start)
+            .where(Expense.fecha <= grid_end)
+        )
+        of_extras_q = await db.execute(
+            select(ExtraIncome.fecha)
+            .where(ExtraIncome.user_id == current_user.id)
+            .where(ExtraIncome.bus_id == bus_id)
+            .where(ExtraIncome.fecha >= grid_start)
+            .where(ExtraIncome.fecha <= grid_end)
+        )
+
+        exp_count: dict[date, int] = {}
+        has_fuel: dict[date, bool] = {}
+        has_salary: dict[date, bool] = {}
+        for f, categoria in list(of_exp_q.all()) + list(of_shared_q.all()):
+            exp_count[f] = exp_count.get(f, 0) + 1
+            if categoria == ExpenseCategory.COMBUSTIBLE:
+                has_fuel[f] = True
+            if categoria in (ExpenseCategory.SUELDO, ExpenseCategory.ADELANTO_SUELDO):
+                has_salary[f] = True
+        extra_count: dict[date, int] = {}
+        for (f,) in of_extras_q.all():
+            extra_count[f] = extra_count.get(f, 0) + 1
+
+        d = grid_start
+        while d <= grid_end:
+            if d < inicio or d > fin:
+                rec = of_records.get(d)
+                if rec is not None and rec.tarifa_aplicada is not None:
+                    tar = rec.tarifa_aplicada
+                else:
+                    tar = _tarifa_vigente(of_tarifas, d)
+                overflow_days.append(
+                    CalendarOverflowDay(
+                        fecha=d,
+                        trabajado=rec.trabajado if rec else None,
+                        tarifa_valor=tar.valor if tar else None,
+                        record_id=rec.id if rec else None,
+                        expenses_count=exp_count.get(d, 0),
+                        extras_count=extra_count.get(d, 0),
+                        has_fuel=has_fuel.get(d, False),
+                        has_salary=has_salary.get(d, False),
+                    )
+                )
+            d += timedelta(days=1)
+
     totals = CalendarTotals(
         dias_trabajados=dias_trabajados,
         dias_no_trabajados=dias_no_trabajados,
@@ -233,6 +323,7 @@ async def get_calendar(
         year=year,
         month=month,
         days=days,
+        overflow_days=overflow_days,
         expenses=expense_reads,
         expenses_by_category=expenses_by_category,
         extra_incomes=[ExtraIncomeRead.model_validate(ei) for ei in extra_incomes],

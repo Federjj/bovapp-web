@@ -49,6 +49,7 @@ import type {
   MonthlyNoteUpsert,
   MonthlyRate,
   MonthlyRateUpsert,
+  PayrollWeek,
   RegisterInvoiceAsExpense,
   RegisterInvoiceAsIncome,
   RegisterRequest,
@@ -135,6 +136,10 @@ export const api = {
 
   getCalendar: (busId: number, year: number, month: number) =>
     http<CalendarMonth>(`/calendar?bus_id=${busId}&year=${year}&month=${month}`),
+
+  // Liquidación semanal del chofer (semana lun–sáb que contiene `fecha`).
+  getPayrollWeek: (busId: number, fecha: string) =>
+    http<PayrollWeek>(`/payroll/week?bus_id=${busId}&fecha=${fecha}`),
 
   createRecord: (payload: DailyRecordCreate) =>
     http<DailyRecord>("/records", { method: "POST", body: JSON.stringify(payload) }),

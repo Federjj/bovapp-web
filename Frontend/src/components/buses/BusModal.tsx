@@ -29,12 +29,17 @@ export default function BusModal({
   // En "crear" arranca vacío (`null`) para que el backend auto-asigne
   // según orden. En "editar" precargamos el color actual del bus.
   const [color, setColor] = useState<string | null>(bus?.color ?? null);
+  // Sueldo del chofer (liquidación semanal). Vacío = usar default (90/15).
+  const [sueldoDiario, setSueldoDiario] = useState(bus?.sueldo_diario ?? "");
+  const [montoPorViaje, setMontoPorViaje] = useState(bus?.monto_por_viaje ?? "");
 
   useEffect(() => {
     setPlaca(bus?.placa ?? "");
     setAlias(bus?.alias ?? "");
     setModelo(bus?.modelo ?? "");
     setColor(bus?.color ?? null);
+    setSueldoDiario(bus?.sueldo_diario ?? "");
+    setMontoPorViaje(bus?.monto_por_viaje ?? "");
   }, [bus]);
 
   const queryClient = useQueryClient();
@@ -46,6 +51,8 @@ export default function BusModal({
         alias: alias.trim(),
         modelo: modelo.trim() || null,
         color: color ?? null,
+        sueldo_diario: sueldoDiario.trim() || null,
+        monto_por_viaje: montoPorViaje.trim() || null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["buses"] });
@@ -60,6 +67,8 @@ export default function BusModal({
         alias: alias.trim(),
         modelo: modelo.trim() || null,
         color: color ?? null,
+        sueldo_diario: sueldoDiario.trim() || null,
+        monto_por_viaje: montoPorViaje.trim() || null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["buses"] });
@@ -184,6 +193,49 @@ export default function BusModal({
                 </span>
               </div>
             )}
+          </div>
+
+          {/* Sueldo del chofer — usado en la liquidación semanal (detalle
+              del día). Vacío = default S/90 diario · S/15 por viaje. */}
+          <div className="block">
+            <span className={labelCls}>Sueldo del chofer (opcional)</span>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-[12px] pointer-events-none">
+                  S/
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  className={`${inputCls} pl-8 font-mono tabular`}
+                  value={sueldoDiario}
+                  onChange={(e) => setSueldoDiario(e.target.value)}
+                  placeholder="90"
+                />
+                <span className="text-[10px] text-fg-3 mt-1 block">por día</span>
+              </div>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-fg-3 text-[12px] pointer-events-none">
+                  S/
+                </span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  className={`${inputCls} pl-8 font-mono tabular`}
+                  value={montoPorViaje}
+                  onChange={(e) => setMontoPorViaje(e.target.value)}
+                  placeholder="15"
+                />
+                <span className="text-[10px] text-fg-3 mt-1 block">por viaje interno</span>
+              </div>
+            </div>
+            <span className="text-[11px] text-fg-3 mt-1.5 block leading-snug">
+              Si lo dejás vacío se usa S/90 diario y S/15 por viaje.
+            </span>
           </div>
 
           {errorMessage && (
