@@ -212,9 +212,27 @@ export default function DayDetail({
     onSuccess: invalidate,
   });
 
-  // Día de otro mes que todavía está cargando su calendario → no rompemos
-  // el orden de hooks (ya corrieron todos arriba); solo evitamos render sin
-  // datos. El fetch del otro mes suele estar cacheado, así que es un flash.
+  // ── HOOKS primero (ANTES de cualquier return) — null-safe ──────────
+  // `dayData` puede ser null mientras carga el mes de un día de relleno.
+  // Si el `return null` quedara antes de estos hooks, al pasar dayData de
+  // null→cargado cambiaría la CANTIDAD de hooks entre renders y React
+  // crashea (pantalla en blanco). Por eso van acá, con `?.`.
+  const [notesDraft, setNotesDraft] = useState(dayData?.notas ?? "");
+  useEffect(() => {
+    setNotesDraft(dayData?.notas ?? "");
+  }, [dayData?.notas, dayData?.fecha, dayData?.record_id]);
+
+  // Editor inline de tarifa del día. Resetea si se cambia de día sin guardar.
+  const [editingTarifa, setEditingTarifa] = useState(false);
+  const [tarifaDraft, setTarifaDraft] = useState("");
+  useEffect(() => {
+    setEditingTarifa(false);
+    setTarifaDraft("");
+  }, [fecha]);
+
+  // Día de otro mes que todavía carga su calendario → recién ACÁ (después
+  // de TODOS los hooks) evitamos renderizar sin datos. Suele estar en
+  // caché, así que es un flash.
   if (!dayData) return null;
 
   const setStatus = (trabajado: boolean) => {
@@ -229,20 +247,6 @@ export default function DayDetail({
   const isMutatingStatus = createRecord.isPending || updateRecord.isPending;
   const status = dayData.trabajado;
 
-  const [notesDraft, setNotesDraft] = useState(dayData.notas ?? "");
-  useEffect(() => {
-    setNotesDraft(dayData.notas ?? "");
-  }, [dayData.notas, dayData.fecha, dayData.record_id]);
-
-  // Editor inline de tarifa del día (Fase tarifa-por-día).
-  // Se activa al tap del monto; al cancelar/guardar vuelve al display normal.
-  // Resetea si el user cambia de día sin guardar.
-  const [editingTarifa, setEditingTarifa] = useState(false);
-  const [tarifaDraft, setTarifaDraft] = useState("");
-  useEffect(() => {
-    setEditingTarifa(false);
-    setTarifaDraft("");
-  }, [fecha]);
   const startEditTarifa = () => {
     setTarifaDraft(dayData.tarifa_valor ?? "");
     setEditingTarifa(true);
