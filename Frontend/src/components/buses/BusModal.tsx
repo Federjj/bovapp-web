@@ -234,7 +234,7 @@ export default function BusModal({
               </div>
             </div>
             <span className="text-[11px] text-fg-3 mt-1.5 block leading-snug">
-              Si lo dejás vacío se usa S/90 diario y S/15 por viaje.
+              Si lo dejas vacío se usa S/90 diario y S/15 por viaje.
             </span>
           </div>
 

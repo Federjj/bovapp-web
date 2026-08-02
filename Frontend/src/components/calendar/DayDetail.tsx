@@ -822,7 +822,7 @@ function PayrollSummary({ data }: { data: PayrollWeek }) {
 
       {data.usa_default && (
         <div className="text-[11px] text-fg-3 mt-2.5 leading-snug">
-          Usando tarifa por defecto (S/90 diario · S/15 por viaje). Podés
+          Usando tarifa por defecto (S/90 diario · S/15 por viaje). Puedes
           fijar la del chofer en la ficha del bus.
         </div>
       )}
