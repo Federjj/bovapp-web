@@ -728,19 +728,32 @@ function DayCell({
 
   // Tinte suave por categoría (lo que pidió el papá: "pintar ligeramente
   // el día"). Va en el fondo — libre, porque el status trabajado/no va en
-  // la stripe izquierda, no en el bg. El seleccionado siempre gana; entre
-  // categorías, el sueldo (ámbar) tiene prioridad sobre combustible (teal).
+  // la stripe izquierda, no en el bg. El seleccionado siempre gana.
+  //
+  // Si el día tiene AMBOS (combustible + sueldo) partimos el fondo en
+  // DIAGONAL: mitad teal (combustible) / mitad ámbar (sueldo), para que se
+  // vean las dos cosas de un vistazo en vez de que el ámbar tape al teal.
+  // El split va como `background-image` con alpha, así el `bg-surface` y el
+  // `hover:bg-*` de abajo (background-color) se siguen viendo debajo.
+  const hasBoth = hasFuel && hasSalary;
   const bgClass = isSelected
     ? "bg-brand-50 ring-2 ring-brand ring-inset"
-    : hasSalary
-      ? "bg-amber-500/10 hover:bg-amber-500/20"
-      : hasFuel
-        ? "bg-teal-500/[0.07] hover:bg-teal-500/[0.14]"
-        : "bg-surface hover:bg-bg-deep/40";
+    : hasBoth
+      ? "bg-surface hover:bg-bg-deep/40"
+      : hasSalary
+        ? "bg-amber-500/10 hover:bg-amber-500/20"
+        : hasFuel
+          ? "bg-teal-500/[0.07] hover:bg-teal-500/[0.14]"
+          : "bg-surface hover:bg-bg-deep/40";
+  const splitBg =
+    hasBoth && !isSelected
+      ? "linear-gradient(120deg, rgba(20,184,166,0.12) 0%, rgba(20,184,166,0.12) 46%, rgba(245,158,11,0.16) 54%, rgba(245,158,11,0.16) 100%)"
+      : undefined;
 
   return (
     <button
       onClick={onClick}
+      style={{ backgroundImage: splitBg }}
       className={`relative min-h-[64px] sm:min-h-[96px] p-1.5 sm:p-2.5 border-r border-b border-line/50 text-left flex flex-col items-start gap-1 sm:gap-1.5 cursor-pointer transition-all duration-150 pressable group ${bgClass} ${
         dimmed ? "opacity-45 hover:opacity-80" : ""
       }`}
