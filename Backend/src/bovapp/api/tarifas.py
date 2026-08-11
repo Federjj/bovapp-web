@@ -249,11 +249,27 @@ async def change_tarifa(
     # las tarifas overlapping, ni al reasignar records de esas fechas.
     preserved_dates: set[date] = set()
 
+    # ¿El cambio apunta a UN solo día? (edición de un día desde el DayDetail).
+    is_single_day_change = n_fin is not None and n_inicio == n_fin
+
     for t in overlapping:
+        is_day_override = (
+            t.fecha_fin is not None and t.fecha_inicio == t.fecha_fin
+        )
+        # Preservamos overrides de día individual SALVO cuando el cambio es
+        # justamente la edición de ESE mismo día: ahí el user quiere
+        # REEMPLAZAR el override viejo, no duplicarlo. Sin esto quedaban dos
+        # tarifas solapadas para el día y el calendario seguía mostrando la
+        # vieja (bug: cambiar 530→640 en un día que ya tenía override no
+        # surtía efecto). Nota: re-editar un día con duplicados los limpia
+        # a ambos porque los dos caen en este caso.
+        editing_this_exact_day = (
+            is_single_day_change and t.fecha_inicio == n_inicio
+        )
         if (
             payload.preserve_day_overrides
-            and t.fecha_fin is not None
-            and t.fecha_inicio == t.fecha_fin
+            and is_day_override
+            and not editing_this_exact_day
         ):
             preserved_dates.add(t.fecha_inicio)
             continue
