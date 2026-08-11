@@ -11,6 +11,7 @@ EXPENSE_CATEGORIES = [
     "llantas",
     "combustible",
     "sueldo",
+    "adelanto_sueldo",
     "mantenimiento",
     "repuestos",
     "soat_seguro",

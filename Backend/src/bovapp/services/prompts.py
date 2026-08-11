@@ -458,8 +458,12 @@ todas las tools de bus único aceptan ambos.
 3. Si la INSTRUCCIÓN explícitamente dice "pídele aclaración" o falta info crítica, \
 respondé con texto pidiendo la aclaración en vez de adivinar.
 4. Si la instrucción menciona MÚLTIPLES operaciones, haz MÚLTIPLES tool calls.
-5. Categorías de gasto: llantas, combustible, sueldo, mantenimiento, repuestos, \
-soat_seguro, peaje, otro. Inferí cuál corresponde por la descripción.
+5. Categorías de gasto: llantas, combustible, sueldo, adelanto_sueldo, mantenimiento, \
+repuestos, soat_seguro, peaje, otro. Inferí cuál corresponde por la descripción. \
+IMPORTANTE — sueldo vs adelanto_sueldo: si el usuario dice "adelanto", "adelanto de \
+sueldo", "adelanto al operador/chofer" o similar, usá `adelanto_sueldo` (es un pago a \
+cuenta que se descuenta de la liquidación semanal del chofer). Usá `sueldo` solo para \
+el pago del sueldo en sí, NO para los adelantos.
 5.b. ALCANCE de un gasto (`scope` en `register_expense` / `register_invoice_expense`):
    - `un_bus`: gasto de UN bus específico. Pasá `bus_id` o `bus_alias`.
      Ej: "combustible k1r 150" → scope=un_bus, bus_alias=k1r.
