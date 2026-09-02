@@ -15,9 +15,10 @@ from datetime import date
 from typing import Any, Awaitable, Callable
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bovapp.models import Message, MessageRole
+from bovapp.models import Bus, Message, MessageRole
 from bovapp.services.llm_clients import LLMError, deepseek_client, openai_client
 from bovapp.services.prompts import agent_prompt
 from bovapp.services.tool_executor import execute_tool
@@ -73,6 +74,15 @@ async def run_agent(
     DeepSeek (más lento, ~1-2s). Pensado para el asistente rápido por voz
     de la app móvil. La web sigue usando DeepSeek.
     """
+    # En quick_mode (voz) inyectamos la FLOTA REAL en el prompt para que el
+    # modelo resuelva el bus sin gastar un round-trip llamando `list_buses`
+    # — el mayor ahorro de latencia percibida. 1 SELECT de ~pocas filas (~10ms)
+    # vs ~1-2s de una llamada extra al LLM. En la web no se inyecta (sigue
+    # igual). Ver services/agent._fleet_context.
+    fleet_context = (
+        await _fleet_context(db, current_user_id) if quick_mode else ""
+    )
+
     messages: list[dict[str, Any]] = [
         {
             "role": "system",
@@ -81,6 +91,7 @@ async def run_agent(
                 user_name=user_name,
                 slides_mode=slides_mode,
                 quick_mode=quick_mode,
+                fleet_context=fleet_context,
             ),
         },
         *_history_to_openai_msgs(history),
@@ -194,6 +205,44 @@ async def run_agent(
             "¿Podemos dividirlo en partes más chicas?"
         )
     return out
+
+
+async def _fleet_context(db: AsyncSession, user_id: UUID | None) -> str:
+    """Bloque autoritativo con la FLOTA REAL del usuario para inyectar en el
+    prompt del agente (quick_mode). Trae alias + bus_id + placa frescos de la
+    BD; así el modelo resuelve el bus sin llamar `list_buses`.
+
+    Dato real y actual (no ejemplos hardcodeados), por eso es seguro afirmar
+    que "son TODOS los buses". Si no hay user o no hay buses, devuelve "".
+    """
+    if user_id is None:
+        return ""
+    rows = list(
+        (
+            await db.execute(
+                select(Bus).where(Bus.user_id == user_id).order_by(Bus.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not rows:
+        return ""
+    lines = [
+        f'- alias "{b.alias}" → bus_id {b.id}'
+        + (f", placa {b.placa}" if getattr(b, "placa", None) else "")
+        for b in rows
+    ]
+    return (
+        "FLOTA ACTUAL DEL USUARIO (dato REAL y actualizado a ESTA consulta; "
+        "son TODOS los buses que tiene, no hay otros):\n"
+        + "\n".join(lines)
+        + "\nUsá estos alias/bus_id DIRECTAMENTE para resolver el bus — NO "
+        "llames `list_buses` salvo que necesites otro campo (modelo, tarifa). "
+        "Si el usuario menciona un bus que NO figura en esta lista, NO lo "
+        "inventes ni afirmes tajante que no existe: confirmá el alias con él "
+        "(el reconocimiento de voz suele deformar los nombres)."
+    )
 
 
 def _history_to_openai_msgs(history: list[Message]) -> list[dict[str, Any]]:

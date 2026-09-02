@@ -1495,6 +1495,7 @@ def agent_prompt(
     user_name: str = "el usuario",
     slides_mode: bool = False,
     quick_mode: bool = False,
+    fleet_context: str = "",
 ) -> str:
     """Genera el system prompt del agent. `user_name` es el `display_name` del
     usuario actual (para que Sia se dirija por nombre y no diga 'tu papá').
@@ -1502,6 +1503,12 @@ def agent_prompt(
     `quick_mode`: asistente rápido por voz. Agregamos un apéndice al prompt
     que le indica a Sia que NO afirme persistencia (porque las tools mutating
     corren en dry_run en este modo).
+
+    `fleet_context`: bloque opcional con la FLOTA REAL del usuario (alias +
+    bus_id + placa), traído fresco de la BD por el caller. Cuando se inyecta,
+    Sia puede resolver el bus SIN gastar un round-trip llamando `list_buses`
+    — el mayor ahorro de latencia del asistente rápido por voz. Es dato real
+    y actual (no ejemplos hardcodeados), así que es seguro y autoritativo.
     """
     _ = slides_mode  # compat parameter, no-op
     ctx = date_context(today)
@@ -1510,6 +1517,8 @@ def agent_prompt(
         user_name=user_name or "el usuario",
         **ctx,
     )
+    if fleet_context:
+        base = base + "\n\n" + fleet_context
     if quick_mode:
         return base + _QUICK_MODE_APPENDIX.format(user_name=user_name or "el usuario")
     return base
