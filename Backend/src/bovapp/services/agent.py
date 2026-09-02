@@ -337,10 +337,11 @@ def _bus_destino(res: dict[str, Any]) -> str:
     if alias:
         return f" para el {alias}"
     scope = res.get("scope")
+    n = len(res.get("buses") or [])
     if scope == "todos_los_buses":
         return " para toda la flota"
     if scope == "varios_buses":
-        return " repartido entre varios buses"
+        return f" repartido entre {n} buses" if n else " repartido entre varios buses"
     if scope == "extracurricular":
         return " como gasto general"
     return ""
