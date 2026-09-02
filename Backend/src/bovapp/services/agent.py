@@ -151,10 +151,18 @@ async def run_agent(
     active_tools = _QUICK_MODE_TOOLS if quick_mode else TOOLS
 
     for iteration in range(MAX_ITERATIONS):
+        # En voz FORZAMOS que la primera llamada use una tool
+        # (tool_choice="required"): garantiza que un comando ("anota X…")
+        # SIEMPRE ejecute la tool y muestre la card, en vez de que el modelo
+        # "narre" la acción ("voy a registrar…") sin actuar — bug crítico: la
+        # card NO aparecía. En las rondas siguientes volvemos a "auto" para
+        # que pueda cerrar con texto (respuestas de preguntas / aclaraciones).
+        turn_tool_choice = "required" if (quick_mode and iteration == 0) else None
         try:
             response = await client.chat(
                 messages=messages,
                 tools=active_tools,
+                tool_choice=turn_tool_choice,
                 temperature=0.2,
                 model=agent_model,
                 reasoning_effort=agent_reasoning,
