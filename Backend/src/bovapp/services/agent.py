@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Awaitable, Callable
 from uuid import UUID
 
@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bovapp.models import Bus, Message, MessageRole
 from bovapp.services.llm_clients import LLMError, deepseek_client, openai_client
 from bovapp.services.prompts import agent_prompt
-from bovapp.services.tool_executor import execute_tool
+from bovapp.services.tool_executor import _DRY_RUN_AWARE_TOOLS, execute_tool
 from bovapp.services.tool_schemas import TOOLS
 
 MAX_ITERATIONS = 12  # safety: tope de rondas tool-call → ejecutar → re-llamar.
@@ -156,6 +156,7 @@ async def run_agent(
             return out
 
         # Ejecutar todos los tool_calls de esta ronda
+        round_records: list[ToolCallRecord] = []
         for tc in tool_calls:
             fn = tc.get("function", {})
             name = fn.get("name", "")
@@ -171,7 +172,9 @@ async def run_agent(
             result = await execute_tool(
                 name, args, db, user_id=current_user_id, dry_run=quick_mode,
             )
-            out.tool_calls.append(ToolCallRecord(name=name, args=args, result=result))
+            rec = ToolCallRecord(name=name, args=args, result=result)
+            out.tool_calls.append(rec)
+            round_records.append(rec)
 
             if on_tool_call is not None:
                 try:
@@ -184,6 +187,18 @@ async def run_agent(
                 "tool_call_id": tc.get("id", ""),
                 "content": json.dumps(result, ensure_ascii=False, default=str),
             })
+
+        # ── quick_mode: corto-circuito tras el primer dry_run ──────────────
+        # Si esta ronda fue SOLO tools mutating en dry_run y TODAS armaron su
+        # preview OK (la card ya está lista), NO gastamos otro round-trip
+        # pidiéndole al LLM que redacte la confirmación: la sintetizamos acá
+        # de forma determinista y devolvemos. Así el cuadro aparece tras 1
+        # sola llamada al modelo en vez de 2. Los READ (consultas con datos
+        # reales) o los dry_run que fallaron NO entran acá: siguen el loop
+        # normal para que el modelo razone o pida aclaración.
+        if quick_mode and _is_confirmable_round(round_records):
+            out.final_text = _synthesize_quick_confirmation(round_records, today)
+            return out
 
     # Si caemos acá es porque agotamos MAX_ITERATIONS. En vez de tirar un
     # error genérico, intentamos rescatar el último contenido útil que el
@@ -243,6 +258,105 @@ async def _fleet_context(db: AsyncSession, user_id: UUID | None) -> str:
         "inventes ni afirmes tajante que no existe: confirmá el alias con él "
         "(el reconocimiento de voz suele deformar los nombres)."
     )
+
+
+# ─────────── Síntesis determinista de la confirmación (quick_mode) ───────────
+# Etiquetas legibles de categorías cuyo `value` con "_" no se lee natural.
+_CAT_LABELS = {
+    "adelanto_sueldo": "adelanto de sueldo",
+    "soat_seguro": "SOAT/seguro",
+}
+_MESES_ES = [
+    "", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+    "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+]
+
+
+def _is_confirmable_round(records: list[ToolCallRecord]) -> bool:
+    """True si la ronda fue SOLO tools mutating dry_run con preview OK.
+
+    En ese caso podemos sintetizar la confirmación sin re-llamar al LLM. Si
+    hay un READ mezclado, o algún dry_run devolvió error / sin preview,
+    devolvemos False para que el loop siga (el modelo razona el read o pide
+    aclaración — ej. bus ambiguo).
+    """
+    if not records:
+        return False
+    for r in records:
+        if r.name not in _DRY_RUN_AWARE_TOOLS:
+            return False
+        if "error" in r.result or not r.result.get("preview"):
+            return False
+    return True
+
+
+def _synthesize_quick_confirmation(
+    records: list[ToolCallRecord], today: date
+) -> str:
+    """Arma la línea de confirmación (determinista) para el cuadro de voz.
+
+    Reemplaza el round-trip en que el LLM redactaba el texto final. La card
+    visual se arma igual desde `tool_calls`; esto es solo la frase hablada.
+    """
+    clauses = [c for c in (_confirmation_clause(r, today) for r in records) if c]
+    if not clauses:
+        return "Listo. Toca Listo para guardar."
+    return f"{' '.join(clauses)} Toca Listo para guardar."
+
+
+def _confirmation_clause(r: ToolCallRecord, today: date) -> str:
+    res = r.result
+    if r.name == "register_expense":
+        cat_raw = str(res.get("categoria", ""))
+        cat = _CAT_LABELS.get(cat_raw, cat_raw.replace("_", " "))
+        return f"Registré S/ {res.get('monto', '')} en {cat}{_bus_destino(res)}."
+    if r.name == "register_extra_income":
+        alias = res.get("bus_alias", "")
+        desc = (res.get("descripcion") or "").strip()
+        bus_part = f" para el {alias}" if alias else ""
+        desc_part = f": {desc}" if desc else ""
+        return (
+            f"Anoté un ingreso extra de S/ {res.get('monto', '')}"
+            f"{bus_part}{desc_part}."
+        )
+    if r.name == "mark_day":
+        alias = res.get("bus_alias", "")
+        estado = "trabajado" if res.get("trabajado") else "no trabajado"
+        bus_part = f" el {alias}" if alias else ""
+        return f"Marqué{bus_part} como {estado} {_spoken_date(res.get('fecha', ''), today)}."
+    if r.name == "change_tarifa":
+        alias = res.get("bus_alias", "")
+        bus_part = f" del {alias}" if alias else ""
+        return f"Dejé la tarifa{bus_part} en S/ {res.get('nueva_tarifa', '')}."
+    return ""
+
+
+def _bus_destino(res: dict[str, Any]) -> str:
+    """Fragmento de destino de un gasto según alias/scope."""
+    alias = res.get("bus_alias")
+    if alias:
+        return f" para el {alias}"
+    scope = res.get("scope")
+    if scope == "todos_los_buses":
+        return " para toda la flota"
+    if scope == "varios_buses":
+        return " repartido entre varios buses"
+    if scope == "extracurricular":
+        return " como gasto general"
+    return ""
+
+
+def _spoken_date(iso: str, today: date) -> str:
+    """ISO → forma hablada corta: 'hoy' / 'ayer' / 'el 5 de agosto'."""
+    try:
+        d = date.fromisoformat(iso)
+    except (ValueError, TypeError):
+        return iso or ""
+    if d == today:
+        return "hoy"
+    if d == today - timedelta(days=1):
+        return "ayer"
+    return f"el {d.day} de {_MESES_ES[d.month]}"
 
 
 def _history_to_openai_msgs(history: list[Message]) -> list[dict[str, Any]]:
