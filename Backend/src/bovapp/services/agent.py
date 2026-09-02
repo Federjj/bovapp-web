@@ -30,6 +30,28 @@ MAX_ITERATIONS = 12  # safety: tope de rondas tool-call → ejecutar → re-llam
 # rondas. 12 sigue siendo un fusible de seguridad razonable.
 MAX_HISTORY_MESSAGES = 30  # cuántos mensajes pasados meter como contexto
 
+# Tools que el asistente por VOZ (quick_mode) realmente necesita. Del set
+# completo (~24 tools) recortamos:
+#  (a) `list_buses` — la flota va INYECTADA en el prompt (Paso 1), así que
+#      tenerla disponible solo hacía que el modelo gastara un round-trip extra
+#      llamándola ANTES de registrar. Sacarla lo fuerza a resolver el bus con
+#      la flota inyectada → 1 sola llamada.
+#  (b) las tools PESADAS de reportes/slides/facturas/documentos-largos, que no
+#      se usan por comando de voz y tienen schemas enormes (más input = más
+#      lento). El flujo de facturas del cel va por su propia UI, no por acá.
+# Menos tools = menos input que procesar y selección más rápida y certera.
+_QUICK_MODE_TOOL_NAMES = frozenset({
+    "register_expense", "register_extra_income", "mark_day", "change_tarifa",
+    "set_day_note", "set_month_note",
+    "delete_expense", "delete_extra_income",
+    "query_calendar", "query_dashboard", "query_projection",
+    "list_documents", "find_expiring_documents",
+})
+_QUICK_MODE_TOOLS = [
+    t for t in TOOLS
+    if t.get("function", {}).get("name") in _QUICK_MODE_TOOL_NAMES
+]
+
 
 @dataclass(slots=True)
 class ToolCallRecord:
@@ -124,11 +146,15 @@ async def run_agent(
         agent_model = None  # usa el default del cliente DeepSeek
         agent_reasoning = None
 
+    # En voz usamos el set recortado de tools (sin list_buses ni las pesadas
+    # de reportes/facturas) → menos input y sin el round-trip de list_buses.
+    active_tools = _QUICK_MODE_TOOLS if quick_mode else TOOLS
+
     for iteration in range(MAX_ITERATIONS):
         try:
             response = await client.chat(
                 messages=messages,
-                tools=TOOLS,
+                tools=active_tools,
                 temperature=0.2,
                 model=agent_model,
                 reasoning_effort=agent_reasoning,
