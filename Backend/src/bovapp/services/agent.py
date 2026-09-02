@@ -108,18 +108,17 @@ async def run_agent(
     if quick_mode:
         client = openai_client()
         agent_model = "gpt-5-mini"
-        # reasoning_effort en quick_mode: el motivo de "medium" era que el
-        # modelo redactara prosa natural. Pero desde el corto-circuito del
-        # Paso 2, las ESCRITURAS ya NO usan la prosa del LLM (sintetizamos la
-        # confirmación de forma determinista), y las LECTURAS pasan por
-        # `humanize_for_voice` que limpia el markdown. Sin esa necesidad,
-        # "medium" solo AGREGA latencia (el modelo "piensa" varios segundos
-        # antes de responder). Bajamos a "low" → tool-calling sigue robusto
-        # (la flota va inyectada, Paso 1) pero responde bastante más rápido.
-        # Si se quiere MÁS velocidad y se acepta algo más de riesgo en
-        # comandos complejos (repartos entre varios buses), cambiar a
-        # "minimal". Con "low" el balance velocidad/precisión es el correcto.
-        agent_reasoning: str | None = "low"
+        # reasoning_effort en quick_mode = "minimal" (la config MÁS rápida).
+        # Medido en prod: con "low"/"medium" gpt-5-mini "piensa" ~9s antes de
+        # responder (el 98% de la latencia del asistente por voz). Con
+        # "minimal" responde en ~0.4-1s. Antes se usaba "medium"/"low" para
+        # que el modelo REDACTARA prosa natural, pero desde el corto-circuito
+        # del Paso 2 las ESCRITURAS ya NO usan la prosa del LLM (sintetizamos
+        # la confirmación de forma determinista) y las LECTURAS pasan por
+        # `humanize_for_voice` que limpia el markdown. Sin esa necesidad, el
+        # reasoning solo agregaba latencia. La flota va inyectada (Paso 1) así
+        # que el tool-calling sigue acertando sin necesidad de "pensar".
+        agent_reasoning: str | None = "minimal"
     else:
         client = deepseek_client()
         agent_model = None  # usa el default del cliente DeepSeek
