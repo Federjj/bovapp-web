@@ -569,10 +569,18 @@ async def _exec_register_expense(
     if scope is None:
         return {"error": err}
 
+    # Categoría TOLERANTE: si el modelo manda una que no está en el enum (ej.
+    # el STT entendió "reparto" en vez de "reparación" y el modelo la copió),
+    # NO erroramos → caemos a "otro". Errorear hacía que el agente por voz
+    # reintentara la tool en otra ronda (round-trips extra = spikes de latencia
+    # de +10s). Con "otro" el dry_run sale al toque y la card muestra la
+    # categoría para que el usuario la corrija si hace falta. Coincide con la
+    # regla del prompt ("categoría fuera del enum → otro").
+    raw_categoria = str(args.get("categoria") or "").strip()
     try:
-        categoria = ExpenseCategory(args["categoria"])
+        categoria = ExpenseCategory(raw_categoria)
     except ValueError:
-        return {"error": f"Categoría '{args['categoria']}' inválida"}
+        categoria = ExpenseCategory.OTRO
 
     try:
         monto = Decimal(str(args["monto"]))
