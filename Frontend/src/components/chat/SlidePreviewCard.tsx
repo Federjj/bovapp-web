@@ -292,7 +292,7 @@ export default function SlidePreviewCard({
             NO envolver en Tooltip: el span del Tooltip es `relative
             inline-flex`, lo que captura el `absolute` del button y lo
             posiciona respecto al span (32×32) en lugar del wrapper del
-            preview, dejándolo afuera de la esquina superior. Los botones
+            preview, dejandolo afuera de la esquina superior. Los botones
             de prev/next siguen el mismo patrón sin Tooltip por la misma
             razón. El icono Maximize2 + aria-label son suficientes para
             comunicar la acción.

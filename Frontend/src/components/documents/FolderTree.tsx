@@ -64,7 +64,7 @@ export default function FolderTree({
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Folder | null>(null);
 
-  // Cuando seleccionás una carpeta, auto-expandimos su rama.
+  // Cuando seleccionas una carpeta, auto-expandimos su rama.
   useEffect(() => {
     if (selectedFolderId == null) return;
     const ancestors = new Set<number>();

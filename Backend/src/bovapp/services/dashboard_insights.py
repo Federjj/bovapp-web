@@ -253,8 +253,8 @@ async def _trend_snapshot(
 # ─────────────────────────────────── LLM ─────────────────────────────────────
 
 _INSIGHT_GUIDELINES = """\
-Sos un analista financiero conciso. El usuario maneja una pequeña flota de \
-buses en Perú. Hablás español peruano informal pero profesional. SIEMPRE en \
+Eres un analista financiero conciso. El usuario maneja una pequeña flota de \
+buses en Perú. Hablas español peruano informal pero profesional. SIEMPRE en \
 markdown (negrita, bullets, tablas si ayuda — el frontend renderiza con \
 react-markdown + GFM).
 
@@ -566,7 +566,7 @@ async def forecast_insights(
     system = """\
 Analizá el HISTÓRICO de ganancia líquida de los últimos meses y arma:
 - 1 bullet de TENDENCIA general (subiendo / bajando / estable).
-- 1 bullet de ESTACIONALIDAD si detectás algún patrón mensual.
+- 1 bullet de ESTACIONALIDAD si detectas algún patrón mensual.
 - 1 bullet de PREDICCIÓN para los próximos 1-3 meses con un rango estimado \
   (ej. "entre S/ X y S/ Y"). Aclara nivel de confianza (alto / medio / bajo) \
   basado en cuántos meses tienes y qué tan estable es la serie.

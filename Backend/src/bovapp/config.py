@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.4-mini"
     # Para modelos con reasoning (GPT-5 series, o-series, etc.). Si está vacío
     # NO se manda el parámetro `reasoning_effort` — útil para modelos que no lo
-    # soportan (gpt-4o, gpt-4o-mini, etc.). Para activar reasoning poné uno de:
+    # soportan (gpt-4o, gpt-4o-mini, etc.). Para activar reasoning pon uno de:
     # "minimal" | "low" | "medium" | "high" | "xhigh".
     openai_reasoning_effort: str = "high"
     deepseek_api_key: str = ""
@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     auth_access_token_minutes: int = 8 * 60  # 480
     auth_refresh_token_days_short: int = 7
     auth_refresh_token_days_long: int = 30
-    # Cookies. `secure=True` solo si servís por HTTPS (en dev local con http://
+    # Cookies. `secure=True` solo si sirves por HTTPS (en dev local con http://
     # tiene que ser False, sino el browser no las guarda).
     auth_cookie_secure: bool = False
     # `samesite=Lax` permite POST cross-origin desde top-level navigations

@@ -76,7 +76,7 @@ async def list_folders(
 ) -> list[Folder]:
     """Lista carpetas del usuario. Si `parent_folder_id` se omite, devuelve
     TODAS (el frontend arma el árbol). Si se pasa, devuelve solo los hijos
-    directos de ese nodo (o las raíces si pasás 0/null)."""
+    directos de ese nodo (o las raíces si pasas 0/null)."""
     stmt = select(Folder).where(Folder.user_id == current_user.id)
     if parent_folder_id is not None:
         stmt = stmt.where(Folder.parent_folder_id == parent_folder_id)

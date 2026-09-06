@@ -449,7 +449,7 @@ export default function DayDetail({
                     <Amount value={dayData.tarifa_valor} size="md" />
                   ) : (
                     <span className="text-brand text-sm font-semibold">
-                      Tocá para añadir
+                      Toca para añadir
                     </span>
                   )}
                   <Pencil

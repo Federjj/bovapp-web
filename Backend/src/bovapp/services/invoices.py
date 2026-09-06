@@ -356,8 +356,8 @@ async def _analyze_image(content: bytes, mime: str) -> ExtractedInvoice:
 
 
 _VISION_SYSTEM_PROMPT = """\
-Sos un extractor especializado en comprobantes/facturas peruanas (SUNAT) y \
-generales. Recibís una o más imágenes de un comprobante y debés devolver \
+Eres un extractor especializado en comprobantes/facturas peruanas (SUNAT) y \
+generales. Recibes una o más imágenes de un comprobante y debes devolver \
 SOLO un objeto JSON con los datos estructurados. NADA de texto adicional, \
 markdown, ni explicación.
 
@@ -391,8 +391,8 @@ Campos a devolver (omití los que no encuentres en lugar de inventarlos):
 }
 
 CRÍTICO:
-- Devolvé SOLO el JSON. Sin ```json``` ni texto antes/después.
-- Si la imagen NO es una factura/comprobante (es otra cosa), devolvé:
+- Devuelve SOLO el JSON. Sin ```json``` ni texto antes/después.
+- Si la imagen NO es una factura/comprobante (es otra cosa), devuelve:
     {"kind": "indeterminado", "notas_ocr": "no parece ser una factura"}
 - Los números van como números, no strings. Sin "S/", sin comas separadoras.
 - Las fechas en ISO YYYY-MM-DD. Si solo ves "21/05/2026" convertí a "2026-05-21".

@@ -55,7 +55,7 @@ TOOLS: list[dict] = [
                 "• `days[i].tarifa_valor` = la tarifa que REALMENTE se aplicó ese "
                 "día, incluyendo overrides (ej. media jornada, día especial).\n"
                 "• Si el user pregunta por la tarifa de UN DÍA específico (ej. "
-                "'¿cuál fue la tarifa de hoy?', '¿cuánto cobré el 12?'), buscá "
+                "'¿cuál fue la tarifa de hoy?', '¿cuánto cobré el 12?'), busca "
                 "el día en `days` y respondé con `days[i].tarifa_valor`. "
                 "NO uses `tarifa_mes_vigente` para preguntas de días específicos "
                 "porque puede ser distinta si ese día tuvo override."
@@ -103,7 +103,7 @@ TOOLS: list[dict] = [
                     "bus_ids": {
                         "type": "array",
                         "items": {"type": "integer"},
-                        "description": "Filtro opcional. Si omitís, incluye todos los buses.",
+                        "description": "Filtro opcional. Si omites, incluye todos los buses.",
                     },
                 },
                 "required": ["desde", "hasta"],
@@ -139,15 +139,15 @@ TOOLS: list[dict] = [
                 "Registra un gasto. Categoría detectada automáticamente o sugerida por "
                 "ti según la descripción ('llantas 400' → categoría=llantas, monto=400). "
                 "Usa `scope` para decidir a quién pertenece:\n"
-                "  - `un_bus`: gasto de UN bus específico (pasá bus_id o bus_alias).\n"
-                "  - `varios_buses`: factura compartida entre algunos buses (pasá "
-                "`bus_shares` con los buses; si no pasás `monto_parte` en cada item, "
+                "  - `un_bus`: gasto de UN bus específico (pasa bus_id o bus_alias).\n"
+                "  - `varios_buses`: factura compartida entre algunos buses (pasa "
+                "`bus_shares` con los buses; si no pasas `monto_parte` en cada item, "
                 "se reparte equitativo).\n"
                 "  - `todos_los_buses`: compartida entre TODA la flota (puedes omitir "
                 "`bus_shares` y se reparte equitativo entre todos los buses).\n"
                 "  - `extracurricular`: gasto del negocio SIN bus (administrativo, "
                 "trámites, contador). No suma a la rentabilidad de ningún bus.\n"
-                "Si no pasás `scope`, se infiere: hay bus → un_bus, hay bus_shares → "
+                "Si no pasas `scope`, se infiere: hay bus → un_bus, hay bus_shares → "
                 "varios_buses, no hay nada → extracurricular."
             ),
             "parameters": {
@@ -168,7 +168,7 @@ TOOLS: list[dict] = [
                         "description": (
                             "Para gastos compartidos (varios_buses / todos_los_buses). "
                             "Cada item es {bus_id o bus_alias, monto_parte opcional}. "
-                            "Si los items NO traen monto_parte (o lo omitís en todos), "
+                            "Si los items NO traen monto_parte (o lo omites en todos), "
                             "se reparte equitativo entre los buses listados."
                         ),
                         "items": {
@@ -586,7 +586,7 @@ TOOLS: list[dict] = [
                         "description": (
                             "Solo para imágenes: prompt específico de Vision (ej. "
                             "'extraé el RUC y el monto', 'qué color tiene el bus'). "
-                            "Si lo omitís, devolveremos una descripción genérica."
+                            "Si lo omites, devolveremos una descripción genérica."
                         ),
                     },
                 },
@@ -641,7 +641,7 @@ TOOLS: list[dict] = [
                 "explícitamente 'Registrar como gasto' (después de process_invoice). "
                 "Los campos que no pases se toman de la factura.\n"
                 "Soporta los mismos `scope` que `register_expense`:\n"
-                "  - `un_bus` (default si pasás bus_id/alias y no scope)\n"
+                "  - `un_bus` (default si pasas bus_id/alias y no scope)\n"
                 "  - `varios_buses` con `bus_shares`\n"
                 "  - `todos_los_buses` (bus_shares opcional, default equitativo)\n"
                 "  - `extracurricular` (sin bus)\n"
@@ -853,7 +853,7 @@ TOOLS: list[dict] = [
                 "póliza SOAT o una RT — para CACHEARLA y que la próxima vez no "
                 "tengamos que re-leer todo el texto. También sirve si el usuario "
                 "te dicta la fecha por chat ('el SOAT vence el 15 de octubre'). "
-                "Pasá `null` en fecha_vencimiento para BORRARLA."
+                "Pasa `null` en fecha_vencimiento para BORRARLA."
             ),
             "parameters": {
                 "type": "object",
@@ -869,7 +869,7 @@ TOOLS: list[dict] = [
                         "type": ["string", "null"],
                         "format": "date",
                         "description": (
-                            "YYYY-MM-DD. Pasá null para borrar la fecha registrada."
+                            "YYYY-MM-DD. Pasa null para borrar la fecha registrada."
                         ),
                     },
                 },
@@ -885,7 +885,7 @@ TOOLS: list[dict] = [
                 "Atajo para encontrar documentos próximos a vencer. Devuelve los "
                 "documentos que vencen entre HOY y `days_ahead` días en el futuro, "
                 "ordenados por fecha de vencimiento. También incluye los YA VENCIDOS "
-                "si pasás `include_expired=true`. "
+                "si pasas `include_expired=true`. "
                 "Úsalo para preguntas como '¿qué SOAT vence este mes?' o "
                 "'¿qué documentos del k1r están por vencer?'."
             ),

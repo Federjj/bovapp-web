@@ -202,8 +202,8 @@ async def _resolve_bus_shares(
     if not any(have_partes):
         return _equal_split_cents(monto, [b for b, _ in resolved]), None
     return None, (
-        "Pasá `monto_parte` en TODOS los items de bus_shares o en ninguno (para "
-        "reparto equitativo). No los mezclés."
+        "Pasa `monto_parte` en TODOS los items de bus_shares o en ninguno (para "
+        "reparto equitativo). No los mezcles."
     )
 
 
@@ -654,7 +654,7 @@ async def _exec_register_expense(
         return {
             "error": (
                 f"El reparto suma S/ {suma} pero el monto del gasto es S/ {monto}. "
-                "Ajustá las partes (o pasá los items sin monto_parte para reparto "
+                "Ajustá las partes (o pasa los items sin monto_parte para reparto "
                 "equitativo)."
             )
         }
@@ -1620,8 +1620,8 @@ async def _describe_pdf_pages_with_vision(
         if total > _PDF_VISION_MAX_PAGES:
             descriptions.append(
                 f"[Omití las páginas {_PDF_VISION_MAX_PAGES + 1}–{total} para "
-                "acotar costos. Si necesitás analizar páginas específicas, pídele "
-                "al usuario que las indique y volvé a llamar la tool con `page=N`.]"
+                "acotar costos. Si necesitas analizar páginas específicas, pídele "
+                "al usuario que las indique y vuelve a llamar la tool con `page=N`.]"
             )
         return descriptions
     finally:
@@ -2190,7 +2190,7 @@ async def _exec_read_document(
         not in {"jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp"},
         "note": (
             "Las imágenes (jpg, png, etc.) no tienen texto extraído. Si "
-            "necesitás leer el contenido visual, decile al usuario que abra "
+            "necesitas leer el contenido visual, dile al usuario que abra "
             "el documento — Sia todavía no tiene Vision sobre documentos "
             "persistentes."
             if doc.extracted_text is None

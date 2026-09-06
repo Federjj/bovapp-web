@@ -474,7 +474,7 @@ function EmptyState({ onPrompt }: { onPrompt: (text: string) => void }) {
     {
       icon: <Receipt size={16} />,
       category: "Tarifa",
-      prompt: "Cambiá la tarifa del k1r a S/ 270 desde hoy",
+      prompt: "Cambia la tarifa del k1r a S/ 270 desde hoy",
     },
     {
       icon: <PiggyBank size={16} />,

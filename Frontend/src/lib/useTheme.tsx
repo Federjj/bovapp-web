@@ -172,7 +172,7 @@ export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
   if (!ctx) {
     throw new Error(
-      "useTheme debe usarse dentro de <ThemeProvider>. Envolvé tu app en App.tsx.",
+      "useTheme debe usarse dentro de <ThemeProvider>. Envuelve tu app en App.tsx.",
     );
   }
   return ctx;

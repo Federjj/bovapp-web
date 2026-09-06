@@ -137,7 +137,7 @@ export default function BusModal({
               maxLength={20}
             />
             <span className="text-[11px] text-fg-3 mt-1.5 block leading-snug">
-              Cómo te referís al bus al hablar (ej: "k1r").
+              Cómo te refieres al bus al hablar (ej: "k1r").
             </span>
           </label>
 
@@ -179,7 +179,7 @@ export default function BusModal({
             </div>
             {!isEdit && !color && (
               <span className="text-[11px] text-fg-3 mt-1.5 block leading-snug">
-                Si no elegís, se asigna el siguiente color libre de la paleta.
+                Si no eliges, se asigna el siguiente color libre de la paleta.
               </span>
             )}
             {isEdit && color && (

@@ -290,10 +290,10 @@ async def _fleet_context(db: AsyncSession, user_id: UUID | None) -> str:
         "FLOTA ACTUAL DEL USUARIO (dato REAL y actualizado a ESTA consulta; "
         "son TODOS los buses que tiene, no hay otros):\n"
         + "\n".join(lines)
-        + "\nUsá estos alias/bus_id DIRECTAMENTE para resolver el bus — NO "
+        + "\nUsa estos alias/bus_id DIRECTAMENTE para resolver el bus — NO "
         "llames `list_buses` salvo que necesites otro campo (modelo, tarifa). "
         "Si el usuario menciona un bus que NO figura en esta lista, NO lo "
-        "inventes ni afirmes tajante que no existe: confirmá el alias con él "
+        "inventes ni afirmes tajante que no existe: confirma el alias con él "
         "(el reconocimiento de voz suele deformar los nombres)."
     )
 

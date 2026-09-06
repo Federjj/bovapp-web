@@ -155,12 +155,20 @@ async def chat_ws(ws: WebSocket) -> None:
                     {"type": "ack", "conversation_id": result.conversation_id}
                 )
 
-            # 1) Enviar mensaje de texto del assistant
+            # 1) Enviar mensaje de texto del assistant.
+            #    Los tool_calls van EMBEBIDOS acá (además de los frames
+            #    `tool_call` sueltos) para que el cliente arme la card desde el
+            #    MISMO frame que el texto — imposible perderla por una carrera
+            #    de orden entre frames. El cliente filtra las mutating.
             await ws.send_json(
                 {
                     "type": "assistant_message",
                     "message_id": result.assistant_message_id,
                     "content": result.final_text,
+                    "tool_calls": [
+                        {"name": tc.name, "args": tc.args, "result": tc.result}
+                        for tc in result.tool_calls
+                    ],
                 }
             )
 

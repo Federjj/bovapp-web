@@ -30,7 +30,7 @@ _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__round
 
 
 def _truncate_to_bcrypt_limit(plain: str) -> bytes:
-    """bcrypt tiene un límite hard de 72 BYTES por password. Si pasás más, las
+    """bcrypt tiene un límite hard de 72 BYTES por password. Si pasas más, las
     versiones nuevas tiran ValueError (las viejas truncaban silenciosamente,
     lo que era peor porque "password123456..." y "password123456...XYZ" eran iguales).
 

@@ -48,7 +48,7 @@ _TEXT_MAX_CHARS = 6000
 _TRUSTED_CONFIDENCE = {"high", "medium"}
 
 _PROMPT = """\
-Sos un extractor de fechas de vencimiento en documentos peruanos (SOAT, \
+Eres un extractor de fechas de vencimiento en documentos peruanos (SOAT, \
 revisiones técnicas vehiculares, pólizas, licencias, contratos, certificados).
 
 Te paso el texto extraído de un documento. Tu trabajo es encontrar la FECHA \
@@ -88,7 +88,7 @@ NO el vencimiento. Pero si tienes "vigencia: N meses", puedes sumarle.
 - "Fecha próxima inspección" SÍ es vencimiento (es el siguiente check obligatorio).
 - Si hay MÚLTIPLES fechas posibles, elige la que sea MAYOR (la más en el futuro), \
 porque típicamente las otras son "desde" / "emisión" / "pago".
-- Si no encuentras NINGUNA fecha clara de vencimiento, devolvé fecha null y \
+- Si no encuentras NINGUNA fecha clara de vencimiento, devuelve fecha null y \
 confidence "none". NO inventes ni adivines.
 
 Formatos de fecha aceptados: DD/MM/YYYY, DD-MM-YYYY, DD de MES de YYYY. \

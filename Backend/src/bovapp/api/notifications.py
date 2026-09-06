@@ -62,7 +62,7 @@ async def list_notifications(
 ) -> list[NotificationRead]:
     """Lista notificaciones del usuario actual.
 
-    Por defecto excluye las descartadas (`dismissed_at IS NOT NULL`); pasá
+    Por defecto excluye las descartadas (`dismissed_at IS NOT NULL`); pasa
     `include_dismissed=true` para incluirlas (vista de archivo).
     """
     conditions = [Notification.user_id == current_user.id]

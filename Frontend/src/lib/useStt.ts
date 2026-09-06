@@ -11,7 +11,7 @@
  *   5. stop() → cierra mic, worklet, AudioContext y WS.
  *
  * Notas:
- *   - El partial es texto interim que cambia mientras hablás.
+ *   - El partial es texto interim que cambia mientras hablas.
  *   - El final se ACUMULA: cada nueva frase commiteada se concatena al final acumulado.
  *     Así si el usuario habla dos oraciones, las dos quedan en `finalText`.
  *   - Solo una sesión activa a la vez.
@@ -32,7 +32,7 @@ const FINALIZING_TIMEOUT_MS = 2500;
 
 export interface UseSttReturn {
   status: SttStatus;
-  /** Texto parcial (interim) que cambia mientras hablás. */
+  /** Texto parcial (interim) que cambia mientras hablas. */
   partialText: string;
   /** Texto final acumulado (todas las oraciones commiteadas en esta sesión). */
   finalText: string;

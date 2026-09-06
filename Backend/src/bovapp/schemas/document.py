@@ -19,7 +19,7 @@ class FolderCreate(BaseModel):
 
 
 class FolderUpdate(BaseModel):
-    """Renombrar / mover una carpeta. Para mover a raíz pasá `parent_folder_id=null`
+    """Renombrar / mover una carpeta. Para mover a raíz pasa `parent_folder_id=null`
     explícito (pydantic lo distingue de "no pasado")."""
 
     name: str | None = Field(None, min_length=1, max_length=120)

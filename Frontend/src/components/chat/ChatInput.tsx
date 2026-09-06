@@ -589,7 +589,7 @@ export default function ChatInput({
                       ? "Procesando lo último que dijiste…"
                       : "Escuchando… hablá tranquilo"
                   : hasAttachments
-                    ? "Decile a Sia qué hacer con este archivo…"
+                    ? "Dile a Sia qué hacer con este archivo…"
                     : "Escribe o pregunta lo que quieras…"
               }
               rows={1}

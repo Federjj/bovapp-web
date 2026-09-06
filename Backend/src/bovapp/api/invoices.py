@@ -171,7 +171,7 @@ async def _find_semantic_duplicates(
       - Si abre una nueva (un duplicado), el aviso señala los originales
         antiguos para que pueda comparar.
 
-    Antes este filtro no estaba y mostrábamos el aviso en AMBOS sentidos:
+    Antes este filtro no estaba y muestrabamos el aviso en AMBOS sentidos:
     en la original aparecían las nuevas como "duplicados", y en las nuevas
     aparecían las viejas. Confuso. Ahora la dirección es siempre clara:
     *nueva → vieja(s) originales*."""
@@ -819,7 +819,7 @@ async def get_invoice_for_movement(
     if expense_id is None and extra_income_id is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "Pasá expense_id o extra_income_id",
+            "Pasa expense_id o extra_income_id",
         )
     stmt = select(Invoice).where(Invoice.user_id == current_user.id)
     if expense_id is not None:

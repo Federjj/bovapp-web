@@ -26,7 +26,7 @@ def _parse_bus_ids_csv(raw: str) -> list[int]:
             status.HTTP_422_UNPROCESSABLE_ENTITY, "bus_ids debe ser CSV de enteros"
         ) from e
     if not ids:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Pasá al menos un bus")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Pasa al menos un bus")
     return ids
 
 

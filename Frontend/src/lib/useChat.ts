@@ -8,8 +8,8 @@
  * - **Binario (Blob):** audio MP3 del TTS de Sia, inmediatamente después de
  *   cada assistant_message. Se expone como `pendingAudio`.
  *
- * Diseñado para una sola conversación a la vez. Cuando cambiás `conversationId`,
- * volvés a llamar `loadHistory(id)` desde el caller (que usa TanStack Query para
+ * Diseñado para una sola conversación a la vez. Cuando cambias `conversationId`,
+ * vuelves a llamar `loadHistory(id)` desde el caller (que usa TanStack Query para
  * cachear).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
