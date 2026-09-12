@@ -8,6 +8,7 @@ Para Fase 4.1 (no streaming) usamos `chat()`. Cuando agreguemos streaming en
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import httpx
@@ -17,6 +18,12 @@ from bovapp.config import get_settings
 
 class LLMError(Exception):
     """Falla del LLM provider (red, auth, rate limit, etc.)."""
+
+
+# HTTP status transitorios: vale la pena reintentar (el server está saturado o
+# tuvo un hipo). Los 4xx de cliente (400/401/403) NO se reintentan: reintentar
+# no los arregla y solo agrega latencia.
+_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 
 class LLMClient:
@@ -35,12 +42,17 @@ class LLMClient:
         timeout: float = 60.0,
         provider_name: str = "llm",
         default_reasoning_effort: str = "",
+        max_retries: int = 2,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.default_model = default_model
         self.timeout = timeout
         self.provider_name = provider_name
+        # Reintentos ante fallas TRANSITORIAS (timeout, conexión cortada, 5xx,
+        # 429). Un solo hipo de red de DeepSeek antes tumbaba el turno entero;
+        # ahora reintentamos con backoff. NO reintenta 4xx de cliente.
+        self.max_retries = max_retries
         # Si está seteado, lo agregamos al payload como `reasoning_effort`. Solo
         # aplica a modelos que lo soportan (GPT-5 series, o-series). Para los
         # que no lo soportan dejar "" — no se manda.
@@ -121,23 +133,54 @@ class LLMClient:
             else:
                 payload["max_tokens"] = max_tokens
 
-        async with httpx.AsyncClient(timeout=self.timeout) as http:
+        # Loop de reintentos: una falla transitoria (timeout, conexión cortada,
+        # 5xx, 429) antes mataba TODO el turno del agente — que ya pudo haber
+        # hecho 10+ tool calls (ej. rentabilidad anual consultando calendario
+        # mes por mes). Ahora reintentamos con backoff exponencial (0.5s, 1s).
+        headers = self._headers()
+        url = f"{self.base_url}/chat/completions"
+        last_error = ""
+        for attempt in range(self.max_retries + 1):
             try:
-                res = await http.post(
-                    f"{self.base_url}/chat/completions",
-                    json=payload,
-                    headers=self._headers(),
+                async with httpx.AsyncClient(timeout=self.timeout) as http:
+                    res = await http.post(url, json=payload, headers=headers)
+            except httpx.TimeoutException as exc:
+                # Un timeout ya gastó `self.timeout` segundos (caro). Lo
+                # reintentamos UNA sola vez para no dejar al usuario esperando
+                # varios minutos (a diferencia de un corte de conexión, que
+                # falla rápido y sí conviene reintentar más veces).
+                last_error = (
+                    f"Error de red llamando a {self.provider_name}: "
+                    f"timeout tras {self.timeout:.0f}s"
                 )
+                if attempt < 1:
+                    await asyncio.sleep(0.5)
+                    continue
+                raise LLMError(last_error) from exc
             except httpx.HTTPError as exc:
-                raise LLMError(
-                    f"Error de red llamando a {self.provider_name}: {exc}"
-                ) from exc
+                last_error = f"Error de red llamando a {self.provider_name}: {exc}"
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (2 ** attempt))
+                    continue
+                raise LLMError(last_error) from exc
 
-        if res.status_code >= 400:
-            raise LLMError(
-                f"{self.provider_name} respondió HTTP {res.status_code}: {res.text[:500]}"
-            )
-        return res.json()
+            if res.status_code in _RETRYABLE_STATUS and attempt < self.max_retries:
+                last_error = (
+                    f"{self.provider_name} respondió HTTP {res.status_code} "
+                    f"(transitorio, reintentando)"
+                )
+                await asyncio.sleep(0.5 * (2 ** attempt))
+                continue
+
+            if res.status_code >= 400:
+                raise LLMError(
+                    f"{self.provider_name} respondió HTTP {res.status_code}: {res.text[:500]}"
+                )
+            return res.json()
+
+        # Agotamos los reintentos por 5xx/429 repetidos (los httpx.HTTPError ya
+        # levantaron adentro del loop). Levantamos el último error visto.
+        raise LLMError(last_error or f"{self.provider_name}: falló tras reintentos")
 
 
 # Singletons inicializados lazy (al primer uso)
@@ -168,5 +211,9 @@ def deepseek_client() -> LLMClient:
             api_key=s.deepseek_api_key,
             default_model=s.deepseek_model,
             provider_name="deepseek",
+            # Web/chat largo: turnos con muchos tool calls acumulan contexto
+            # grande y deepseek-v4-pro (con razonamiento) tarda más. 60s se
+            # quedaba corto → 90s de aire. Los reintentos cubren el resto.
+            timeout=90.0,
         )
     return _deepseek
