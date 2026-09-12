@@ -220,14 +220,14 @@ async def ocr_pdf_with_vision(content: bytes) -> str | None:
                             {
                                 "type": "text",
                                 "text": (
-                                    "Transcribí TODO el texto que veas en esta "
-                                    "página de documento. Mantené el orden de "
+                                    "Transcribe TODO el texto que veas en esta "
+                                    "página de documento. Mantén el orden de "
                                     "lectura natural (arriba a abajo, izquierda "
-                                    "a derecha). Para tablas, incluí las "
+                                    "a derecha). Para tablas, incluye las "
                                     "etiquetas y los valores. Para fechas, "
-                                    "transcribilas exactamente como aparecen. "
+                                    "transcríbelas exactamente como aparecen. "
                                     "NO interpretes, NO resumas, solo "
-                                    "transcribí literal."
+                                    "transcribe literal."
                                 ),
                             },
                             {

@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bovapp.api.http_utils import content_disposition
 from bovapp.db import get_db
 from bovapp.models import Conversation, Message, MessageRole, User
 from bovapp.services.auth import get_current_user, require_csrf
@@ -316,7 +317,7 @@ async def download_preview_direct(
         io.BytesIO(data),
         media_type=media_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": content_disposition(filename),
             "Cache-Control": "private, max-age=60",
         },
     )

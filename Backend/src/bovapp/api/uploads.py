@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from bovapp.api.http_utils import content_disposition
 from bovapp.models import User
 from bovapp.services.auth import get_current_user, require_csrf
 from bovapp.services.pdf_uploads import (
@@ -206,7 +207,9 @@ async def download_upload(
         content=data,
         media_type=media,
         headers={
-            "Content-Disposition": f'inline; filename="{meta.original_name}"',
+            "Content-Disposition": content_disposition(
+                meta.original_name, inline=True
+            ),
             "Cache-Control": "private, max-age=300",
         },
     )

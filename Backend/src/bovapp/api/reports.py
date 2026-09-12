@@ -2,11 +2,10 @@ import io
 import zipfile
 from datetime import date
 from typing import Annotated
-from urllib.parse import quote
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bovapp.api.http_utils import content_disposition
 from bovapp.db import get_db
 from bovapp.models import Bus, User
 from bovapp.services.auth import get_current_user
@@ -31,8 +30,10 @@ def _parse_bus_ids_csv(raw: str) -> list[int]:
 
 
 def _disposition(filename: str) -> str:
-    encoded = quote(filename)
-    return f"attachment; filename=\"{filename}\"; filename*=UTF-8''{encoded}"
+    # Delegamos en el helper compartido (RFC 6266): fallback ASCII + filename*
+    # UTF-8. Antes interpolaba el nombre crudo en filename="..." → 500 si el
+    # nombre tenía acentos en NFD (header latin-1 no los codifica).
+    return content_disposition(filename)
 
 
 async def _ensure_user_owns(db: AsyncSession, user_id, bus_id: int) -> None:

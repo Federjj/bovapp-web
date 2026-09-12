@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bovapp.api.http_utils import content_disposition
 from bovapp.db import get_db
 from bovapp.models import Conversation, Message, MessageRole, User
 from bovapp.services.auth import get_current_user, require_csrf
@@ -87,7 +88,7 @@ async def generate(
         content=data,
         media_type=content_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": content_disposition(filename),
             "Cache-Control": "private, no-cache",
         },
     )
@@ -160,7 +161,7 @@ def _serve_doc(data: bytes, filename: str, fmt: str) -> Response:
         content=data,
         media_type=_MIME_BY_FORMAT.get(fmt, "application/octet-stream"),
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": content_disposition(filename),
             "Cache-Control": "private, max-age=300",
         },
     )

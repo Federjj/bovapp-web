@@ -27,6 +27,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bovapp.api.http_utils import content_disposition
 from bovapp.db import get_db
 from bovapp.models import (
     BusinessProfile,
@@ -876,12 +877,13 @@ async def get_invoice_file(
             status.HTTP_404_NOT_FOUND, "El archivo original ya no está disponible"
         ) from exc
     # `inline` para que el browser lo MUESTRE (imagen/PDF) en vez de descargarlo.
-    safe_name = invoice.original_filename.replace('"', "")
     return StreamingResponse(
         chunks,
         media_type=invoice.file_mime or "application/octet-stream",
         headers={
-            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "Content-Disposition": content_disposition(
+                invoice.original_filename, inline=True
+            ),
             "Cache-Control": "private, max-age=300",
         },
     )

@@ -29,7 +29,7 @@ import re
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import SessionLocal
@@ -46,6 +46,13 @@ _TEXT_MAX_CHARS = 6000
 # Solo confiamos en estos niveles de confianza para guardar la fecha en BD.
 # "low" o sin confidence → no tocamos, dejamos para que el usuario lo haga.
 _TRUSTED_CONFIDENCE = {"high", "medium"}
+
+# Umbral de texto "real" para un PDF. Un PDF ESCANEADO (RT/SOAT que es una foto
+# adentro del PDF) puede no tener CERO texto, sino una capa delgada de basura
+# (un membrete, un "Página 1 de 1", un sello) que no sirve para sacar la fecha.
+# Si el texto digital de un PDF tiene menos de estos chars, lo tratamos como
+# escaneado y lo mandamos a OCR Vision en vez de confiar en esa basura.
+_MIN_PDF_TEXT_CHARS = 25
 
 _PROMPT = """\
 Eres un extractor de fechas de vencimiento en documentos peruanos (SOAT, \
@@ -221,11 +228,15 @@ async def try_auto_set_expiry(
 
     text_to_analyze = doc.extracted_text
 
-    # Fallback OCR Vision para PDFs escaneados: si no hay texto pero el archivo
-    # es PDF, intentamos rasterizar las primeras páginas y OCR-earlas con
-    # GPT-4o Vision. Esto cubre el caso típico de RT/SOAT escaneados (foto
-    # del original) que no tienen texto digital.
-    if (not text_to_analyze or not text_to_analyze.strip()) and doc.file_extension.lower() == "pdf":
+    # Fallback OCR Vision para PDFs escaneados: rasterizamos las primeras
+    # páginas y las OCR-eamos con GPT-4o Vision. Esto cubre el caso típico de
+    # RT/SOAT escaneados (foto del original) que no tienen texto digital útil.
+    # Disparamos el OCR cuando el PDF NO tiene texto O tiene una capa delgada
+    # de basura (< _MIN_PDF_TEXT_CHARS) — antes solo cubríamos el caso de CERO
+    # texto y un membrete/sello corto se colaba y saltaba el OCR.
+    stripped_text = (text_to_analyze or "").strip()
+    pdf_text_too_thin = len(stripped_text) < _MIN_PDF_TEXT_CHARS
+    if pdf_text_too_thin and doc.file_extension.lower() == "pdf":
         from bovapp.services.documents_storage import (
             ocr_pdf_with_vision,
             read_document_bytes,
@@ -338,7 +349,15 @@ async def auto_extract_for_user(
             .where(
                 Document.user_id == user_id,
                 Document.fecha_vencimiento.is_(None),
-                Document.extracted_text.is_not(None),
+                # Procesamos docs sin fecha que TIENEN texto, O que son PDF
+                # (aunque no tengan texto: son escaneados y el OCR Vision los
+                # cubre). Antes exigíamos texto != null → un PDF escaneado cuyo
+                # OCR de upload falló quedaba EXCLUIDO para siempre del retry.
+                # Los que sí OCR-ean bien cachean su texto y no se re-procesan.
+                or_(
+                    Document.extracted_text.is_not(None),
+                    Document.file_extension == "pdf",
+                ),
             )
             .order_by(Document.created_at.desc())  # los más recientes primero
             .limit(max_docs)

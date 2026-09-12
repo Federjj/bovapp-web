@@ -22,6 +22,7 @@ from sqlalchemy import and_, delete as sa_delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from bovapp.api.http_utils import content_disposition
 from bovapp.db import get_db
 from bovapp.models import (
     Bus,
@@ -618,12 +619,13 @@ async def get_document_file(
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "Archivo no encontrado"
         ) from exc
-    safe_name = doc.original_filename.replace('"', "")
     return StreamingResponse(
         chunks,
         media_type=doc.file_mime or "application/octet-stream",
         headers={
-            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "Content-Disposition": content_disposition(
+                doc.original_filename, inline=True
+            ),
             "Cache-Control": "private, max-age=300",
         },
     )
