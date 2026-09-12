@@ -49,7 +49,9 @@ logger = logging.getLogger(__name__)
 
 # Ventana en días: documentos que vencen dentro de esta cantidad disparan
 # notificación EXPIRING_SOON. Más allá de eso, no notificamos (todavía).
-EXPIRING_SOON_WINDOW_DAYS = 30
+# 45 días (~6 semanas) para que el dueño vea los vencimientos con MUCHA
+# anticipación y no ande el mismo día pendiente de renovar SOAT/RT.
+EXPIRING_SOON_WINDOW_DAYS = 45
 
 
 def _utc_now() -> datetime:
@@ -98,7 +100,7 @@ def _build_notification_payload(
     Reglas:
       - Sin fecha de vencimiento → no notifica (no hay nada que avisar).
       - Vence en el pasado → DOCUMENT_EXPIRED (error, rojo).
-      - Vence en [hoy, hoy+30d] → DOCUMENT_EXPIRING_SOON (warn, ámbar).
+      - Vence en [hoy, hoy+45d] → DOCUMENT_EXPIRING_SOON (warn, ámbar).
       - Vence después → no notifica.
     """
     if doc.fecha_vencimiento is None:
@@ -136,7 +138,7 @@ def _build_notification_payload(
             f"{doc.name}{bus_suffix} vence {when}",
             (
                 f"Tu documento {doc.name!r}{bus_suffix} vence el {fecha_es}. "
-                "Recordá renovarlo a tiempo."
+                "Recuerda renovarlo a tiempo."
             ),
         )
 
