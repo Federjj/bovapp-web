@@ -586,6 +586,16 @@ async def _exec_register_expense(
         monto = Decimal(str(args["monto"]))
     except Exception:
         return {"error": "monto inválido"}
+    # Un gasto de S/ 0 no tiene sentido y era un bug real: si el usuario no dio
+    # el monto, el modelo "asumía" 0 y se registraba una card de S/ 0. Lo
+    # rechazamos → el agente tiene que PREGUNTAR el monto en vez de inventar 0.
+    if monto <= 0:
+        return {
+            "error": (
+                "Falta el monto del gasto (tiene que ser mayor a 0). "
+                "Pregúntale al usuario cuánto fue en vez de registrar S/ 0."
+            )
+        }
     fecha = _parse_date(args["fecha"])
     descripcion = str(args["descripcion"])
 
