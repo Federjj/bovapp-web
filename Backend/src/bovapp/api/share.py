@@ -348,6 +348,17 @@ def _render_viewer_html(
   .zoom button {{ padding: 8px 12px; min-width: 40px; text-align: center; }}
   .zoom .lvl {{ min-width: 60px; font-variant-numeric: tabular-nums; }}
   footer {{ text-align: center; padding: 0 16px 16px; font-size: 11px; color: #5c6773; }}
+  /* Pantallas de poco alto (móvil en horizontal): achicamos el chrome para que
+     el slide gane espacio y se vea grande. */
+  @media (max-height: 520px) {{
+    header {{ padding: 6px 12px; }}
+    header .brand, header .title {{ font-size: 12px; }}
+    .stage {{ padding: 6px 8px; }}
+    .controls {{ padding: 6px 10px 8px; gap: 8px; }}
+    .controls button {{ padding: 6px 12px; }}
+    .zoom button {{ padding: 6px 10px; min-width: 36px; }}
+    footer {{ display: none; }}
+  }}
 </style>
 </head>
 <body>
@@ -384,9 +395,16 @@ def _render_viewer_html(
   function natH(idx) {{ return heights[idx] || DEFAULT_H; }}
   // Escala para que el slide idx entre COMPLETO en el área visible:
   // el MENOR entre ajustar-por-ancho y ajustar-por-alto (letterbox).
+  // En pantallas chicas (móvil, sobre todo en horizontal) el poco alto hacía
+  // que "entrar completo" achicara el slide y quedara ilegible. Ahí priorizamos
+  // LEGIBILIDAD: llenamos el ANCHO y dejamos scroll vertical si el slide es más
+  // alto que la pantalla. En desktop mantenemos "entra completo".
+  function isCompact() {{ return window.innerHeight <= 520 || window.innerWidth <= 700; }}
   function scaleFor(idx) {{
-    var availW = Math.max(120, (stage.clientWidth || SLIDE_W) - 32);
-    var availH = Math.max(120, (stage.clientHeight || DEFAULT_H) - 32);
+    var pad = isCompact() ? 12 : 32;
+    var availW = Math.max(120, (stage.clientWidth || SLIDE_W) - pad);
+    var availH = Math.max(120, (stage.clientHeight || DEFAULT_H) - pad);
+    if (isCompact()) return availW / SLIDE_W;
     var maxW = Math.min(availW, MAX_W);
     return Math.min(maxW / SLIDE_W, availH / natH(idx));
   }}
