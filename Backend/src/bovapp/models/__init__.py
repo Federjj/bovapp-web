@@ -21,6 +21,7 @@ from bovapp.models.notification import (
     NotificationKind,
     NotificationSeverity,
 )
+from bovapp.models.shared_link import SHARE_RESOURCE_TYPES, SharedLink
 from bovapp.models.tarifa import Tarifa
 from bovapp.models.user import User
 
@@ -50,6 +51,8 @@ __all__ = [
     "Notification",
     "NotificationKind",
     "NotificationSeverity",
+    "SHARE_RESOURCE_TYPES",
+    "SharedLink",
     "Conversation",
     "Message",
     "MessageRole",

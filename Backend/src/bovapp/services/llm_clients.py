@@ -213,7 +213,9 @@ def deepseek_client() -> LLMClient:
             provider_name="deepseek",
             # Web/chat largo: turnos con muchos tool calls acumulan contexto
             # grande y deepseek-v4-pro (con razonamiento) tarda más. 60s se
-            # quedaba corto → 90s de aire. Los reintentos cubren el resto.
-            timeout=90.0,
+            # quedaba corto. 120s de aire para consultas MUY complejas (ej.
+            # rentabilidad anual consultando calendario mes por mes). Los
+            # reintentos cubren los cortes de conexión transitorios.
+            timeout=120.0,
         )
     return _deepseek

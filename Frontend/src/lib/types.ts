@@ -404,6 +404,18 @@ export interface ExportPreviewResponse {
   size_bytes: number;
 }
 
+/** Link público de solo-lectura para compartir una presentación (Fase 15).
+ *  `share_path` es relativo (`/api/share/<token>`); el front lo vuelve absoluto
+ *  anteponiendo `window.location.origin`. */
+export interface ShareLink {
+  token: string;
+  resource_type: string;
+  resource_ref: string;
+  share_path: string;
+  created_at: string;
+  revoked: boolean;
+}
+
 export type ServerWsMessage =
   | { type: "ack"; conversation_id: number }
   | { type: "assistant_ack"; content: string }

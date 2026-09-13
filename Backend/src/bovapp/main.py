@@ -26,6 +26,7 @@ from bovapp.api import (
     payroll,
     records,
     reports,
+    share,
     slide_previews,
     stt_ws,
     tarifas,
@@ -229,6 +230,7 @@ app.include_router(documents.router, prefix="/api/documents", tags=["documents"]
 app.include_router(library.router, prefix="/api/library", tags=["library"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["notifications"])
 app.include_router(slide_previews.router, prefix="/api/slide-previews", tags=["slide-previews"])
+app.include_router(share.router, prefix="/api/share", tags=["share"])
 app.include_router(uploads.router, prefix="/api/uploads", tags=["uploads"])
 app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])
 app.include_router(voice.router, prefix="/api/voice", tags=["voice"])

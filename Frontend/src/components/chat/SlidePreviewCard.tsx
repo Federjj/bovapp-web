@@ -17,19 +17,25 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   FileSpreadsheet,
   FileText,
+  Link2,
   Loader2,
+  Mail,
   Maximize2,
+  MessageCircle,
   MoreVertical,
   Pencil,
+  Share2,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { SlidePreviewMeta } from "@/lib/types";
+import type { ShareLink, SlidePreviewMeta } from "@/lib/types";
 
 const SLIDE_W = 1280;
 const SLIDE_H = 720;
@@ -58,6 +64,7 @@ export default function SlidePreviewCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [downloadingFmt, setDownloadingFmt] = useState<"pdf" | "pptx" | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   // Ref al wrapper completo (botón + menú) — usado para "click fuera" cierra menú.
   // Antes solo refeaba al botón, pero los menu items son siblings absolute-positioned
   // y el listener mousedown disparaba ANTES del click del item, cerrando el menú
@@ -171,6 +178,11 @@ export default function SlidePreviewCard({
     onRequestEdit(`Modifica ${slideLabel}: `);
   };
 
+  const handleShare = () => {
+    setMenuOpen(false);
+    setShareOpen(true);
+  };
+
   if (error) {
     return (
       <div className="px-3 py-2.5 rounded-[12px] bg-not-worked-bg border border-not-worked/30 text-not-worked-strong text-[12px]">
@@ -245,6 +257,11 @@ export default function SlidePreviewCard({
                 loading={downloadingFmt === "pptx"}
               />
               <div className="my-1 h-px bg-line" />
+              <MenuItem
+                icon={<Share2 size={14} />}
+                label="Compartir por link"
+                onClick={handleShare}
+              />
               <MenuItem
                 icon={<Pencil size={14} />}
                 label="Realizar modificaciones"
@@ -367,11 +384,25 @@ export default function SlidePreviewCard({
           onClick={() => handleDownload("pptx")}
         />
         <ActionButton
+          icon={<Share2 size={13} />}
+          label="Compartir"
+          onClick={handleShare}
+        />
+        <ActionButton
           icon={<Pencil size={13} />}
           label="Modificar"
           onClick={handleEdit}
         />
       </div>
+
+      {/* Modal de compartir por link público */}
+      {shareOpen && meta && (
+        <ShareModal
+          previewId={previewId}
+          baseName={baseName || meta.base_name}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -423,7 +454,7 @@ function ActionButton({
     >
       {loading ? <Loader2 size={13} className="animate-spin" /> : icon}
       <span>{loading ? "Generando…" : label}</span>
-      {!loading && label !== "Modificar" && <Download size={11} />}
+      {!loading && (label === "PDF" || label === "PPTX") && <Download size={11} />}
     </button>
   );
 }
@@ -714,5 +745,251 @@ function ProgressModal({ format }: { format: "pdf" | "pptx" }) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Modal "Compartir por link". Al abrirse crea (o reutiliza) el link público
+ *  de la presentación y muestra:
+ *   - El link con botón copiar.
+ *   - Accesos directos a WhatsApp, correo y "compartir" nativo (celular).
+ *   - "Dejar de compartir" (revoca el link → deja de funcionar al instante).
+ *
+ *  El visitante del link SOLO puede VER la presentación (solo lectura). No entra
+ *  a la cuenta ni puede editar nada. */
+function ShareModal({
+  previewId,
+  baseName,
+  onClose,
+}: {
+  previewId: string;
+  baseName: string;
+  onClose: () => void;
+}) {
+  const [link, setLink] = useState<ShareLink | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+
+  // Crear/reutilizar el link al abrir.
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    api
+      .createShareLink(previewId)
+      .then((l) => {
+        if (!cancelled) setLink(l);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : "No se pudo crear el link");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewId]);
+
+  // Escape para cerrar + bloquear scroll del body.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  const url = link ? `${window.location.origin}${link.share_path}` : "";
+  const shareText = `Mira esta presentación: ${baseName}`;
+
+  const copy = async () => {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Fallback: seleccionar el input para copiar a mano.
+      const inp = document.getElementById("share-url-input") as HTMLInputElement | null;
+      inp?.select();
+    }
+  };
+
+  const openWhatsApp = () => {
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${url}`)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
+
+  const openEmail = () => {
+    const subject = encodeURIComponent(`Presentación: ${baseName}`);
+    const body = encodeURIComponent(
+      `Te comparto esta presentación (solo lectura):\n\n${url}`,
+    );
+    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+  };
+
+  const nativeShare = () => {
+    if (navigator.share) {
+      void navigator.share({ title: baseName, text: shareText, url }).catch(() => {});
+    }
+  };
+
+  const revoke = async () => {
+    if (!link || revoking) return;
+    setRevoking(true);
+    try {
+      await api.revokeShareLink(link.token);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo dejar de compartir");
+      setRevoking(false);
+    }
+  };
+
+  const canNativeShare = typeof navigator !== "undefined" && !!navigator.share;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm grid place-items-center px-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-surface rounded-[16px] shadow-2 border border-line max-w-[440px] w-full p-6 flex flex-col gap-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-md bg-brand-50 text-brand grid place-items-center flex-none">
+            <Share2 size={17} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-bold text-ink leading-tight">
+              Compartir presentación
+            </div>
+            <div className="text-[12px] text-fg-3 mt-0.5 leading-snug">
+              Cualquiera con el link puede <strong>ver</strong> esta presentación.
+              Solo lectura: no entra a tu cuenta ni puede editar nada.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 grid place-items-center rounded-md text-fg-3 hover:bg-bg hover:text-fg-1 transition-colors flex-none"
+            aria-label="Cerrar"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {error ? (
+          <div className="px-3 py-2.5 rounded-md bg-not-worked-bg border border-not-worked/30 text-not-worked-strong text-[12.5px]">
+            {error}
+          </div>
+        ) : !link ? (
+          <div className="flex items-center gap-2 text-fg-3 text-[13px] py-4 justify-center">
+            <Loader2 size={16} className="animate-spin" />
+            Generando link…
+          </div>
+        ) : (
+          <>
+            {/* Link + copiar */}
+            <div className="flex items-center gap-2">
+              <div className="flex-1 flex items-center gap-2 px-3 h-10 rounded-md bg-bg-deep border border-line-2 min-w-0">
+                <Link2 size={14} className="text-fg-3 flex-none" />
+                <input
+                  id="share-url-input"
+                  readOnly
+                  value={url}
+                  onFocus={(e) => e.target.select()}
+                  className="flex-1 bg-transparent border-0 outline-none text-[12.5px] text-fg-1 min-w-0"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={copy}
+                className={`inline-flex items-center gap-1.5 px-3 h-10 rounded-md font-semibold text-[12.5px] transition-colors flex-none ${
+                  copied
+                    ? "bg-worked-bg text-worked-strong"
+                    : "bg-brand text-white hover:bg-brand-500"
+                }`}
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? "Copiado" : "Copiar"}
+              </button>
+            </div>
+
+            {/* Destinos de compartir */}
+            <div className="flex items-center gap-2">
+              <ShareTarget
+                icon={<MessageCircle size={18} />}
+                label="WhatsApp"
+                onClick={openWhatsApp}
+                colorClass="text-[#25D366]"
+              />
+              <ShareTarget
+                icon={<Mail size={18} />}
+                label="Correo"
+                onClick={openEmail}
+                colorClass="text-brand"
+              />
+              {canNativeShare && (
+                <ShareTarget
+                  icon={<Share2 size={18} />}
+                  label="Más…"
+                  onClick={nativeShare}
+                  colorClass="text-fg-2"
+                />
+              )}
+            </div>
+
+            {/* Dejar de compartir */}
+            <div className="flex items-center justify-between pt-1 border-t border-line/60">
+              <span className="text-[11.5px] text-fg-3">
+                ¿Ya no quieres compartirla?
+              </span>
+              <button
+                type="button"
+                onClick={revoke}
+                disabled={revoking}
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md text-[12px] font-semibold text-not-worked-strong hover:bg-not-worked-bg/50 disabled:opacity-50 transition-colors"
+              >
+                {revoking ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />}
+                Dejar de compartir
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function ShareTarget({
+  icon,
+  label,
+  onClick,
+  colorClass,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  colorClass: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex-1 flex flex-col items-center gap-1.5 py-3 rounded-md bg-bg-deep border border-line-2 hover:border-brand/30 hover:bg-surface-2 transition-colors"
+    >
+      <span className={colorClass}>{icon}</span>
+      <span className="text-[11px] font-semibold text-fg-2">{label}</span>
+    </button>
   );
 }

@@ -53,6 +53,7 @@ import type {
   RegisterInvoiceAsExpense,
   RegisterInvoiceAsIncome,
   RegisterRequest,
+  ShareLink,
   SlidePreviewMeta,
   TarifaChangeRequest,
   TarifaChangeResponse,
@@ -347,6 +348,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ format, pptx_mode: pptxMode }),
     }),
+
+  // ─── Compartir presentaciones por link público (Fase 15) ───
+  /** Crea (o reutiliza) el link público de una presentación. Idempotente. */
+  createShareLink: (previewId: string) =>
+    http<ShareLink>(`/share`, {
+      method: "POST",
+      body: JSON.stringify({
+        resource_type: "slide_preview",
+        resource_ref: previewId,
+      }),
+    }),
+  /** Deja de compartir: revoca el link (deja de servir al instante). */
+  revokeShareLink: (token: string) =>
+    http<ShareLink>(`/share/${token}/revoke`, { method: "POST" }),
 
   // ─── Facturas / OCR (Fase 6) ───
   listInvoices: (f: InvoiceListFilters = {}) => {

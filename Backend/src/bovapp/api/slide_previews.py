@@ -183,23 +183,23 @@ def _rerender_preview(
     )
 
 
-async def _require_owned_preview(
+async def load_preview_for_user(
     preview_id: str, user: User, db: AsyncSession
-) -> SlidePreview:
-    """Carga el preview validando ownership. Si no está en cache (expiró del
-    TTL en disco), lo RECONSTRUYE desde BD re-renderizando los HTMLs desde los
-    args del tool_call original. Solo lanza 404 si tampoco está en BD o si
-    pertenece a otro user."""
+) -> SlidePreview | None:
+    """Carga el preview de un usuario DADO (cache o reconstrucción desde BD).
+
+    Devuelve None si no existe ni en cache ni en los mensajes de ESE usuario —
+    el caller decide si eso es un 404 (endpoint autenticado) o un link roto
+    (visor público). El `user` acá es siempre el DUEÑO del preview: para el
+    visor público lo cargamos desde `SharedLink.user_id`, no desde la sesión.
+    """
     preview = get_preview(preview_id)
     if preview is not None and preview.user_id == str(user.id):
         return preview
     # Fallback: buscar en BD por preview_id en tool_calls del user
     found = await _find_preview_spec_in_db(preview_id, user, db)
     if found is None:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "Preview no encontrado. Pídele a Sia que regenere el reporte.",
-        )
+        return None
     slides_spec, base_name = found
     logger.info(
         "Reconstruyendo preview %s desde BD (cache miss): %d slides",
@@ -211,6 +211,20 @@ async def _require_owned_preview(
     return _rerender_preview(
         preview_id, user, slides_spec, base_name, logo_data_url=logo_data_url
     )
+
+
+async def _require_owned_preview(
+    preview_id: str, user: User, db: AsyncSession
+) -> SlidePreview:
+    """Igual que `load_preview_for_user` pero lanza 404 si no se encuentra.
+    Usado por los endpoints autenticados (el `user` es el de la sesión)."""
+    preview = await load_preview_for_user(preview_id, user, db)
+    if preview is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Preview no encontrado. Pídele a Sia que regenere el reporte.",
+        )
+    return preview
 
 
 @router.get("/{preview_id}", response_model=SlidePreviewOut)
