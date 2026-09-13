@@ -319,12 +319,15 @@ def _render_viewer_html(
   header .brand span {{ color: #2dd4bf; }}
   header .title {{ font-size: 14px; color: #9aa7b2; overflow: hidden; text-overflow: ellipsis;
                    white-space: nowrap; flex: 1; }}
-  .stage {{ flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; min-height: 0; }}
+  /* overflow:auto + margin:auto en el marco → lo centra cuando entra, y deja
+     hacer scroll a todos los bordes cuando el zoom lo hace más grande. */
+  .stage {{ flex: 1; display: flex; overflow: auto; padding: 16px; min-height: 0; }}
   /* El JS fija width Y height para que el slide ACTUAL entre COMPLETO en
-     pantalla (escala = min(ajuste-ancho, ajuste-alto)). No todos miden 720px
-     de alto — el alto real de cada slide lo reporta el propio slide. */
-  .frame-wrap {{ position: relative; background: #fff; border-radius: 12px;
-                 overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.5);
+     pantalla (escala = min(ajuste-ancho, ajuste-alto)) × zoom. No todos miden
+     720px de alto — el alto real de cada slide lo reporta el propio slide. */
+  .frame-wrap {{ position: relative; margin: auto; flex: none; background: #fff;
+                 border-radius: 12px; overflow: hidden;
+                 box-shadow: 0 12px 40px rgba(0,0,0,.5);
                  transition: width .18s ease, height .18s ease; }}
   /* El slide mide 1280x720 FIJO. Lo renderizamos a ese tamaño y lo
      escalamos con transform para que quepa en el .frame-wrap sin scrolls
@@ -332,14 +335,18 @@ def _render_viewer_html(
   iframe {{ position: absolute; top: 0; left: 0; width: 1280px;
             border: 0; background: #fff; transform-origin: top left; }}
   iframe[hidden] {{ display: none; }}
-  .controls {{ display: flex; align-items: center; justify-content: center; gap: 16px;
-               padding: 12px 16px 20px; }}
+  .controls {{ display: flex; align-items: center; justify-content: center; gap: 12px;
+               flex-wrap: wrap; padding: 12px 16px 20px; }}
   button {{ font: inherit; color: #e6edf3; background: rgba(255,255,255,.08);
             border: 1px solid rgba(255,255,255,.12); border-radius: 10px;
             padding: 8px 16px; cursor: pointer; transition: background .15s; }}
   button:hover:not(:disabled) {{ background: rgba(255,255,255,.16); }}
   button:disabled {{ opacity: .4; cursor: default; }}
   .counter {{ font-variant-numeric: tabular-nums; color: #9aa7b2; min-width: 60px; text-align: center; }}
+  /* Cluster de zoom: −  100%  + . El % es un botón: click = ajustar a pantalla. */
+  .zoom {{ display: inline-flex; align-items: center; gap: 4px; }}
+  .zoom button {{ padding: 8px 12px; min-width: 40px; text-align: center; }}
+  .zoom .lvl {{ min-width: 60px; font-variant-numeric: tabular-nums; }}
   footer {{ text-align: center; padding: 0 16px 16px; font-size: 11px; color: #5c6773; }}
 </style>
 </head>
@@ -355,6 +362,11 @@ def _render_viewer_html(
   <button id="prev" aria-label="Anterior">‹ Anterior</button>
   <span class="counter" id="counter">1 / {slides_count}</span>
   <button id="next" aria-label="Siguiente">Siguiente ›</button>
+  <span class="zoom">
+    <button id="zoom-out" aria-label="Alejar" title="Alejar (tecla −)">−</button>
+    <button id="zoom-lvl" class="lvl" title="Ajustar a pantalla (tecla 0)">100%</button>
+    <button id="zoom-in" aria-label="Acercar" title="Acercar (tecla +)">+</button>
+  </span>
 </div>
 <footer>Presentación compartida vía BovApp · solo lectura</footer>
 <script nonce="{nonce}">
@@ -378,14 +390,22 @@ def _render_viewer_html(
     var maxW = Math.min(availW, MAX_W);
     return Math.min(maxW / SLIDE_W, availH / natH(idx));
   }}
-  // Ajusta el marco + el iframe ACTUAL al tamaño escalado (centrado por el stage).
+  // Zoom del usuario: 1 = ajustado a pantalla; hasta 4x para leer de cerca.
+  var zoom = 1;
+  var MIN_ZOOM = 1, MAX_ZOOM = 4, ZOOM_STEP = 1.25;
+  // Ajusta el marco + el iframe ACTUAL al tamaño escalado × zoom. Con zoom=1
+  // entra completo (centrado); con zoom>1 crece y el stage deja hacer scroll.
   function fit() {{
-    var s = scaleFor(i);
+    var s = scaleFor(i) * zoom;
     wrap.style.width = Math.round(SLIDE_W * s) + 'px';
     wrap.style.height = Math.round(natH(i) * s) + 'px';
     var f = frames[i];
     if (f) {{ f.style.height = natH(i) + 'px'; f.style.transform = 'scale(' + s + ')'; }}
+    document.getElementById('zoom-lvl').textContent = Math.round(zoom * 100) + '%';
+    document.getElementById('zoom-out').disabled = zoom <= MIN_ZOOM + 0.001;
+    document.getElementById('zoom-in').disabled = zoom >= MAX_ZOOM - 0.001;
   }}
+  function setZoom(z) {{ zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z)); fit(); }}
   // Creamos los iframes de forma perezosa: el actual y sus vecinos.
   function ensure(idx) {{
     if (idx < 0 || idx >= N || frames[idx]) return;
@@ -402,6 +422,7 @@ def _render_viewer_html(
   function show(idx) {{
     if (idx < 0 || idx >= N) return;
     i = idx;
+    zoom = 1;   // cada slide arranca ajustado a pantalla
     ensure(i); ensure(i - 1); ensure(i + 1);
     frames.forEach(function (f, k) {{ if (f) f.hidden = k !== i; }});
     document.getElementById('counter').textContent = (i + 1) + ' / ' + N;
@@ -420,9 +441,15 @@ def _render_viewer_html(
   }});
   document.getElementById('prev').addEventListener('click', function () {{ show(i - 1); }});
   document.getElementById('next').addEventListener('click', function () {{ show(i + 1); }});
+  document.getElementById('zoom-in').addEventListener('click', function () {{ setZoom(zoom * ZOOM_STEP); }});
+  document.getElementById('zoom-out').addEventListener('click', function () {{ setZoom(zoom / ZOOM_STEP); }});
+  document.getElementById('zoom-lvl').addEventListener('click', function () {{ setZoom(1); }});
   document.addEventListener('keydown', function (e) {{
     if (e.key === 'ArrowLeft') show(i - 1);
     else if (e.key === 'ArrowRight') show(i + 1);
+    else if (e.key === '+' || e.key === '=') setZoom(zoom * ZOOM_STEP);
+    else if (e.key === '-' || e.key === '_') setZoom(zoom / ZOOM_STEP);
+    else if (e.key === '0') setZoom(1);
   }});
   window.addEventListener('resize', fit);
   show(0);
