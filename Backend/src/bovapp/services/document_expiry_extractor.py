@@ -29,12 +29,13 @@ import re
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import SessionLocal
 from bovapp.models import Document
 from bovapp.services.llm_clients import LLMError, deepseek_client
+from bovapp.services.timezone import today_lima
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ La RT vence cuando llega el momento de la próxima inspección.
 → Confidence HIGH.
 - "VIGENCIA DEL CERTIFICADO: N meses" + "Fecha de inspección: DD/MM/YYYY" →
   vencimiento = fecha de inspección + N meses. Confidence MEDIUM.
-- Si solo está "fecha de inspección" sin más info — asumí +1 año (los buses \
+- Si solo está "fecha de inspección" sin más info — asume +1 año (los buses \
 de transporte público en Perú típicamente revisan cada 6 meses, los \
 particulares cada año). Confidence LOW.
 
@@ -99,7 +100,7 @@ porque típicamente las otras son "desde" / "emisión" / "pago".
 confidence "none". NO inventes ni adivines.
 
 Formatos de fecha aceptados: DD/MM/YYYY, DD-MM-YYYY, DD de MES de YYYY. \
-Convertilos a ISO YYYY-MM-DD (ej. "11/01/2025" → "2025-01-11" porque en Perú \
+Conviértelos a ISO YYYY-MM-DD (ej. "11/01/2025" → "2025-01-11" porque en Perú \
 es DD/MM/YYYY).
 
 Responde SOLO un JSON con esta forma exacta:
@@ -201,7 +202,7 @@ def _validate_iso_date(s: str | None) -> date | None:
     except (ValueError, TypeError):
         return None
     # Sanity check: aceptamos fechas entre 2000 y hoy + 50 años.
-    today = date.today()
+    today = today_lima()
     if d.year < 2000 or d.year > today.year + 50:
         return None
     return d
@@ -289,17 +290,20 @@ async def try_auto_set_expiry(
             "fecha_raw": fecha_str,
         }
 
-    # Re-leemos el doc por si algo cambió mientras estábamos en el LLM (raro
-    # pero seguro).
-    doc = await db.get(Document, document_id)
-    if doc is None:
-        return {"status": "not_found"}
-    if doc.fecha_vencimiento is not None:
-        # El user la seteó mientras esperabamos al LLM. Respetamos.
-        return {"status": "skipped_already_set"}
-
-    doc.fecha_vencimiento = parsed_date
+    # UPDATE condicional en la BD: solo escribe si la fecha SIGUE vacía. Antes
+    # "re-leíamos" con db.get(), que devuelve el objeto cacheado en la sesión
+    # (no la BD), así que una fecha que el usuario puso a mano mientras
+    # esperábamos al LLM se pisaba con la detectada.
+    res = await db.execute(
+        update(Document)
+        .where(Document.id == document_id, Document.fecha_vencimiento.is_(None))
+        .values(fecha_vencimiento=parsed_date)
+        .execution_options(synchronize_session=False)
+    )
     await db.commit()
+    if not res.rowcount:
+        # El usuario la seteó (o el doc se borró) mientras esperábamos al LLM.
+        return {"status": "skipped_already_set"}
     logger.info(
         "Auto-expiry doc=%s: seteada a %s (confidence=%s, evidence=%r)",
         document_id, parsed_date, confidence,

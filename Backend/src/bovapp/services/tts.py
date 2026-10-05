@@ -442,7 +442,7 @@ async def synthesize(
     api_key = settings.elevenlabs_api_key
     if not api_key:
         raise TtsError(
-            "Falta ELEVENLABS_API_KEY. Configurala en Backend/.env y reinicia el container."
+            "Falta ELEVENLABS_API_KEY. Configúrala en Backend/.env y reinicia el container."
         )
 
     vid = voice_id or settings.elevenlabs_voice_id

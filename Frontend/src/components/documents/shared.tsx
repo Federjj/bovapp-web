@@ -119,7 +119,8 @@ export function expiryBadge(iso: string | null | undefined): ExpiryBadgeInfo | n
       tone: "bg-warn-bg/70 text-warn",
     };
   }
-  if (d <= 30) {
+  // 45 días: la misma ventana de los avisos de vencimiento.
+  if (d <= 45) {
     return {
       label: `Vence en ${d}d`,
       fullLabel: `Vence en ${d} ${d === 1 ? "día" : "días"}`,

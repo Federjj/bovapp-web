@@ -8,7 +8,7 @@ inusuales, etc.).
 Generadas por el scheduler de background (`services/notifications_scheduler.py`)
 que corre cada N horas y reconcilia las notificaciones con el estado actual
 de la BD:
-  - Si un documento vence en ≤30 días → notificación EXPIRING_SOON (warn).
+  - Si un documento vence en ≤45 días → notificación EXPIRING_SOON (warn).
   - Si un documento ya venció → notificación EXPIRED (error).
   - Si la situación cambió (ej. el usuario renovó el SOAT y la fecha ahora
     está lejos), la notif vieja se elimina automáticamente.
@@ -16,8 +16,9 @@ de la BD:
 El usuario puede:
   - VER la lista (`/api/notifications`)
   - MARCAR como leída (`seen_at`)
-  - DESCARTAR / archivar (`dismissed_at`) — la oculta hasta que el scheduler
-    detecte un cambio o se cumpla un trigger nuevo.
+  - DESCARTAR / archivar (`dismissed_at`) — la oculta y el scheduler no la
+    recrea, salvo que el documento se edite después o pase a otro kind
+    (de "por vencer" a "vencido").
 
 Convenciones:
   - Para mantener idempotencia, hay un índice único parcial sobre

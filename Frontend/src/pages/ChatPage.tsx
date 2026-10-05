@@ -146,7 +146,7 @@ export default function ChatPage() {
   };
 
   // Deep link desde el dashboard: /chat?q=<pregunta>
-  // Cuando el usuario aprieta "Enviar" en la card "Preguntale al asistente"
+  // Cuando el usuario aprieta "Enviar" en la card "Pregúntale al asistente"
   // del dashboard, esta página se monta con ?q=<pregunta encoded>. Auto-envía
   // la pregunta una sola vez y limpia el query param para que un refresh no
   // la re-mande.

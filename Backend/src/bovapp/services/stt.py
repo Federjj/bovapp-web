@@ -95,7 +95,7 @@ async def open_stt_session(
     api_key = settings.elevenlabs_api_key
     if not api_key:
         raise SttError(
-            "Falta ELEVENLABS_API_KEY. Configurala en Backend/.env y reinicia el container."
+            "Falta ELEVENLABS_API_KEY. Configúrala en Backend/.env y reinicia el container."
         )
 
     cfg = cfg or SttConfig()
@@ -190,7 +190,7 @@ async def transcribe_audio_blocking(
     api_key = settings.elevenlabs_api_key
     if not api_key:
         raise SttError(
-            "Falta ELEVENLABS_API_KEY. Configurala en Backend/.env y reinicia el container."
+            "Falta ELEVENLABS_API_KEY. Configúrala en Backend/.env y reinicia el container."
         )
     if not audio_bytes:
         raise SttError("Audio vacío")

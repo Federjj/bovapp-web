@@ -97,7 +97,9 @@ async def shared_shares_by_category(
         select(
             Expense.categoria,
             func.coalesce(func.sum(ExpenseBus.monto_parte), Decimal("0")).label("total"),
-            func.count(ExpenseBus.expense_id).label("count"),
+            # DISTINCT: un gasto compartido entre 2+ buses filtrados tiene una
+            # fila por bus; contar filas mostraba "2 gastos" para UNO solo.
+            func.count(func.distinct(ExpenseBus.expense_id)).label("count"),
         )
         .select_from(ExpenseBus)
         .join(Expense, Expense.id == ExpenseBus.expense_id)

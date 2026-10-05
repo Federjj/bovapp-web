@@ -32,6 +32,7 @@ from bovapp.schemas.dashboard import (
     TrendPoint,
     YoYMonthPoint,
 )
+from bovapp.services.timezone import today_lima
 
 router = APIRouter()
 
@@ -281,7 +282,7 @@ async def get_trend(
     db: AsyncSession = Depends(get_db),
 ) -> DashboardTrend:
     """Series mensuales de los últimos `months` meses (contando el actual)."""
-    today = date.today()
+    today = today_lima()
     # Inicio: primer día del mes (months-1) atrás
     start_month = today.month - (months - 1)
     start_year = today.year
@@ -510,7 +511,7 @@ async def get_projection(
     promedio simple de los últimos `lookback` meses completos (excluye el mes
     actual, que está incompleto y sesgaría el promedio).
     """
-    today = date.today()
+    today = today_lima()
     parsed_bus_ids = _parse_bus_ids(bus_ids)
 
     # Rango de lookback: los `lookback` meses anteriores al actual (sin incluir actual)
@@ -564,7 +565,7 @@ async def get_caja_chica(
     db: AsyncSession = Depends(get_db),
 ) -> DashboardCajaChica:
     """Reserva sugerida = promedio mensual de gastos × meses a cubrir."""
-    today = date.today()
+    today = today_lima()
     parsed_bus_ids = _parse_bus_ids(bus_ids)
 
     end_y, end_m = _shift_month(today.year, today.month, -1)
@@ -654,7 +655,7 @@ async def get_yoy(
     """Comparativa mes-a-mes del año actual vs el anterior.
     Solo devuelve meses hasta el actual cuando se pide el año en curso.
     """
-    today = date.today()
+    today = today_lima()
     current_year = year if year is not None else today.year
     previous_year = current_year - 1
     last_month = today.month if current_year == today.year else 12

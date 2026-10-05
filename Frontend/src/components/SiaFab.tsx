@@ -63,7 +63,7 @@ export default function SiaFab() {
             transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
             className="fixed bottom-6 right-6 z-40"
           >
-            <Tooltip label="Preguntale a Sia" side="left">
+            <Tooltip label="Pregúntale a Sia" side="left">
               <motion.button
                 whileHover={{ scale: 1.06 }}
                 whileTap={{ scale: 0.94 }}
@@ -328,7 +328,7 @@ function CompactEmptyState({ onPrompt }: { onPrompt: (text: string) => void }) {
           backgroundClip: "text",
         }}
       >
-        Preguntale a Sia
+        Pregúntale a Sia
       </h3>
       <p className="text-[12px] text-fg-2 leading-snug mb-4 max-w-[260px]">
         Consulta tus ganancias, registra un día, lo que necesites.
@@ -379,7 +379,7 @@ const MiniInput = forwardRef<HTMLTextAreaElement, MiniInputProps>(function MiniI
               ? "Conectando…"
               : isAwaiting
                 ? "Sia está pensando…"
-                : "Preguntale algo a Sia…"
+                : "Pregúntale algo a Sia…"
           }
           rows={1}
           disabled={!connected || isAwaiting}

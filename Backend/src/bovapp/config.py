@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     elevenlabs_model: str = "eleven_turbo_v2_5"
 
     # === Fase 7: Auth (JWT + CSRF + cookies httpOnly) ===
-    # Secret para firmar JWTs. En producción genera uno random largo y guardalo
+    # Secret para firmar JWTs. En producción genera uno random largo y guárdalo
     # en el .env (NO commitearlo). En dev local podemos dejarlo así.
     auth_jwt_secret: str = "cambia-este-secreto"
     auth_jwt_algorithm: str = "HS256"

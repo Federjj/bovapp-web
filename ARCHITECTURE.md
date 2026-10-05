@@ -1158,7 +1158,7 @@ INVOICE_DRAFT_CLEANUP_INTERVAL_MINUTES=60
 7. Prometheus + Grafana para métricas
 
 ### Lo que NO escala (decisiones para MVP)
-- **Pre-generación de previews al upload**: si subís 100 docs de golpe, los
+- **Pre-generación de previews al upload**: si subes 100 docs de golpe, los
   workers de LibreOffice se ponen en cola. Para batches grandes habría que
   encolar y procesar en background workers separados
 - **Reconciliación de notifs corre para TODOS los users en serie**: con N>1000
@@ -1185,7 +1185,7 @@ INVOICE_DRAFT_CLEANUP_INTERVAL_MINUTES=60
 - **Cobro automatizado**: facturación electrónica integrada con SUNAT
 - **Sincronización con la app de bancos**: importar movimientos
 - **Reportes ad-hoc**: que Sia genere reports custom desde un prompt libre
-- **Vision en biblioteca**: si subís foto del SOAT (JPG/PNG sin texto), que
+- **Vision en biblioteca**: si subes foto del SOAT (JPG/PNG sin texto), que
   Sia pueda leerla (hoy solo PDFs escaneados pasan por OCR Vision)
 
 ### Limpieza pendiente
@@ -1207,7 +1207,7 @@ INVOICE_DRAFT_CLEANUP_INTERVAL_MINUTES=60
 - **SUNAT**: organismo tributario de Perú — emite las facturas electrónicas (XML)
 - **RUC**: número de identificación tributaria de empresas (11 dígitos)
 - **NRUS, RER, MYPE, Régimen General**: regímenes tributarios distintos
-  (impacta el formato de la factura que tenés que emitir)
+  (impacta el formato de la factura que tienes que emitir)
 - **Soles (S/)**: moneda nacional (también llamada "nuevo sol")
 
 ---

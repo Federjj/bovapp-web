@@ -4,7 +4,7 @@
  *  1. Análisis del mes
  *  2. Predicción avanzada
  *  3. Recomendaciones
- *  4. Preguntale al asistente (la MÁS prominente — es lo que más diferencia
+ *  4. Pregúntale al asistente (la MÁS prominente — es lo que más diferencia
  *     a BovApp y queremos enfatizarlo)
  *
  * Audit visual:
@@ -444,10 +444,10 @@ function AskAssistantCard({
         </div>
         <div className="flex-1 min-w-0">
           <div className="font-bold text-ink text-base leading-tight">
-            Preguntale al asistente
+            Pregúntale al asistente
           </div>
           <div className="text-xs text-fg-3 mt-0.5 leading-snug">
-            Hablale natural: "cuánto gané este año"
+            Háblale natural: "cuánto gané este año"
           </div>
         </div>
       </div>

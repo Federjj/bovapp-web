@@ -45,7 +45,7 @@ import DocumentDetailModal from "@/components/documents/DocumentDetailModal";
 import DeleteFolderDialog from "@/components/documents/DeleteFolderDialog";
 import RenameDialog from "@/components/documents/RenameDialog";
 
-type VencFilter = "todos" | "vencidos" | "proximos_30";
+type VencFilter = "todos" | "vencidos" | "proximos_45";
 
 interface UploadModalState {
   open: boolean;
@@ -175,12 +175,15 @@ export default function DocumentsPage() {
     if (busFilter.length > 0) f.bus_ids = busFilter;
     if (scopeFilter !== "") f.scope = scopeFilter;
     if (vencFilter === "vencidos") f.vencidos = true;
-    else if (vencFilter === "proximos_30") {
+    else if (vencFilter === "proximos_45") {
+      // 45 días = la ventana de los avisos. Fecha LOCAL (toISOString es UTC:
+      // en Lima después de las 7 p. m. ya daba "mañana").
       const today = new Date();
-      const in30 = new Date(today);
-      in30.setDate(in30.getDate() + 30);
-      const toIso = (d: Date) => d.toISOString().slice(0, 10);
-      f.vence_antes = toIso(in30);
+      const in45 = new Date(today);
+      in45.setDate(in45.getDate() + 45);
+      const toIso = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      f.vence_antes = toIso(in45);
       f.vence_despues = toIso(today);
     }
     return f;
@@ -520,7 +523,7 @@ export default function DocumentsPage() {
                 >
                   <option value="todos">Vencimiento: todos</option>
                   <option value="vencidos">Vencidos</option>
-                  <option value="proximos_30">Vencen en ≤30 días</option>
+                  <option value="proximos_45">Vencen en ≤45 días</option>
                 </select>
                 <AnimatePresence>
                   {hasActiveFilters && (

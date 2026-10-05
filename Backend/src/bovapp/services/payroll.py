@@ -45,8 +45,15 @@ async def compute_week(
     monday, saturday = week_bounds(ref)
 
     usa_default = bus.sueldo_diario is None and bus.monto_por_viaje is None
-    sueldo_diario = bus.sueldo_diario or DEFAULT_SUELDO_DIARIO
-    monto_por_viaje = bus.monto_por_viaje or DEFAULT_MONTO_POR_VIAJE
+    # `is None` (no `or`): un S/ 0 configurado a propósito (chofer que cobra
+    # solo por viaje, o solo por día) es un valor válido, no "sin configurar".
+    # Con `or`, el 0 caía al default y se pagaban S/ 90 por día igual.
+    sueldo_diario = (
+        bus.sueldo_diario if bus.sueldo_diario is not None else DEFAULT_SUELDO_DIARIO
+    )
+    monto_por_viaje = (
+        bus.monto_por_viaje if bus.monto_por_viaje is not None else DEFAULT_MONTO_POR_VIAJE
+    )
 
     # Días trabajados (trabajado = true) en la semana.
     dias_q = await db.execute(

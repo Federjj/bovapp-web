@@ -14,11 +14,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface UseTtsReturn {
-  /** (Obsoleto) Hablá texto vía REST. Preferí `speakBlob`. */
+  /** (Obsoleto) Habla texto vía REST. Prefiere `speakBlob`. */
   speak: (text: string) => Promise<void>;
-  /** Reproducí un Blob MP3 recibido desde el WebSocket. */
+  /** Reproduce un Blob MP3 recibido desde el WebSocket. */
   speakBlob: (blob: Blob) => void;
-  /** Cortá lo que se esté reproduciendo. */
+  /** Corta lo que se esté reproduciendo. */
   stop: () => void;
   /** True mientras hay audio reproduciéndose o cargando. */
   isPlaying: boolean;

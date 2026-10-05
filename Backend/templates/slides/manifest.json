@@ -316,7 +316,7 @@
         "total_gastos": "number",
         "ganancia_neta": "number",
         "bg_image": "string — '../assets/bg_k1r.jpg' | '../assets/bg_g5s.jpg' | '../assets/bg_p2r.jpg'",
-        "titulo_extra": "string (optional) — reemplaza 'Informe Financiero' si lo pasás"
+        "titulo_extra": "string (optional) — reemplaza 'Informe Financiero' si lo pasas"
       }
     },
     {

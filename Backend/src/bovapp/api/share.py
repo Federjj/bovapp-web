@@ -12,7 +12,7 @@ Modelo de seguridad (ver también models/shared_link.py):
   - Revocable: `POST /{token}/revoke` marca `revoked_at` y el link deja de servir
     al instante.
 
-Crear/revocar exige sesión (sos el dueño); ver NO (ese es el punto del link).
+Crear/revocar exige sesión (eres el dueño); ver NO (ese es el punto del link).
 """
 from __future__ import annotations
 

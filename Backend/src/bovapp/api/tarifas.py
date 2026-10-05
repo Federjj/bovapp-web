@@ -16,6 +16,7 @@ from bovapp.schemas.tarifa import (
     TarifaUpdate,
 )
 from bovapp.services.auth import get_current_user, require_csrf
+from bovapp.services.timezone import today_lima
 
 INFINITY = date(2100, 12, 31)
 
@@ -31,7 +32,7 @@ def _months_fully_covered(inicio: date, fin_eff: date) -> list[tuple[int, int]]:
     limita a "hoy + 12 meses". Los meses más allá no se crean; el
     fallback del Excel/Sia devuelve el valor correcto de todas formas.
     """
-    today = date.today()
+    today = today_lima()
     # Cap: último día del mes que cae 12 meses en el futuro.
     cap_y, cap_m = today.year + 1, today.month
     cap_last = cal.monthrange(cap_y, cap_m)[1]

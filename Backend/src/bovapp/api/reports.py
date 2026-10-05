@@ -10,6 +10,7 @@ from bovapp.db import get_db
 from bovapp.models import Bus, User
 from bovapp.services.auth import get_current_user
 from bovapp.services.excel_report import generate_year_report
+from bovapp.services.timezone import today_lima
 
 router = APIRouter()
 
@@ -47,7 +48,7 @@ async def _ensure_user_owns(db: AsyncSession, user_id, bus_id: int) -> None:
 async def download_yearly_report(
     current_user: Annotated[User, Depends(get_current_user)],
     bus_id: int = Query(..., gt=0),
-    year: int = Query(default_factory=lambda: date.today().year, ge=2000, le=2100),
+    year: int = Query(default_factory=lambda: today_lima().year, ge=2000, le=2100),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """Genera y devuelve el informe anual en .xlsm para un bus específico."""
@@ -68,7 +69,7 @@ async def download_yearly_report(
 async def download_yearly_zip(
     current_user: Annotated[User, Depends(get_current_user)],
     bus_ids: str = Query(..., description="CSV de IDs de buses"),
-    year: int = Query(default_factory=lambda: date.today().year, ge=2000, le=2100),
+    year: int = Query(default_factory=lambda: today_lima().year, ge=2000, le=2100),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """Genera un .xlsm por cada bus pedido y los devuelve en un .zip."""

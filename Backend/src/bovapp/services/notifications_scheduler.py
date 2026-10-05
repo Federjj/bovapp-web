@@ -14,10 +14,10 @@ Estrategia de reconciliación (por usuario, por kind):
      fecha está fuera de la ventana).
 
 El UNIQUE PARCIAL `uq_notifications_user_kind_doc_alive` garantiza que no
-podamos crear duplicados. Si el usuario `dismissed` una notif, queda
-archivada y el slot se libera para nuevas notifs futuras (ej. si el doc
-vuelve a entrar a la ventana cuando se renueve, NO reaparece — pero si
-después vence de nuevo, sí).
+podamos crear duplicados. Si el usuario descarta (`dismissed`) una notif,
+queda archivada y NO se recrea en las pasadas siguientes; solo vuelve si el
+documento se edita después de descartarla (ej. nueva fecha) o si cambia de
+kind (el "por vencer" descartado no tapa el "vencido").
 
 Convenciones de copy:
   - Para "expiring soon" usamos severidad WARN (ámbar).
@@ -31,7 +31,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bovapp.db import SessionLocal
@@ -44,6 +44,7 @@ from bovapp.models import (
     NotificationKind,
     NotificationSeverity,
 )
+from bovapp.services.timezone import today_lima
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +154,7 @@ async def reconcile_user_notifications(
     Devuelve un dict con counts: `created`, `updated`, `deleted` — útil para
     logs y testing.
     """
-    today = today or date.today()
+    today = today or today_lima()
     stats = {"created": 0, "updated": 0, "deleted": 0}
 
     # Map de buses para enriquecer body
@@ -163,20 +164,9 @@ async def reconcile_user_notifications(
     buses_by_id = {b.id: b for b in buses}
 
     # 1. Documentos con fecha_vencimiento dentro de la ventana ampliada
-    # (vencidos o por vencer en ≤30 días).
+    # (vencidos o por vencer en ≤EXPIRING_SOON_WINDOW_DAYS días), con sus
+    # bus_links precargados (para varios_buses).
     upper = today + timedelta(days=EXPIRING_SOON_WINDOW_DAYS)
-    docs = (
-        await db.execute(
-            select(Document)
-            .where(
-                Document.user_id == user_id,
-                Document.fecha_vencimiento.is_not(None),
-                Document.fecha_vencimiento <= upper,
-            )
-        )
-    ).scalars().all()
-
-    # Pre-cargar bus_links de los docs candidatos (para varios_buses)
     from sqlalchemy.orm import selectinload
     docs = (
         await db.execute(
@@ -218,6 +208,29 @@ async def reconcile_user_notifications(
         (n.kind, n.related_document_id): n for n in existing
     }
 
+    # Avisos que el usuario DESCARTÓ: no los volvemos a crear en la próxima
+    # pasada (antes reaparecían a las pocas horas). Solo vuelven si el
+    # documento se editó DESPUÉS de descartarlo (ej. le cambió la fecha) o si
+    # cambia de kind (el "por vencer" descartado no tapa el "vencido").
+    dismissed_rows = (
+        await db.execute(
+            select(
+                Notification.kind,
+                Notification.related_document_id,
+                func.max(Notification.dismissed_at),
+            )
+            .where(
+                Notification.user_id == user_id,
+                Notification.kind.in_(managed_kinds),
+                Notification.dismissed_at.is_not(None),
+                Notification.related_document_id.is_not(None),
+            )
+            .group_by(Notification.kind, Notification.related_document_id)
+        )
+    ).all()
+    dismissed_at_by_key = {(k, doc_id): ts for k, doc_id, ts in dismissed_rows}
+    docs_by_id = {d.id: d for d in docs}
+
     now = _utc_now()
 
     # 3. Crear / actualizar
@@ -225,6 +238,12 @@ async def reconcile_user_notifications(
         cur = existing_by_key.get(key)
         if cur is None:
             kind, doc_id = key
+            dismissed_at = dismissed_at_by_key.get(key)
+            doc_updated = docs_by_id[doc_id].updated_at
+            if dismissed_at is not None and (
+                doc_updated is None or doc_updated <= dismissed_at
+            ):
+                continue
             db.add(
                 Notification(
                     user_id=user_id,

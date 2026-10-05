@@ -157,7 +157,7 @@ async def lifespan(app: FastAPI):
                 )
     else:
         logger.info(
-            "Bootstrap admin saltado: definí BOOTSTRAP_ADMIN_EMAIL y "
+            "Bootstrap admin saltado: define BOOTSTRAP_ADMIN_EMAIL y "
             "BOOTSTRAP_ADMIN_PASSWORD en el .env para crear el primer superadmin."
         )
 

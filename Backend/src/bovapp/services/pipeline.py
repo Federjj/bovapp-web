@@ -303,7 +303,7 @@ def _build_attachment_prefix(attachments: list[dict[str, str]]) -> str:
         if inv_id:
             lines.append(
                 f"- [factura:{inv_id}] (factura/comprobante que el usuario acaba "
-                "de adjuntar — procesala con process_invoice, NO con analyze_uploaded_pdf)"
+                "de adjuntar — procésala con process_invoice, NO con analyze_uploaded_pdf)"
             )
             continue
         fid = att.get("file_id")
@@ -385,5 +385,5 @@ def _default_greeting_response(msg: str, user_name: str) -> str:
     import re
     cleaned = re.sub(r"[!?.,¡¿\s]+", " ", msg.strip().lower()).strip()
     if cleaned in _PURE_THANKS:
-        return f"¡De nada, {user_name}! Cualquier cosa avisame 😊"
+        return f"¡De nada, {user_name}! Cualquier cosa avísame 😊"
     return f"¡Hola, {user_name}! ¿En qué te ayudo? 😊"

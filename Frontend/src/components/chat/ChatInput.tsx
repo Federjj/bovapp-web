@@ -587,7 +587,7 @@ export default function ChatInput({
                     ? "Conectando con Sia…"
                     : recordingStatus === "finalizing"
                       ? "Procesando lo último que dijiste…"
-                      : "Escuchando… hablá tranquilo"
+                      : "Escuchando… habla tranquilo"
                   : hasAttachments
                     ? "Dile a Sia qué hacer con este archivo…"
                     : "Escribe o pregunta lo que quieras…"

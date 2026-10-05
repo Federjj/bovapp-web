@@ -62,7 +62,7 @@ class LLMClient:
         if not self.api_key:
             raise LLMError(
                 f"Falta API key de {self.provider_name}. "
-                f"Configurala en Backend/.env y reinicia el container."
+                f"Configúrala en Backend/.env y reinicia el container."
             )
         return {
             "Authorization": f"Bearer {self.api_key}",

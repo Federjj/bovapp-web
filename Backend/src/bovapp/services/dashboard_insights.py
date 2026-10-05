@@ -41,6 +41,7 @@ from bovapp.models import (
     Tarifa,
 )
 from bovapp.services.llm_clients import LLMError, openai_client
+from bovapp.services.timezone import today_lima
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +226,7 @@ async def _trend_snapshot(
 ) -> list[dict[str, Any]]:
     """Trend de últimos N meses (ganancia líquida, ingresos, gastos) — para
     forecast_insights. Mucho más liviano que el endpoint completo."""
-    today = date.today()
+    today = today_lima()
     points: list[dict[str, Any]] = []
     for i in range(months_back, 0, -1):
         y = today.year
@@ -263,8 +264,8 @@ Reglas duras:
 - NO uses tono robótico ni demasiado formal.
 - NO uses palabras como "papá", "loco", "broker", jerga callejera.
 - Montos en soles con prefijo `S/`, ej. **S/ 4,200** (con punto y coma como separadores).
-- Si los datos están vacíos o son demasiado escasos, decílo amigablemente sin inventar.
-- Mantenete CORTO: 3-6 bullets máximo. Cada bullet 1-2 líneas. No agregues párrafos largos.
+- Si los datos están vacíos o son demasiado escasos, dilo amigablemente sin inventar.
+- Mantente CORTO: 3-6 bullets máximo. Cada bullet 1-2 líneas. No agregues párrafos largos.
 - Cuando menciones buses, usa el alias en `font-mono lowercase` (ej. `**k1r**` con negrita).
 - Para deltas (% vs período anterior), usa ✅ para positivo y ⚠️ para negativo cuando aporta.
 """
@@ -471,14 +472,14 @@ async def monthly_analysis(
         "mes_anterior": previous,
     }
     system = """\
-Analizá el MES ACTUAL y comparalo con el mes ANTERIOR. Estructura sugerida \
+Analiza el MES ACTUAL y compáralo con el mes ANTERIOR. Estructura sugerida \
 en bullets:
 - 1 bullet de RESUMEN: ganancia líquida + delta vs mes anterior.
 - 1-2 bullets de INGRESOS: qué bus rindió más, días trabajados, ingresos extra.
 - 1-2 bullets de GASTOS: principales categorías, qué subió/bajó vs el mes pasado.
 - 1 bullet opcional de NOTA: algo importante a tener en cuenta (si aplica).
 
-NO repitas todos los números — destacá los que importan. Si el mes anterior \
+NO repitas todos los números — destaca los que importan. Si el mes anterior \
 tenía datos en cero (recién empezando), enfócate solo en el mes actual.
 """
     md = await _generate_with_llm(system, payload, max_tokens=600)
@@ -498,7 +499,7 @@ async def recommendations(
     current = await _period_snapshot(db, user_id, desde, hasta)
     # Para comparar y detectar anomalías, también sacamos los 3 meses previos
     prev_months: list[dict[str, Any]] = []
-    today = date.today()
+    today = today_lima()
     for i in range(3, 0, -1):
         ref = date(today.year, today.month, 1)
         # Restar i meses
@@ -564,7 +565,7 @@ async def forecast_insights(
         "moneda": "PEN (S/)",
     }
     system = """\
-Analizá el HISTÓRICO de ganancia líquida de los últimos meses y arma:
+Analiza el HISTÓRICO de ganancia líquida de los últimos meses y arma:
 - 1 bullet de TENDENCIA general (subiendo / bajando / estable).
 - 1 bullet de ESTACIONALIDAD si detectas algún patrón mensual.
 - 1 bullet de PREDICCIÓN para los próximos 1-3 meses con un rango estimado \
@@ -573,7 +574,7 @@ Analizá el HISTÓRICO de ganancia líquida de los últimos meses y arma:
 - 1 bullet opcional de ALERTA si hay riesgo (caída brusca, estacionalidad \
   desfavorable que viene, etc.).
 
-Si tienes menos de 6 meses de datos, decí que la confianza es BAJA y enfócate \
+Si tienes menos de 6 meses de datos, di que la confianza es BAJA y enfócate \
 en lo que SÍ se puede decir.
 """
     md = await _generate_with_llm(system, payload, max_tokens=600)

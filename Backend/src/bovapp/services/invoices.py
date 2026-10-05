@@ -361,7 +361,7 @@ generales. Recibes una o más imágenes de un comprobante y debes devolver \
 SOLO un objeto JSON con los datos estructurados. NADA de texto adicional, \
 markdown, ni explicación.
 
-Campos a devolver (omití los que no encuentres en lugar de inventarlos):
+Campos a devolver (omite los que no encuentres en lugar de inventarlos):
 
 {
   "kind": "gasto" | "ingreso" | "indeterminado",
@@ -384,7 +384,7 @@ Campos a devolver (omití los que no encuentres en lugar de inventarlos):
   ],  // opcional, lista de líneas
   "sugerencia_categoria": "llantas" | "combustible" | "sueldo" | \
 "mantenimiento" | "repuestos" | "soat_seguro" | "peaje" | "otro",
-    // Solo si kind="gasto". Inferí la categoría más probable.
+    // Solo si kind="gasto". Infiere la categoría más probable.
   "confidence": 0.85,  // tu confianza global 0..1
   "notas_ocr": "el monto está borroso, podría ser 1234.50 o 1234.56"
     // opcional, comentarios para el user sobre incertidumbres
@@ -395,9 +395,9 @@ CRÍTICO:
 - Si la imagen NO es una factura/comprobante (es otra cosa), devuelve:
     {"kind": "indeterminado", "notas_ocr": "no parece ser una factura"}
 - Los números van como números, no strings. Sin "S/", sin comas separadoras.
-- Las fechas en ISO YYYY-MM-DD. Si solo ves "21/05/2026" convertí a "2026-05-21".
-- Si hay ambigüedad (foto borrosa, parcialmente cortada), bajá confidence \
-  y mencionalo en notas_ocr.
+- Las fechas en ISO YYYY-MM-DD. Si solo ves "21/05/2026" convierte a "2026-05-21".
+- Si hay ambigüedad (foto borrosa, parcialmente cortada), baja confidence \
+  y menciónalo en notas_ocr.
 """
 
 
@@ -419,7 +419,7 @@ async def _extract_from_images(
         {
             "type": "text",
             "text": (
-                "Analizá este comprobante y devolveme el JSON estructurado "
+                "Analiza este comprobante y devuélveme el JSON estructurado "
                 "según las instrucciones del system prompt. Cero texto "
                 "adicional fuera del JSON."
             ),
@@ -465,7 +465,7 @@ async def _extract_from_text(text: str, source_hint: str = "text") -> ExtractedI
 
     prompt = (
         f"Te paso el TEXTO extraído de un {source_hint} que es probablemente "
-        f"una factura/comprobante peruano. Devolveme SOLO el JSON estructurado "
+        f"una factura/comprobante peruano. Devuélveme SOLO el JSON estructurado "
         f"según las instrucciones del system prompt — cero texto adicional.\n\n"
         f"TEXTO DEL COMPROBANTE:\n```\n{text[:8000]}\n```"
     )
@@ -688,7 +688,7 @@ async def register_invoice_as_expense(
     final_monto = monto if monto is not None else invoice.monto_total
     if final_monto is None:
         raise ValueError(
-            "La factura no tiene un monto detectado; especificá uno para registrar el gasto."
+            "La factura no tiene un monto detectado; especifica uno para registrar el gasto."
         )
     final_monto = Decimal(str(final_monto))
     final_cat = categoria or _default_categoria_from_raw(invoice.raw_extracted)
@@ -794,7 +794,7 @@ async def register_invoice_as_income(
     final_monto = monto if monto is not None else invoice.monto_total
     if final_monto is None:
         raise ValueError(
-            "La factura no tiene un monto detectado; especificá uno para registrar el ingreso."
+            "La factura no tiene un monto detectado; especifica uno para registrar el ingreso."
         )
 
     ei = ExtraIncome(
