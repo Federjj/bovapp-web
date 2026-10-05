@@ -963,24 +963,34 @@ El tema se define en Compose en `ui/theme/` y sigue el sistema de diseño del pr
 
 ### 13.1 Colores
 
-[Color.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Color.kt):
+[Color.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Color.kt) define cada token con un valor claro y uno oscuro. Los tokens son *getters* que leen el estado `isBovDarkTheme`: así funcionan en cualquier lugar (también dentro de un `Canvas`) y la interfaz se recompone sola al cambiar de modo. La paleta oscura es la misma de la web (`Frontend/src/styles/tokens.css`, bloque `.dark`).
 
-| Grupo | Tokens principales |
-|---|---|
-| Marca, azul petróleo | `bovTeal50 #E6F0F2` a `bovTeal700 #06181C`; color de acción `bovTeal400 #14525E` |
-| Texto | `bovFg1 #0F1A1D`, `bovFg2 #4B5961`, `bovFg3 #7B8A93`, `bovFg4 #AEBAC1` |
-| Superficies | `bovSurface #FFFFFF`, `bovSurface2 #EEF3F5`, `bovBg #F4F7F8`, vidrio `bovGlassBg` (blanco al 80 %) |
-| Trabajado | `bovWorked #2F8F66`, fondo `#E0F0E8`, fuerte `#1F6A47` |
-| No trabajado | `bovNotWorked #C94A4A`, fondo `#F6E1E1`, fuerte `#A03333` |
-| Sin registro | `bovNoRecord #AEBAC1`, fondo `#EAEFF1` |
-| Aviso | `bovWarn #CC8A1F`, fondo `#F6ECD4` |
-| Colores de bus | Paleta de ocho (`Labels.BUS_COLORS`): rojo, naranja, amarillo, verde, cian, azul, morado y rosa, iguales a los de la web |
+| Grupo | Claro | Oscuro |
+|---|---|---|
+| Marca, azul petróleo (fondos de botones, micrófono) | `bovTeal400 #14525E` (escala `bovTeal200` a `bovTeal700`, fija en ambos modos) | Igual |
+| Acento para texto e íconos de marca (`bovAccent`) | `#14525E` | `#6FA6B2` |
+| Fondo teñido de marca (`bovTeal50`) | `#E6F0F2` | `#1A262B` |
+| Texto (`bovFg1` a `bovFg4`) | `#0F1A1D`, `#4B5961`, `#7B8A93`, `#AEBAC1` | `#E8EEF0`, `#A8B5BD`, `#8A9BA6`, `#52606A` |
+| Superficies (`bovSurface`, `bovSurface2`, `bovBg`) | `#FFFFFF`, `#EEF3F5`, `#F4F7F8` | `#11171A`, `#1A2226`, `#0A0E10` |
+| Trabajado (`bovWorked`, fondo, fuerte) | `#2F8F66`, `#E0F0E8`, `#1F6A47` | `#3FAA7A`, `#162925`, `#56C28F` |
+| No trabajado | `#C94A4A`, `#F6E1E1`, `#A03333` | `#E06868`, `#2A2123`, `#F08585` |
+| Sin registro | `#AEBAC1`, `#EAEFF1` | `#6B7B85`, `#1C2327` |
+| Aviso | `#CC8A1F`, `#F6ECD4` | `#E0A040`, `#2E2A1F` |
+| Colores de bus | Paleta de ocho (`Labels.BUS_COLORS`), igual a la web | Igual |
 
-El verde y el rojo se reservan para los estados trabajado y no trabajado. Los tokens `bovAmber50` a `bovAmber700` son alias de los tonos teal: la paleta ámbar original se reemplazó sin renombrar los tokens.
+El verde y el rojo se reservan para los estados trabajado y no trabajado. El contenido sobre un fondo de marca usa `bovOnBrand` (blanco en ambos modos). Los tokens `bovAmber50` a `bovAmber700` son alias de los tonos teal: la paleta ámbar original se reemplazó sin renombrar los tokens.
 
 ### 13.2 Esquema Material 3
 
-[Theme.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Theme.kt) define `BovAppTheme`, que fuerza siempre el tema claro: ignora su parámetro `darkTheme` y existe un `bovDarkColorScheme` que no se usa. En el esquema claro, `primary` es el azul petróleo, `tertiary` el verde de trabajado, `error` el rojo de no trabajado, `background` el gris claro de fondo y `surface` blanco.
+[Theme.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Theme.kt) define `BovAppTheme(themeMode)`, que resuelve el modo, fija `isBovDarkTheme` antes de componer el contenido, ajusta los íconos de las barras del sistema (oscuros sobre fondo claro y claros sobre fondo oscuro) y arma el esquema de Material 3 correspondiente. En el esquema claro, `primary` es el azul petróleo, `tertiary` el verde de trabajado, `error` el rojo de no trabajado, `background` el gris claro de fondo y `surface` blanco. En el oscuro, `primary` es el acento claro (`#6FA6B2`, legible como texto sobre fondo oscuro) y los `surfaceContainer*` se fijan con la paleta del proyecto para que diálogos, hojas y menús no tomen el tinte violeta por defecto de Material.
+
+### 13.2.1 Apariencia: claro, oscuro o automático
+
+Como en la web, el usuario elige la apariencia en Más, tarjeta "Apariencia": Automático (sigue el modo del celular, valor por defecto), Claro u Oscuro. La preferencia la guarda [ThemePreferences.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/settings/ThemePreferences.kt) en `SharedPreferences` y la expone `ThemeViewModel`; `MainActivity` la lee y se la pasa a `BovAppTheme`.
+
+### 13.2.2 Vidrio esmerilado
+
+La barra de pestañas y las cabeceras flotantes de Inicio, Resumen y Más usan la biblioteca Haze (`dev.chrisbanes.haze`): desenfocan lo que pasa por detrás (`hazeSource` en el contenido y `hazeEffect` en la barra o cabecera) y le ponen un velo del color de la superficie, con el estilo compartido `bovGlassHazeStyle()`. El desenfoque real requiere Android 12 o superior; en versiones anteriores Haze usa un velo casi opaco (94 %), de modo que el contenido nunca se ve transparente detrás de la barra.
 
 ### 13.3 Tipografía
 
@@ -1046,6 +1056,7 @@ Pensando en un usuario mayor, el comentario de [BovCommon.kt](../Bovapp/app/src/
 | Concurrencia | `kotlinx-coroutines-android` | 1.9.0 |
 | Cámara | CameraX: core, camera2, lifecycle y view (versión fijada en `app/build.gradle.kts`) | 1.4.0 |
 | Escáner | `play-services-mlkit-document-scanner` | 16.0.0-beta1 |
+| Interfaz | `dev.chrisbanes.haze:haze` (vidrio esmerilado; 1.5.x es la última compatible con Compose 1.7) | 1.5.4 |
 | Pruebas | JUnit | 4.13.2 |
 | Pruebas instrumentadas | `androidx.test.ext:junit` y `espresso-core` | 1.3.0 y 3.7.0 |
 
@@ -1054,7 +1065,8 @@ No se usan Room, WorkManager, bibliotecas de carga de imágenes, Firebase ni bib
 ### 14.3 Configuración del módulo
 
 - `minSdk 26`. Según el comentario del archivo, se subió de 24 a 26 porque la biblioteca LiteRT del escáner anterior fallaba en versiones previas a Android 8; LiteRT ya no se usa, pero el valor se mantuvo.
-- `ndk.abiFilters` limita las bibliotecas nativas a `arm64-v8a` y `armeabi-v7a`. Para probar en un emulador x86_64 hay que agregar esa arquitectura.
+- `ndk.abiFilters` limita las bibliotecas nativas a `arm64-v8a` y `armeabi-v7a`.
+- Builds de prueba local: `app/build.gradle.kts` acepta dos propiedades opcionales. `-PbovApiUrl=http://10.0.2.2:8000/` apunta la app al backend de la PC (llega como `BuildConfig.BOV_API_URL`, que usa `BovApiConfig.BASE_URL`, y habilita HTTP sin cifrar solo en ese caso mediante el placeholder `usesCleartextTraffic`), y `-PbovEmulador=true` agrega la arquitectura `x86_64` para el emulador. Sin esas propiedades el APK apunta a producción (`https://api.example.com/`), solo trae ARM y no permite HTTP sin cifrar. Un APK compilado con esas propiedades no debe instalarse en el celular de uso real.
 - `packaging.jniLibs.pickFirsts` incluye `**/libc++_shared.so` para evitar conflictos por bibliotecas duplicadas.
 - `buildFeatures.compose = true`, sin View Binding ni campos de `BuildConfig` propios.
 - `release` tiene `isMinifyEnabled = false` y no declara `signingConfig`.

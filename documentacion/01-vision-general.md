@@ -302,7 +302,7 @@ La carpeta `Bovapp/` de la app Android no está versionada en este repositorio (
 
 Ambos clientes consumen la misma API, pero cada uno se orienta a un uso distinto:
 
-- **La web** es el puesto de gestión: tareas con más densidad de información, configuración y producción de entregables. Allí se encuentran las funciones exclusivas de administración de carpetas, eliminación de buses, perfil de la empresa, análisis del dashboard por IA, generación y compartición de presentaciones y documentos, tema claro u oscuro y registro de una factura como gasto repartido entre buses elegidos (alcance `varios_buses`).
+- **La web** es el puesto de gestión: tareas con más densidad de información, configuración y producción de entregables. Allí se encuentran las funciones exclusivas de administración de carpetas, eliminación de buses, perfil de la empresa, análisis del dashboard por IA, generación y compartición de presentaciones y documentos y registro de una factura como gasto repartido entre buses elegidos (alcance `varios_buses`).
 - **Android** es la herramienta de campo: registrar y consultar rápido por voz, revisar el día de cada bus, escanear comprobantes y documentos, y trabajar con poca señal. Son exclusivas de Android la pantalla de inicio con el estado de hoy por bus y la actividad reciente (`GET /api/home/snapshot`), el asistente por voz con confirmación, el escáner con el gestor "Mis escaneos" y la copia local de la biblioteca.
 
 Las funciones de operación diaria (calendario, tarifas, detalle del día, gastos e ingresos, sueldo del chofer, facturas, documentos, avisos, resumen e informe Excel) están disponibles en los dos clientes.

@@ -325,6 +325,7 @@ Justificación: según el comentario de `app/build.gradle.kts`, Hilt usa KSP por
 | androidx.security:security-crypto | 1.1.0-alpha06 | `EncryptedSharedPreferences` para los tokens JWT ([TokenStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenStore.kt)). |
 | CameraX (core, camera2, lifecycle, view) | 1.4.0 | Cámara propia del modo Foto. |
 | Google ML Kit Document Scanner (`play-services-mlkit-document-scanner`) | 16.0.0-beta1 | Escaneo de documentos a PDF (bordes, recorte, filtros y varias páginas). |
+| Haze (`dev.chrisbanes.haze:haze`) | 1.5.4 | Vidrio esmerilado (desenfoque del fondo) en la barra de pestañas y las cabeceras flotantes; en Android 11 o anterior usa un velo casi opaco. |
 | com.google.android.material (Views) | 1.10.0 | Tema XML base de la actividad (`Theme.Material3.DayNight.NoActionBar`). |
 | JUnit, androidx.test.ext:junit, Espresso | 4.13.2, 1.3.0, 3.7.0 | Pruebas. |
 
