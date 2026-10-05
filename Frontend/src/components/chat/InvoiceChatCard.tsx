@@ -28,8 +28,13 @@ export default function InvoiceChatCard({
   const invQuery = useQuery({
     queryKey: ["invoice", invoiceId],
     queryFn: () => api.getInvoice(invoiceId),
+    // Un 404 no se arregla reintentando (se borró o se movió a Documentos).
+    retry: (count, e) => !e.message.startsWith("404") && count < 3,
   });
-  const inv = invQuery.data;
+  // Tras un 404 react-query conserva la data vieja: sin esto la card seguía
+  // mostrando la factura (con botones) aunque ya se movió a Documentos.
+  const gone = invQuery.isError && invQuery.error.message.startsWith("404");
+  const inv = gone ? undefined : invQuery.data;
 
   const saveMutation = useMutation({
     mutationFn: () => api.updateInvoice(invoiceId, { guardada: true }),

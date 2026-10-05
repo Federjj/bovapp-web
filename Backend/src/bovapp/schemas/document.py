@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -89,3 +90,42 @@ class DocumentRead(BaseModel):
 
     created_at: datetime
     updated_at: datetime
+
+
+# ─────────────────── Mover entre Facturas y Documentos ───────────────────
+
+
+class InvoiceToDocumentRequest(BaseModel):
+    """Body de POST /api/library/documents/from-invoice/{invoice_id}.
+
+    Todo es opcional (se acepta `{}` o body vacío):
+      - `name`: nombre del documento. Si falta, se arma con el nombre del
+        archivo o con los datos del comprobante.
+      - `folder_id`: carpeta destino (null = raíz).
+      - `linked`: qué hacer con el gasto/ingreso vinculado a la factura.
+        `keep` lo deja (solo pierde el comprobante), `delete` lo borra. Si la
+        factura está registrada y no se manda, responde 409 `linked_movement`.
+      - `force`: mover aunque el mismo archivo ya esté en Documentos."""
+
+    name: str | None = Field(None, min_length=1, max_length=200)
+    folder_id: int | None = None
+    linked: Literal["keep", "delete"] | None = None
+    force: bool = False
+
+
+class DocumentMoveResult(BaseModel):
+    """Respuesta de mover una factura a Documentos."""
+
+    document: DocumentRead
+    source_invoice_id: int
+
+
+class LocateResult(BaseModel):
+    """Dónde vive hoy un archivo (por su sha256): en Facturas, en Documentos o
+    en ningún lado (todo null). `guardada` solo aplica a facturas (false =
+    borrador)."""
+
+    kind: Literal["factura", "documento"] | None = None
+    id: int | None = None
+    name: str | None = None
+    guardada: bool | None = None

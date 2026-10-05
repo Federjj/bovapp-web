@@ -83,6 +83,18 @@ class InvoiceUploadResult(BaseModel):
     possible_duplicates: list[InvoiceRead] = []
 
 
+class InvoiceMoveResult(InvoiceUploadResult):
+    """Respuesta de POST /api/invoices/from-document/{document_id} (mover un
+    Documento a Facturas). Es la misma respuesta del upload + el id del
+    documento de origen.
+
+    Si el archivo ya estaba archivado en Facturas (mismo hash) y no se forzó,
+    `invoice` viene null, `duplicate_of` trae la existente y el documento NO
+    se borra (el cliente pregunta si quitarlo de Documentos)."""
+
+    source_document_id: int
+
+
 class InvoiceAttachResult(BaseModel):
     """Resultado de adjuntar una factura a un gasto/ingreso existente (calendario).
 

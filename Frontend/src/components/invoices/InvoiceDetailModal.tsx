@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -6,14 +7,20 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  FolderInput,
   Loader2,
   Pencil,
   Save,
   Trash2,
   X,
 } from "lucide-react";
-import { api } from "@/lib/api";
-import type { Invoice, InvoiceKind, InvoiceUpdate } from "@/lib/types";
+import { api, apiErrorMessage } from "@/lib/api";
+import type {
+  Invoice,
+  InvoiceKind,
+  InvoiceUpdate,
+  MoveConflict,
+} from "@/lib/types";
 import { Amount, Button, IconButton, ModalShell } from "@/components/ui";
 import Tooltip from "@/components/Tooltip";
 import ConfirmInvoiceDeleteDialog from "./ConfirmInvoiceDeleteDialog";
@@ -199,8 +206,81 @@ export default function InvoiceDetailModal({
     }
   };
   const handleClose = () => {
+    // Mientras se mueve a Documentos no se cierra (ver DocumentDetailModal).
+    if (moving) return;
     discardDraft();
     onClose();
+  };
+
+  // ─── Mover a Documentos ───
+  // El backend copia el archivo a Documentos y borra la factura. Si está
+  // registrada como gasto/ingreso, responde un conflicto y preguntamos qué
+  // hacer con ese movimiento (mantenerlo o borrarlo) antes de reintentar.
+  const navigate = useNavigate();
+  const [moving, setMoving] = useState(false);
+  const [linkedConflict, setLinkedConflict] = useState<MoveConflict | null>(
+    null
+  );
+
+  const finishMove = (linkedDeleted: boolean) => {
+    queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+    if (linkedDeleted) {
+      queryClient.invalidateQueries({ queryKey: ["calendar"] });
+      queryClient.invalidateQueries({ queryKey: ["expenses"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    }
+    // onClose (no handleClose): la factura ya no existe, no hay borrador que
+    // descartar.
+    onClose();
+    navigate("/documents");
+  };
+
+  const runMove = async (linked?: "keep" | "delete") => {
+    if (moving) return;
+    setMoving(true);
+    setError(null);
+    try {
+      const res = await api.moveInvoiceToDocuments(
+        current.id,
+        linked ? { linked } : {}
+      );
+      if (res.kind === "ok") {
+        setLinkedConflict(null);
+        finishMove(linked === "delete");
+        return;
+      }
+      const conflict = res.conflict;
+      if (conflict.error === "linked_movement") {
+        setLinkedConflict(conflict);
+        return;
+      }
+      // El mismo archivo ya está en Documentos: ofrecemos quitarla de Facturas
+      // (respetando lo que se eligió para el gasto/ingreso vinculado).
+      setLinkedConflict(null);
+      const where = conflict.existing_name
+        ? `“${conflict.existing_name}”`
+        : "otro documento";
+      if (
+        !window.confirm(`Ya está en Documentos como ${where}. ¿La quito de Facturas?`)
+      ) {
+        return;
+      }
+      await api.deleteInvoice(current.id, linked === "delete");
+      finishMove(linked === "delete");
+    } catch (e) {
+      setLinkedConflict(null);
+      setError(apiErrorMessage(e));
+    } finally {
+      setMoving(false);
+    }
+  };
+
+  const handleMoveToDocuments = () => {
+    if (!window.confirm("¿Mover esta factura a Documentos? Saldrá de Facturas.")) {
+      return;
+    }
+    void runMove();
   };
 
   /** Tras quitar el movimiento del calendario, recargamos la factura para que
@@ -631,7 +711,7 @@ export default function InvoiceDetailModal({
                   {form.kind === "indeterminado" ? (
                     <span className="text-[11px] text-warn flex items-center gap-1.5">
                       <AlertTriangle size={13} />
-                      Elije arriba el tipo de comprobante (Gasto o Ingreso) para
+                      Elige arriba el tipo de comprobante (Gasto o Ingreso) para
                       poder registrarlo.
                     </span>
                   ) : (
@@ -666,11 +746,24 @@ export default function InvoiceDetailModal({
 
             {error && <div className="text-sm text-not-worked-strong">{error}</div>}
 
-            {/* ─── Borrar la factura ─── */}
-            <div className="border-t border-line pt-4">
+            {/* ─── Mover a Documentos / borrar la factura ─── */}
+            <div className="border-t border-line pt-4 flex items-center gap-x-5 gap-y-2 flex-wrap">
+              <button
+                onClick={handleMoveToDocuments}
+                disabled={moving}
+                className="inline-flex items-center gap-1.5 text-sm text-brand hover:underline font-semibold disabled:opacity-40 disabled:no-underline"
+              >
+                {moving ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <FolderInput size={14} />
+                )}
+                {moving ? "Moviendo…" : "Mover a Documentos"}
+              </button>
               <button
                 onClick={() => setConfirmDelete(true)}
-                className="inline-flex items-center gap-1.5 text-sm text-not-worked-strong hover:underline font-semibold"
+                disabled={moving}
+                className="inline-flex items-center gap-1.5 text-sm text-not-worked-strong hover:underline font-semibold disabled:opacity-40"
               >
                 <Trash2 size={14} />
                 Borrar factura
@@ -696,6 +789,16 @@ export default function InvoiceDetailModal({
           deleting={deleteMutation.isPending}
           onConfirm={(deleteLinked) => deleteMutation.mutate(deleteLinked)}
           onCancel={() => setConfirmDelete(false)}
+        />
+      )}
+
+      {/* Mover a Documentos una factura registrada: ¿qué pasa con el gasto/ingreso? */}
+      {linkedConflict && (
+        <ConfirmMoveLinkedDialog
+          conflict={linkedConflict}
+          moving={moving}
+          onChoose={(linked) => void runMove(linked)}
+          onCancel={() => setLinkedConflict(null)}
         />
       )}
 
@@ -728,6 +831,116 @@ export default function InvoiceDetailModal({
           onClose={() => setViewMovement(null)}
         />
       )}
+    </ModalShell>
+  );
+}
+
+/** Al mover a Documentos una factura registrada como gasto/ingreso, pregunta
+ * con botones claros qué pasa con ese movimiento: se mantiene (queda en el
+ * calendario, solo sin comprobante) o se borra también. Mismo patrón que
+ * `ConfirmInvoiceDeleteDialog`. */
+function ConfirmMoveLinkedDialog({
+  conflict,
+  moving,
+  onChoose,
+  onCancel,
+}: {
+  conflict: MoveConflict;
+  moving: boolean;
+  onChoose: (linked: "keep" | "delete") => void;
+  onCancel: () => void;
+}) {
+  const kind = conflict.movement_kind ?? "gasto";
+  const [choice, setChoice] = useState<"keep" | "delete" | null>(null);
+
+  // Un gasto repartido entre varios buses se borra para TODOS: lo avisamos.
+  const expenseId = conflict.expense_id ?? null;
+  const expenseQuery = useQuery({
+    queryKey: ["expense", expenseId],
+    queryFn: () => api.getExpense(expenseId as number),
+    enabled: kind === "gasto" && expenseId != null,
+    staleTime: 60_000,
+  });
+  const shared =
+    expenseQuery.data?.scope === "varios_buses" ||
+    expenseQuery.data?.scope === "todos_los_buses";
+
+  const choose = (linked: "keep" | "delete") => {
+    setChoice(linked);
+    onChoose(linked);
+  };
+
+  return (
+    <ModalShell open={true} onClose={onCancel} zIndex={70}>
+      <div className="relative w-[460px] max-w-[95vw] bg-surface rounded-[18px] border border-line shadow-2 p-6 overflow-hidden">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-md bg-warn-bg grid place-items-center shrink-0">
+              <FolderInput size={16} className="text-warn" strokeWidth={2.4} />
+            </div>
+            <h3 className="m-0 text-[18px] font-bold text-ink tracking-tightest">
+              Mover a Documentos
+            </h3>
+          </div>
+          <IconButton
+            icon={<X size={16} />}
+            onClick={onCancel}
+            ariaLabel="Cerrar"
+            className="!w-8 !h-8 shrink-0"
+          />
+        </div>
+
+        <p className="text-sm text-fg-1 font-semibold mb-2">{conflict.message}</p>
+        <p className="text-sm text-fg-2 mb-4">
+          La factura saldrá de Facturas y pasará a Documentos.
+        </p>
+
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <Button
+              variant="secondary"
+              onClick={() => choose("keep")}
+              disabled={moving}
+              className="justify-center"
+            >
+              {moving && choice === "keep" ? "Moviendo…" : `Mantener el ${kind}`}
+            </Button>
+            <span className="text-[11.5px] text-fg-3 text-center">
+              El {kind} se queda en el calendario, solo sin comprobante.
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <Button
+              variant="ink"
+              icon={<Trash2 size={15} />}
+              onClick={() => choose("delete")}
+              disabled={moving}
+              className="justify-center !bg-not-worked-strong hover:!opacity-90"
+            >
+              {moving && choice === "delete"
+                ? "Moviendo…"
+                : `Borrar el ${kind} también`}
+            </Button>
+            <span
+              className={`text-[11.5px] text-center ${
+                shared ? "text-not-worked-strong font-semibold" : "text-fg-3"
+              }`}
+            >
+              {shared
+                ? "Este gasto está repartido entre varios buses: se borrará en todos."
+                : `El ${kind} se borra del calendario y de los reportes.`}
+            </span>
+          </div>
+          <Button
+            variant="secondary"
+            onClick={onCancel}
+            disabled={moving}
+            className="justify-center !border-0 !bg-transparent text-fg-3"
+          >
+            Cancelar
+          </Button>
+        </div>
+      </div>
     </ModalShell>
   );
 }

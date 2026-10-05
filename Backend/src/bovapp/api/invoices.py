@@ -10,6 +10,7 @@ Flujo:
   - POST /api/invoices/{id}/register-as-expense → crea Expense vinculado.
   - POST /api/invoices/{id}/register-as-income  → crea ExtraIncome vinculado.
   - DELETE /api/invoices/{id}     → borra factura (y opcionalmente el gasto/ingreso).
+  - POST /api/invoices/from-document/{document_id} → mueve un Documento a Facturas.
 
 El archivo original se persiste en disco (no expira) vía services.invoices.
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import mimetypes
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -26,11 +28,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from bovapp.api.http_utils import content_disposition
 from bovapp.db import get_db
 from bovapp.models import (
     BusinessProfile,
+    Document,
+    DocumentScope,
     Expense,
     Invoice,
     InvoiceFileKind,
@@ -39,6 +44,7 @@ from bovapp.models import (
 )
 from bovapp.schemas.invoice import (
     InvoiceAttachResult,
+    InvoiceMoveResult,
     InvoiceRead,
     InvoiceUpdate,
     InvoiceUploadResult,
@@ -46,6 +52,8 @@ from bovapp.schemas.invoice import (
     RegisterAsIncomeRequest,
 )
 from bovapp.services.auth import get_current_user, require_csrf
+from bovapp.services.document_previews import delete_preview_pdf
+from bovapp.services.documents_storage import delete_document_file, read_document_bytes
 from bovapp.services.invoices import (
     InvoiceProcessingError,
     analyze_invoice,
@@ -56,6 +64,7 @@ from bovapp.services.invoices import (
     stream_invoice,
 )
 from bovapp.services.invoices import _file_kind_from_mime  # type: ignore[attr-defined]
+from bovapp.services.reclassify import invoice_filename_from_document
 
 logger = logging.getLogger(__name__)
 
@@ -273,6 +282,10 @@ async def upload_invoice(
         False,
         description="Si true, sube aunque el archivo sea idéntico a uno ya existente",
     ),
+    archive: bool = Query(
+        False,
+        description="Si true, la factura nace archivada (guardada=True)",
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> InvoiceUploadResult:
     """Sube un comprobante (imagen/PDF/XML), corre el OCR y crea la Invoice.
@@ -337,6 +350,9 @@ async def upload_invoice(
         file_sha256=sha,
         kind=InvoiceKind.INDETERMINADO,
         moneda="PEN",
+        # archive=true (celular): nace archivada → aparece en el listado y el
+        # job de borradores huérfanos no la toca.
+        guardada=archive,
     )
     db.add(invoice)
     await db.flush()  # asigna invoice.id
@@ -636,6 +652,275 @@ async def attach_invoice_to_income(
     await db.commit()
     await db.refresh(invoice)
     return InvoiceAttachResult(invoice=InvoiceRead.model_validate(invoice))
+
+
+# ──────────────────────── Mover un Documento a Facturas ────────────────────────
+
+
+def _document_restore_meta(doc: Document) -> dict[str, Any]:
+    """Lo que Invoice no guarda de un Documento (nombre, vencimiento, carpeta,
+    buses compartidos), para restaurarlo si vuelve a Documentos."""
+    return {
+        "name": doc.name,
+        "fecha_vencimiento": (
+            doc.fecha_vencimiento.isoformat() if doc.fecha_vencimiento else None
+        ),
+        "folder_id": doc.folder_id,
+        "scope": doc.scope.value if doc.scope is not None else None,
+        "bus_ids": [link.bus_id for link in (doc.bus_links or [])],
+    }
+
+
+async def _cleanup_moved_document_files(
+    document_id: int, user_id: Any, rel_path: str | None
+) -> None:
+    """Borra el archivo y el preview de un documento ya borrado de la BD
+    (best-effort, después del commit)."""
+    if rel_path:
+        try:
+            await delete_document_file(rel_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "No pude borrar el archivo del documento movido %s: %s", document_id, exc
+            )
+    try:
+        await delete_preview_pdf(document_id, user_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "No pude borrar el preview del documento movido %s: %s", document_id, exc
+        )
+
+
+@router.post(
+    "/from-document/{document_id}",
+    response_model=InvoiceMoveResult,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def move_document_to_invoices(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    force: bool = Query(
+        False,
+        description="Mover aunque el mismo archivo ya esté archivado en Facturas",
+    ),
+    remove_source: bool = Query(
+        False,
+        description=(
+            "Si el mismo archivo ya está en Facturas: quitar el documento y "
+            "guardar su vencimiento/carpeta/buses en esa factura"
+        ),
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> InvoiceMoveResult:
+    """Mueve un Documento de la biblioteca a Facturas, sin volver a subirlo.
+
+    Copia los bytes guardados a una factura nueva (archivada), corre el OCR y
+    borra el documento — todo en una sola transacción. El archivo viejo y su
+    preview se borran después del commit (best-effort).
+
+    Si el mismo archivo (hash) ya está archivado en Facturas y no se pasó
+    `force`, no se toca nada: devuelve `duplicate_of` y el documento queda
+    (el cliente pregunta si quitarlo de Documentos). Con `remove_source=true`
+    se borra el documento y sus datos quedan guardados en esa factura.
+
+    Una segunda llamada con el mismo id da 404 (ya se movió); el cliente puede
+    ubicar el archivo con GET /api/library/locate?sha256=...
+    """
+    # FOR UPDATE: el OCR corre dentro de este request (~5-15 s). Si el celular
+    # tira timeout y el usuario reintenta, el segundo request espera acá y, al
+    # terminar el primero, ya no encuentra el documento (404 → el cliente lo
+    # ubica con /locate) en vez de crear una SEGUNDA factura idéntica.
+    # bus_links se carga ya (en async no se puede leer perezoso después).
+    doc = (
+        await db.execute(
+            select(Document)
+            .where(Document.id == document_id)
+            .options(selectinload(Document.bus_links))
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if doc is None or doc.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+
+    # Nombre de archivo de la factura = nombre del documento + extensión, así el
+    # nombre sobrevive si después se devuelve a Documentos.
+    invoice_filename = invoice_filename_from_document(doc.name, doc.file_extension)
+    try:
+        file_kind = _file_kind_from_mime(doc.file_mime or "", invoice_filename)
+    except InvoiceProcessingError as exc:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "Solo fotos, PDF o XML se pueden pasar a Facturas.",
+        ) from exc
+
+    if not doc.file_path:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "El archivo original ya no está disponible."
+        )
+    try:
+        content = await read_document_bytes(doc.file_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "El archivo original ya no está disponible."
+        ) from exc
+    if not content:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Archivo vacío")
+    if len(content) > INVOICE_MAX_BYTES:
+        raise HTTPException(
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Archivo demasiado grande (máximo {INVOICE_MAX_BYTES // (1024 * 1024)} MB)",
+        )
+
+    sha = doc.file_sha256 or hashlib.sha256(content).hexdigest()
+
+    # Dedupe exacto contra facturas ARCHIVADAS: no se crea nada ni se borra el
+    # documento.
+    if not force:
+        dup = await _find_exact_duplicate(db, user_id=current_user.id, sha=sha)
+        if dup is not None and remove_source:
+            # "Ya está en Facturas, quítalo de Documentos": antes el cliente
+            # hacía un DELETE del documento y se perdían su vencimiento, carpeta
+            # y buses para siempre. Se guardan en la factura existente (si no
+            # traía ya los suyos) para restaurarlos si vuelve a Documentos.
+            raw = dup.raw_extracted if isinstance(dup.raw_extracted, dict) else {}
+            if not isinstance(raw.get("_from_document"), dict):
+                dup.raw_extracted = {**raw, "_from_document": _document_restore_meta(doc)}
+            source_document_id = doc.id
+            source_user_id = doc.user_id
+            old_rel_path = doc.file_path
+            await db.delete(doc)
+            await db.commit()
+            await db.refresh(dup)
+            await _cleanup_moved_document_files(
+                source_document_id, source_user_id, old_rel_path
+            )
+            enriched = (await _enrich_invoices_with_linked_fecha(db, [dup]))[0]
+            return InvoiceMoveResult(
+                invoice=enriched,
+                duplicate_of=enriched,
+                source_document_id=source_document_id,
+            )
+        if dup is not None:
+            enriched = (await _enrich_invoices_with_linked_fecha(db, [dup]))[0]
+            return InvoiceMoveResult(
+                invoice=None,
+                duplicate_of=enriched,
+                source_document_id=doc.id,
+            )
+
+    # Los documentos suben muchas veces con MIME genérico (octet-stream): para
+    # el OCR usamos el de la extensión.
+    effective_mime = doc.file_mime or ""
+    if not effective_mime or effective_mime == "application/octet-stream":
+        effective_mime = (
+            mimetypes.guess_type(invoice_filename)[0] or _DEFAULT_MIME[file_kind]
+        )
+
+    source_document_id = doc.id
+    source_user_id = doc.user_id
+    old_rel_path = doc.file_path
+    new_rel_path: str | None = None
+    warning: str | None = None
+    extracted: dict[str, Any] = {}
+    try:
+        # La factura nace ARCHIVADA: el usuario eligió moverla a Facturas.
+        # Los scopes compartidos (varios/todos los buses) quedan sin bus.
+        invoice = Invoice(
+            user_id=current_user.id,
+            file_path="",
+            file_mime=effective_mime[:80],
+            file_kind=InvoiceFileKind(file_kind),
+            file_size_bytes=len(content),
+            original_filename=invoice_filename,
+            file_sha256=sha,
+            kind=InvoiceKind.INDETERMINADO,
+            moneda="PEN",
+            guardada=True,
+            bus_id=doc.bus_id if doc.scope == DocumentScope.UN_BUS else None,
+            notes=doc.description,
+        )
+        db.add(invoice)
+        await db.flush()  # asigna invoice.id
+
+        new_rel_path = await save_invoice_file(
+            user_id=str(current_user.id),
+            invoice_id=invoice.id,
+            content=content,
+            extension=doc.file_extension,
+        )
+        invoice.file_path = new_rel_path
+
+        # OCR best-effort (mismos avisos que el upload).
+        try:
+            extracted = await analyze_invoice(
+                content=content, mime=effective_mime, filename=invoice_filename
+            )
+        except InvoiceProcessingError as exc:
+            warning = (
+                f"No pude leer la factura automáticamente ({exc}). Guardé el archivo; "
+                "puedes completar los datos a mano."
+            )
+            logger.warning("OCR de factura falló (id=%s): %s", invoice.id, exc)
+        except Exception as exc:  # noqa: BLE001
+            warning = (
+                f"Error inesperado leyendo la factura ({exc}). Guardé el archivo; "
+                "puedes completar los datos a mano."
+            )
+            logger.exception("OCR de factura crasheó (id=%s)", invoice.id)
+
+        if extracted:
+            _apply_extracted_to_invoice(invoice, extracted)
+            await _resolve_invoice_kind(db, invoice, extracted, current_user.id)
+
+        # Lo que Invoice no tiene (vencimiento puesto a mano, carpeta, buses
+        # compartidos) se guarda aparte para RESTAURARLO si el usuario la
+        # devuelve a Documentos: si no, "cambiar de tipo" no era reversible y
+        # el aviso del SOAT se perdía para siempre. Va DESPUÉS del OCR (que
+        # reescribe raw_extracted) y como dict NUEVO para que el JSON se guarde.
+        invoice.raw_extracted = {
+            **(invoice.raw_extracted if isinstance(invoice.raw_extracted, dict) else {}),
+            "_from_document": _document_restore_meta(doc),
+        }
+
+        # Borrar el documento en la MISMA transacción. document_buses y las
+        # notificaciones de vencimiento se van por cascade.
+        await db.delete(doc)
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo mover el documento %s a Facturas", document_id)
+        await db.rollback()
+        if new_rel_path:
+            try:
+                await delete_invoice_file(new_rel_path)
+            except Exception as cleanup_exc:  # noqa: BLE001
+                logger.warning(
+                    "No pude borrar el archivo nuevo %s: %s", new_rel_path, cleanup_exc
+                )
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "No se pudo mover el documento. Inténtalo de nuevo.",
+        ) from exc
+
+    await db.refresh(invoice)
+
+    await _cleanup_moved_document_files(source_document_id, source_user_id, old_rel_path)
+
+    semantic_dupes = await _find_semantic_duplicates(db, invoice)
+
+    return InvoiceMoveResult(
+        invoice=InvoiceRead.model_validate(invoice),
+        extracted=extracted,
+        needs_date=invoice.fecha_factura is None,
+        needs_bus=invoice.bus_id is None,
+        sugerencia_categoria=extracted.get("sugerencia_categoria"),
+        notas_ocr=extracted.get("notas_ocr"),
+        warning=warning,
+        possible_duplicates=[
+            InvoiceRead.model_validate(d) for d in semantic_dupes
+        ],
+        source_document_id=source_document_id,
+    )
 
 
 # ──────────── Vincular una factura YA SUBIDA (sin registro) a un gasto/ingreso ────────────

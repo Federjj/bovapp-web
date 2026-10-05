@@ -1,16 +1,18 @@
 /** Modal de detalle de documento: preview + edit + delete (Fase 10.2). */
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Download,
   ExternalLink,
   Loader2,
   Pencil,
+  Receipt,
   Save,
   Trash2,
   X,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, apiErrorMessage } from "@/lib/api";
 import type { Bus, Folder, LibraryDocument } from "@/lib/types";
 import { Button, IconButton, ModalShell } from "@/components/ui";
 import Tooltip from "@/components/Tooltip";
@@ -25,6 +27,12 @@ import {
   isImageExtension,
   isPdfExtension,
 } from "./shared";
+
+/** Extensiones que el módulo Facturas sabe leer (foto, PDF o XML). Coinciden
+ * con `is_invoice_compatible` del backend (`services/reclassify.py`). */
+const INVOICE_COMPATIBLE_EXTS = new Set([
+  "pdf", "jpg", "jpeg", "png", "webp", "heic", "xml",
+]);
 
 export default function DocumentDetailModal({
   document,
@@ -105,6 +113,68 @@ export default function DocumentDetailModal({
     deleteMutation.mutate();
   };
 
+  // ─── Mover a Facturas ───
+  // El backend copia el archivo, lee el comprobante (OCR, unos segundos) y
+  // borra el documento. Si ya estaba en Facturas, no mueve nada y avisa.
+  const navigate = useNavigate();
+  const [notice, setNotice] = useState<string | null>(null);
+  const canMoveToInvoices = INVOICE_COMPATIBLE_EXTS.has(
+    document.file_extension.toLowerCase()
+  );
+
+  const goToInvoices = () => {
+    queryClient.invalidateQueries({ queryKey: ["library", "documents"] });
+    queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    // Los avisos de vencimiento del documento se borran con él.
+    queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    queryClient.invalidateQueries({ queryKey: ["notification-counts"] });
+    onClose();
+    navigate("/invoices");
+  };
+
+  const moveMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.moveDocumentToInvoices(document.id);
+      if (res.invoice == null && res.duplicate_of) {
+        // Ya estaba en Facturas: el documento sigue acá. Preguntamos si
+        // quitarlo de Documentos para no tenerlo dos veces.
+        if (!window.confirm("Ya está en Facturas. ¿Quitarlo de Documentos?")) {
+          return "kept" as const;
+        }
+        // El backend lo quita de Documentos y guarda su vencimiento, carpeta
+        // y buses en esa factura (un DELETE los perdía para siempre).
+        await api.moveDocumentToInvoices(document.id, false, true);
+      }
+      return "moved" as const;
+    },
+    onSuccess: (outcome) => {
+      if (outcome === "kept") {
+        setNotice("No se movió nada: este archivo ya está en Facturas.");
+        return;
+      }
+      goToInvoices();
+    },
+    onError: (e: Error) => setError(apiErrorMessage(e)),
+  });
+
+  const handleMoveToInvoices = () => {
+    // Si tiene vencimiento, avisamos que el aviso se pausa mientras esté en
+    // Facturas (el backend lo guarda y lo restaura si vuelve a Documentos).
+    const vencNote = document.fecha_vencimiento
+      ? " Mientras esté en Facturas no recibirás el aviso de vencimiento; si lo devuelves a Documentos, se recupera."
+      : "";
+    if (
+      !window.confirm(
+        `¿Mover “${document.name}” a Facturas? Se leerán los datos del comprobante y saldrá de Documentos.${vencNote}`
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    moveMutation.mutate();
+  };
+
   const fileUrl = api.documentFileUrl(document.id);
   const badge = expiryBadge(document.fecha_vencimiento);
   const { Icon, color } = iconForExtension(document.file_extension);
@@ -156,8 +226,15 @@ export default function DocumentDetailModal({
     window.open(fileUrl, "_blank", "noopener,noreferrer");
   };
 
+  // Mientras se mueve a Facturas (OCR, 5-15 s) no se cierra: si no, al
+  // terminar aparecería un confirm o una navegación "de la nada".
+  const guardedClose = () => {
+    if (moveMutation.isPending) return;
+    onClose();
+  };
+
   return (
-    <ModalShell open={true} onClose={onClose} zIndex={50}>
+    <ModalShell open={true} onClose={guardedClose} zIndex={50}>
       {/* Modal responsive (Fase 13.4.J):
             - En desktop: 1000px ancho × 90vh alto, body split preview/meta.
             - En mobile: ocupa casi todo el viewport (95vw × 95vh) y el body
@@ -226,7 +303,7 @@ export default function DocumentDetailModal({
               </button>
             </Tooltip>
             <Tooltip label="Cerrar" side="bottom">
-              <IconButton icon={<X size={17} />} onClick={onClose} ariaLabel="Cerrar" />
+              <IconButton icon={<X size={17} />} onClick={guardedClose} ariaLabel="Cerrar" />
             </Tooltip>
           </div>
         </div>
@@ -256,6 +333,8 @@ export default function DocumentDetailModal({
                 onEdit={() => setEditing(true)}
                 onDelete={handleDelete}
                 deletePending={deleteMutation.isPending}
+                onMoveToInvoices={canMoveToInvoices ? handleMoveToInvoices : null}
+                movePending={moveMutation.isPending}
               />
             ) : (
               <EditForm
@@ -293,6 +372,11 @@ export default function DocumentDetailModal({
             {error && (
               <div className="bg-not-worked-bg/60 border border-not-worked/30 text-not-worked-strong rounded-md p-3 text-[13px]">
                 {error}
+              </div>
+            )}
+            {notice && (
+              <div className="bg-surface-2 border border-line rounded-md p-3 text-[13px] text-fg-2">
+                {notice}
               </div>
             )}
           </div>
@@ -513,7 +597,7 @@ function TextPreview({
       <div className="text-center flex flex-col items-center gap-3 p-8">
         <Icon size={60} className={color} />
         <div className="text-sm text-fg-2 max-w-xs">
-          No pudimos extraer texto de este archivo. Descargalo para verlo en su
+          No pudimos extraer texto de este archivo. Descárgalo para verlo en su
           aplicación original.
         </div>
       </div>
@@ -540,6 +624,8 @@ function ReadOnlyMeta({
   onEdit,
   onDelete,
   deletePending,
+  onMoveToInvoices,
+  movePending,
 }: {
   document: LibraryDocument;
   folderName: string;
@@ -547,6 +633,9 @@ function ReadOnlyMeta({
   onEdit: () => void;
   onDelete: () => void;
   deletePending: boolean;
+  /** null = el archivo no se puede pasar a Facturas (DOCX, XLSX…). */
+  onMoveToInvoices: (() => void) | null;
+  movePending: boolean;
 }) {
   let busesLabel: string | null = null;
   if (document.scope === "todos_los_buses") {
@@ -592,10 +681,27 @@ function ReadOnlyMeta({
         >
           Editar datos
         </Button>
+        {onMoveToInvoices && (
+          <Button
+            variant="secondary"
+            icon={
+              movePending ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Receipt size={14} />
+              )
+            }
+            onClick={onMoveToInvoices}
+            disabled={movePending || deletePending}
+            className="w-full justify-center"
+          >
+            {movePending ? "Moviendo a Facturas…" : "Mover a Facturas"}
+          </Button>
+        )}
         <button
           type="button"
           onClick={onDelete}
-          disabled={deletePending}
+          disabled={deletePending || movePending}
           className="inline-flex items-center justify-center gap-2 px-4 h-10 rounded-md font-semibold text-sm text-not-worked-strong hover:bg-not-worked-bg disabled:opacity-40 transition-colors"
         >
           {deletePending ? (

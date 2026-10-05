@@ -19,6 +19,7 @@ import type {
   DashboardInsight,
   DashboardYearOverYear,
   DocumentListFilters,
+  DocumentMoveResult,
   DocumentUpdate,
   Expense,
   ExpenseCreate,
@@ -36,10 +37,14 @@ import type {
   Invoice,
   InvoiceAttachResult,
   InvoiceListFilters,
+  InvoiceMoveResult,
   InvoiceUpdate,
   InvoiceUploadResult,
   LibraryDocument,
   LoginRequest,
+  MoveConflict,
+  MoveInvoiceToDocumentsInput,
+  MoveInvoiceToDocumentsResult,
   Notification,
   NotificationCounts,
   NotificationListFilters,
@@ -125,6 +130,24 @@ async function httpForm<T>(path: string, formData: FormData, method = "POST"): P
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+/** Texto legible de un error de la API. Los errores de `http()` vienen como
+ * `"415 Unsupported Media Type: {"detail":"..."}"`; si el `detail` es un
+ * texto, devolvemos solo eso. Si no, el mensaje tal cual. */
+export function apiErrorMessage(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  const start = msg.indexOf("{");
+  if (start >= 0) {
+    try {
+      const detail = JSON.parse(msg.slice(start))?.detail;
+      if (typeof detail === "string" && detail.trim()) return detail;
+      if (typeof detail?.message === "string") return detail.message;
+    } catch {
+      /* no era JSON: devolvemos el mensaje original */
+    }
+  }
+  return msg;
 }
 
 export const api = {
@@ -475,6 +498,60 @@ export const api = {
     }),
   /** URL absoluta del archivo original (img src / iframe). Sirve con cookies. */
   invoiceFileUrl: (id: number) => `${API_BASE}/invoices/${id}/file`,
+  /** Mueve un documento de la biblioteca a Facturas: el backend copia el
+   * archivo, lee el comprobante (OCR, ~5–15 s) y borra el documento. Si el
+   * archivo ya estaba en Facturas, `invoice` viene null + `duplicate_of` y el
+   * documento NO se borra (`force=true` lo mueve igual). */
+  /** `removeSource`: si ya está en Facturas, quita el documento y guarda su
+   *  vencimiento/carpeta/buses en esa factura (para restaurarlos al volver). */
+  moveDocumentToInvoices: (id: number, force = false, removeSource = false) =>
+    http<InvoiceMoveResult>(
+      `/invoices/from-document/${id}?force=${force}&remove_source=${removeSource}`,
+      { method: "POST" },
+    ),
+  /**
+   * Mueve una factura a Documentos (el backend copia el archivo y borra la
+   * factura). Si la factura está registrada como gasto/ingreso y no se pasa
+   * `linked`, o si el archivo ya está en Documentos, el backend responde 409:
+   * devolvemos `{ kind: "conflict", conflict }` para que el caller pregunte y
+   * reintente (igual que `uploadDocument`).
+   */
+  moveInvoiceToDocuments: async (
+    id: number,
+    body: MoveInvoiceToDocumentsInput = {},
+  ): Promise<MoveInvoiceToDocumentsResult> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const csrf = getCsrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+    const res = await fetch(`${API_BASE}/library/documents/from-invoice/${id}`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) {
+      triggerUnauthorized();
+      throw new Error("401 Sin sesión");
+    }
+    if (res.status === 409) {
+      const payload = await res.json().catch(() => null);
+      const conflict = (payload?.detail ?? payload) as MoveConflict | null;
+      if (
+        conflict &&
+        (conflict.error === "linked_movement" || conflict.error === "duplicate")
+      ) {
+        return { kind: "conflict", conflict };
+      }
+      // 409 con otra forma: tratamos como error normal.
+      throw new Error(`409 ${JSON.stringify(payload)}`);
+    }
+    if (!res.ok) {
+      const detail = await res.text().catch(() => res.statusText);
+      throw new Error(`${res.status} ${res.statusText}: ${detail}`);
+    }
+    const result = (await res.json()) as DocumentMoveResult;
+    return { kind: "ok", result };
+  },
 
   // ─── Módulo Documentos / biblioteca (Fase 10.1 + 10.2) ───
   /**

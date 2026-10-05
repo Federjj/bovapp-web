@@ -647,6 +647,14 @@ export interface InvoiceAttachResult {
   duplicate_of: Invoice | null;
 }
 
+/** Respuesta de mover un documento a Facturas
+ * (`POST /api/invoices/from-document/{id}`). Igual que el upload + el id del
+ * documento de origen. Si el archivo ya estaba en Facturas, `invoice` viene
+ * null, `duplicate_of` trae la existente y el documento NO se borró. */
+export interface InvoiceMoveResult extends InvoiceUploadResult {
+  source_document_id: number;
+}
+
 export interface InvoiceUpdate {
   kind?: InvoiceKind;
   emisor_razon_social?: string | null;
@@ -811,6 +819,43 @@ export type UploadOnConflict = "auto_rename" | "replace";
 export type UploadDocumentResult =
   | { kind: "ok"; document: LibraryDocument }
   | { kind: "conflict"; conflict: UploadNameConflict };
+
+/** Respuesta de mover una factura a Documentos
+ * (`POST /api/library/documents/from-invoice/{id}`). */
+export interface DocumentMoveResult {
+  document: LibraryDocument;
+  source_invoice_id: number;
+}
+
+/** 409 al mover una factura a Documentos:
+ *   - `linked_movement`: está registrada como gasto/ingreso; hay que elegir
+ *     si ese movimiento se mantiene (`keep`) o se borra (`delete`).
+ *   - `duplicate`: el mismo archivo ya está en Documentos. */
+export interface MoveConflict {
+  error: "linked_movement" | "duplicate";
+  message: string;
+  movement_kind?: "gasto" | "ingreso";
+  expense_id?: number | null;
+  extra_income_id?: number | null;
+  /** YYYY-MM-DD del gasto/ingreso vinculado. */
+  fecha?: string | null;
+  /** Monto del gasto/ingreso vinculado ("150.00"). */
+  monto?: string | null;
+  existing_document_id?: number;
+  existing_name?: string;
+}
+
+/** Body opcional de `moveInvoiceToDocuments`. */
+export interface MoveInvoiceToDocumentsInput {
+  name?: string;
+  folder_id?: number | null;
+  linked?: "keep" | "delete";
+  force?: boolean;
+}
+
+export type MoveInvoiceToDocumentsResult =
+  | { kind: "ok"; result: DocumentMoveResult }
+  | { kind: "conflict"; conflict: MoveConflict };
 
 /** Resumen del contenido de una carpeta — usado por el diálogo de
  * confirmación antes de borrar (advertimos cuánto se va a borrar). */

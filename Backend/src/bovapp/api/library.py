@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, delete as sa_delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,16 +29,22 @@ from bovapp.models import (
     Document,
     DocumentBus,
     DocumentScope,
+    Expense,
+    ExtraIncome,
     Folder,
+    Invoice,
     User,
 )
 from bovapp.schemas.document import (
     DocumentBusShare,
+    DocumentMoveResult,
     DocumentRead,
     DocumentUpdate,
     FolderCreate,
     FolderRead,
     FolderUpdate,
+    InvoiceToDocumentRequest,
+    LocateResult,
 )
 from bovapp.services.auth import get_current_user, require_csrf
 from bovapp.services.document_expiry_extractor import schedule_expiry_extraction
@@ -56,6 +62,13 @@ from bovapp.services.documents_storage import (
     save_document_file,
     stream_document,
 )
+from bovapp.services.invoices import delete_invoice_file, read_invoice_bytes
+from bovapp.services.reclassify import (
+    DOCUMENT_NAME_MAX,
+    document_name_from_invoice,
+    invoice_display_name,
+)
+from bovapp.services.timezone import today_lima
 
 logger = logging.getLogger(__name__)
 
@@ -553,8 +566,7 @@ async def list_documents(
     if vence_despues is not None:
         stmt = stmt.where(Document.fecha_vencimiento >= vence_despues)
     if vencidos is True:
-        from datetime import date as _date
-        stmt = stmt.where(Document.fecha_vencimiento < _date.today())
+        stmt = stmt.where(Document.fecha_vencimiento < today_lima())
 
     if parsed_bus_ids is not None:
         # Docs que tocan esos buses: UN_BUS directo, o asociado vía
@@ -949,6 +961,14 @@ async def upload_document(
                 source_rel_path=doc.file_path,
                 extension=doc.file_extension,
             )
+            # Archivo nuevo (típicamente un SOAT/RT renovado) sin vencimiento
+            # puesto a mano → leerlo del archivo NUEVO, igual que una subida
+            # normal. Antes el reemplazo dejaba el documento sin fecha y sin
+            # aviso hasta que (con suerte) pasara el scheduler de 6 h.
+            if doc.fecha_vencimiento is None and (
+                doc.extracted_text or doc.file_extension == "pdf"
+            ):
+                schedule_expiry_extraction(doc.id)
             return await _document_to_read(db, current_user, doc)
 
     # ── Flujo normal de creación (no había conflicto, o auto_rename ya resolvió) ──
@@ -1005,7 +1025,11 @@ async def upload_document(
     # Auto-detectar fecha de vencimiento con LLM si el usuario no la puso y el
     # documento tiene texto extraído (Fase 10.4.5). Fire-and-forget — el LLM
     # tarda 1-3s y no queremos bloquear la respuesta del upload.
-    if doc.fecha_vencimiento is None and doc.extracted_text:
+    # Los PDF sin texto (escaneos del celular, solo imagen) también entran:
+    # try_auto_set_expiry les hace OCR con Vision.
+    if doc.fecha_vencimiento is None and (
+        doc.extracted_text or doc.file_extension == "pdf"
+    ):
         schedule_expiry_extraction(doc.id)
 
     return await _document_to_read(db, current_user, doc)
@@ -1129,6 +1153,381 @@ async def delete_document(
         )
     await db.delete(doc)
     await db.commit()
+
+
+# ─────────────────── Mover una factura a Documentos ───────────────────
+
+
+@router.post(
+    "/documents/from-invoice/{invoice_id}",
+    response_model=DocumentMoveResult,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def move_invoice_to_documents(
+    invoice_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    payload: InvoiceToDocumentRequest = Body(default_factory=InvoiceToDocumentRequest),
+    db: AsyncSession = Depends(get_db),
+) -> DocumentMoveResult:
+    """Mueve una factura (archivada o borrador) a Documentos, sin volver a
+    subirla: copia los bytes guardados a un Documento nuevo y borra la factura,
+    todo en una sola transacción. El archivo viejo se borra después del commit.
+
+    Conflictos (409, `detail` con `error`):
+      - `linked_movement`: la factura está registrada como gasto/ingreso y no
+        se mandó `linked`. El cliente pregunta y reintenta con `keep` (el
+        movimiento queda sin comprobante) o `delete` (se borra el movimiento;
+        si es un gasto compartido, se borra para todos los buses).
+      - `duplicate`: el mismo archivo ya está en Documentos (salvo `force`).
+    """
+    # FOR UPDATE: si el celular reintenta mientras este request sigue vivo, el
+    # segundo espera y luego da 404 (ya movida) en vez de crear otro Documento.
+    invoice = (
+        await db.execute(
+            select(Invoice).where(Invoice.id == invoice_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if invoice is None or invoice.user_id != current_user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Factura no encontrada")
+
+    # Si esta factura vino de Documentos, recuperamos lo que Invoice no guarda
+    # (vencimiento, carpeta, buses compartidos) — ver move_document_to_invoices.
+    raw_meta = invoice.raw_extracted if isinstance(invoice.raw_extracted, dict) else {}
+    from_doc = raw_meta.get("_from_document")
+    if not isinstance(from_doc, dict):
+        from_doc = {}
+
+    # 1) ¿Está registrada como gasto/ingreso? Hay que decidir qué pasa con eso.
+    linked_expense: Expense | None = None
+    linked_income: ExtraIncome | None = None
+    if invoice.expense_id is not None:
+        exp = await db.get(Expense, invoice.expense_id)
+        if exp is not None and exp.user_id == current_user.id:
+            linked_expense = exp
+    if invoice.extra_income_id is not None:
+        inc = await db.get(ExtraIncome, invoice.extra_income_id)
+        if inc is not None and inc.user_id == current_user.id:
+            linked_income = inc
+
+    is_linked = invoice.expense_id is not None or invoice.extra_income_id is not None
+    if is_linked and payload.linked is None:
+        movement_kind = "gasto" if invoice.expense_id is not None else "ingreso"
+        movement = linked_expense if movement_kind == "gasto" else linked_income
+        fecha = movement.fecha if movement is not None else None
+        monto_txt = f"{movement.monto:.2f}" if movement is not None else None
+        detalle = ""
+        if fecha is not None:
+            detalle += f" del {fecha.strftime('%d/%m/%Y')}"
+        if monto_txt is not None:
+            detalle += f" (S/ {monto_txt})"
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "error": "linked_movement",
+                "message": (
+                    f"Esta factura está registrada como {movement_kind}{detalle}. "
+                    f"¿Qué hacemos con ese {movement_kind}?"
+                ),
+                "movement_kind": movement_kind,
+                "expense_id": invoice.expense_id,
+                "extra_income_id": invoice.extra_income_id,
+                "fecha": fecha.isoformat() if fecha is not None else None,
+                "monto": monto_txt,
+            },
+        )
+
+    # 2) Carpeta destino (null = raíz).
+    target_folder_id = payload.folder_id
+    if payload.folder_id is not None:
+        folder = await db.get(Folder, payload.folder_id)
+        if folder is None or folder.user_id != current_user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Carpeta no encontrada")
+    elif isinstance(from_doc.get("folder_id"), int):
+        # Vuelve a la carpeta donde estaba, si todavía existe y es suya.
+        prev_folder = await db.get(Folder, from_doc["folder_id"])
+        if prev_folder is not None and prev_folder.user_id == current_user.id:
+            target_folder_id = prev_folder.id
+
+    # Vencimiento que tenía como Documento (p. ej. puesto a mano).
+    restored_vencimiento: date | None = None
+    if isinstance(from_doc.get("fecha_vencimiento"), str):
+        try:
+            restored_vencimiento = date.fromisoformat(from_doc["fecha_vencimiento"])
+        except ValueError:
+            restored_vencimiento = None
+
+    # Buses compartidos (varios/todos) que tenía como Documento. Solo si la
+    # factura no quedó asignada a UN bus mientras estuvo en Facturas (esa
+    # elección es más nueva y gana). Se filtran los buses que ya no son suyos.
+    restored_scope: DocumentScope | None = None
+    restored_bus_ids: list[int] = []
+    prev_scope = from_doc.get("scope")
+    if invoice.bus_id is None and prev_scope in (
+        DocumentScope.VARIOS_BUSES.value, DocumentScope.TODOS_LOS_BUSES.value,
+    ):
+        wanted = [b for b in (from_doc.get("bus_ids") or []) if isinstance(b, int)]
+        if wanted:
+            owned = (
+                await db.execute(
+                    select(Bus.id)
+                    .where(Bus.user_id == current_user.id)
+                    .where(Bus.id.in_(wanted))
+                )
+            ).scalars().all()
+            restored_bus_ids = [b for b in wanted if b in set(owned)]
+        if restored_bus_ids:
+            restored_scope = DocumentScope(prev_scope)
+
+    # 3) Bytes del archivo guardado.
+    if not invoice.file_path:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "El archivo original ya no está disponible."
+        )
+    try:
+        content = await read_invoice_bytes(invoice.file_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "El archivo original ya no está disponible."
+        ) from exc
+    if not content:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Archivo vacío")
+
+    # 4) Dedupe exacto: ¿el mismo archivo ya está en Documentos?
+    sha = invoice.file_sha256 or hashlib.sha256(content).hexdigest()
+    if not payload.force:
+        existing_doc = (
+            await db.execute(
+                select(Document)
+                .where(Document.user_id == current_user.id)
+                .where(Document.file_sha256 == sha)
+                .order_by(Document.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing_doc is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                detail={
+                    "error": "duplicate",
+                    "message": f"Ya está en Documentos como “{existing_doc.name}”.",
+                    "existing_document_id": existing_doc.id,
+                    "existing_name": existing_doc.name,
+                },
+            )
+
+    # 5) Nombre: el que mandó el cliente, o uno armado con el archivo/comprobante.
+    #    Si choca con otro documento de la carpeta → "X (1)", "X (2)"...
+    requested_name = (payload.name or "").strip()
+    # El nombre que tenía como documento (si vino de Documentos) gana sobre el
+    # del archivo: "RT 15/03/2026" no sobrevive como nombre de archivo.
+    previous_name = from_doc.get("name")
+    previous_name = previous_name.strip() if isinstance(previous_name, str) else ""
+    base_name = (
+        requested_name
+        or previous_name
+        or document_name_from_invoice(
+            invoice.original_filename,
+            invoice.emisor_razon_social,
+            invoice.serie,
+            invoice.numero,
+            invoice.id,
+        )
+    )[:DOCUMENT_NAME_MAX].strip()
+    final_name = base_name
+    taken = await _find_document_by_name(
+        user_id=current_user.id, folder_id=target_folder_id, name=base_name, db=db
+    )
+    if taken is not None:
+        final_name = await _find_available_name(
+            user_id=current_user.id,
+            folder_id=target_folder_id,
+            base_name=base_name,
+            db=db,
+        )
+        if len(final_name) > DOCUMENT_NAME_MAX:
+            # Dejamos espacio para el sufijo " (N)".
+            final_name = await _find_available_name(
+                user_id=current_user.id,
+                folder_id=target_folder_id,
+                base_name=base_name[: DOCUMENT_NAME_MAX - 10].rstrip(),
+                db=db,
+            )
+
+    # 6) Extensión y texto (para Sia y para detectar el vencimiento).
+    ext = normalize_extension(invoice.original_filename or "", invoice.file_mime)
+    if ext == "bin" or len(ext) > 10:
+        stored_ext = Path(invoice.file_path).suffix.lstrip(".").lower()
+        ext = stored_ext if stored_ext and len(stored_ext) <= 10 else "bin"
+    extracted_text = extract_text_from_document(content, extension=ext)
+    if not extracted_text:
+        raw = invoice.raw_extracted if isinstance(invoice.raw_extracted, dict) else {}
+        raw_text = raw.get("raw_text")
+        if isinstance(raw_text, str) and raw_text.strip():
+            extracted_text = raw_text.strip()
+
+    source_invoice_id = invoice.id
+    old_rel_path = invoice.file_path
+    new_rel_path: str | None = None
+    try:
+        doc = Document(
+            user_id=current_user.id,
+            folder_id=target_folder_id,
+            name=final_name,
+            description=invoice.notes or invoice.descripcion,
+            file_path="",  # se setea apenas tengamos el id
+            file_mime=(invoice.file_mime or "application/octet-stream")[:80],
+            file_extension=ext,
+            file_size_bytes=len(content),
+            original_filename=(invoice.original_filename or f"{final_name}.{ext}")[:255],
+            file_sha256=sha,
+            extracted_text=extracted_text,
+            fecha_vencimiento=restored_vencimiento,
+            scope=(
+                restored_scope
+                or (
+                    DocumentScope.UN_BUS
+                    if invoice.bus_id is not None
+                    else DocumentScope.GENERAL
+                )
+            ),
+            bus_id=invoice.bus_id if restored_scope is None else None,
+        )
+        db.add(doc)
+        await db.flush()
+        new_doc_id = doc.id
+        for bid in restored_bus_ids if restored_scope is not None else []:
+            db.add(DocumentBus(document_id=doc.id, bus_id=bid))
+
+        new_rel_path = await save_document_file(
+            user_id=str(current_user.id),
+            document_id=doc.id,
+            content=content,
+            extension=ext,
+        )
+        doc.file_path = new_rel_path
+
+        # Igual que DELETE /api/invoices/{id}?delete_linked=true.
+        if payload.linked == "delete":
+            if linked_expense is not None:
+                await db.delete(linked_expense)
+            if linked_income is not None:
+                await db.delete(linked_income)
+
+        await db.delete(invoice)
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("No se pudo mover la factura %s a Documentos", invoice_id)
+        await db.rollback()
+        if new_rel_path:
+            try:
+                await delete_document_file(new_rel_path)
+            except Exception as cleanup_exc:  # noqa: BLE001
+                logger.warning(
+                    "No pude borrar el archivo nuevo %s: %s", new_rel_path, cleanup_exc
+                )
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "No se pudo mover la factura. Inténtalo de nuevo.",
+        ) from exc
+
+    # Borrar el archivo de la factura después del commit (best-effort).
+    if old_rel_path:
+        try:
+            await delete_invoice_file(old_rel_path)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "No pude borrar el archivo de la factura movida %s: %s",
+                source_invoice_id, exc,
+            )
+
+    # Recargar con bus_links para serializar (igual que upload_document).
+    doc = (
+        await db.execute(
+            select(Document)
+            .where(Document.id == new_doc_id)
+            .options(selectinload(Document.bus_links))
+        )
+    ).scalar_one()
+
+    schedule_preview_generation(
+        document_id=doc.id,
+        user_id=doc.user_id,
+        source_rel_path=doc.file_path,
+        extension=doc.file_extension,
+    )
+    if doc.fecha_vencimiento is None and (
+        doc.extracted_text or doc.file_extension == "pdf"
+    ):
+        schedule_expiry_extraction(doc.id)
+
+    return DocumentMoveResult(
+        document=await _document_to_read(db, current_user, doc),
+        source_invoice_id=source_invoice_id,
+    )
+
+
+# ─────────────────── Ubicar un archivo por su hash ───────────────────
+
+
+@router.get("/locate", response_model=LocateResult)
+async def locate_file(
+    current_user: Annotated[User, Depends(get_current_user)],
+    sha256: str = Query(
+        ...,
+        pattern="^[0-9a-f]{64}$",
+        description="SHA-256 de los bytes del archivo (hex en minúsculas)",
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> LocateResult:
+    """Dice dónde vive hoy un archivo del usuario: en Facturas o en Documentos.
+
+    Mover entre módulos no cambia los bytes, así que el sha256 sirve para
+    encontrar un archivo que se movió desde otro dispositivo. Busca primero en
+    Facturas (las archivadas antes que los borradores; la más nueva primero) y
+    después en Documentos. Si no está en ningún lado, todo viene null."""
+    inv_row = (
+        await db.execute(
+            select(
+                Invoice.id,
+                Invoice.emisor_razon_social,
+                Invoice.serie,
+                Invoice.numero,
+                Invoice.original_filename,
+                Invoice.guardada,
+            )
+            .where(Invoice.user_id == current_user.id)
+            .where(Invoice.file_sha256 == sha256)
+            .order_by(Invoice.guardada.desc(), Invoice.id.desc())
+            .limit(1)
+        )
+    ).first()
+    if inv_row is not None:
+        return LocateResult(
+            kind="factura",
+            id=inv_row.id,
+            name=invoice_display_name(
+                inv_row.emisor_razon_social,
+                inv_row.serie,
+                inv_row.numero,
+                inv_row.original_filename,
+            ),
+            guardada=bool(inv_row.guardada),
+        )
+
+    doc_row = (
+        await db.execute(
+            select(Document.id, Document.name)
+            .where(Document.user_id == current_user.id)
+            .where(Document.file_sha256 == sha256)
+            .order_by(Document.id.desc())
+            .limit(1)
+        )
+    ).first()
+    if doc_row is not None:
+        return LocateResult(kind="documento", id=doc_row.id, name=doc_row.name)
+
+    return LocateResult()
 
 
 # ─────────────────────── helpers ───────────────────────
