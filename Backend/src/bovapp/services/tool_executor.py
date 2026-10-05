@@ -13,6 +13,8 @@ Las descripciones de las tools (qué hacen, qué args aceptan) están en
 from __future__ import annotations
 
 import calendar as cal
+import logging
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Awaitable, Callable
@@ -39,6 +41,12 @@ from bovapp.models import (
     Tarifa,
 )
 from bovapp.services.auth import DEFAULT_USER_ID
+from bovapp.services.timezone import today_lima
+
+# Se usaba en los fallbacks de Vision (análisis de PDFs/imágenes) sin estar
+# definido: cuando una página fallaba, el NameError tumbaba toda la lectura en
+# vez de seguir con las demás.
+logger = logging.getLogger(__name__)
 
 INFINITY = date(2100, 12, 31)
 
@@ -194,6 +202,8 @@ async def _resolve_bus_shares(
                 parte = Decimal(str(parte_raw))
             except Exception:
                 return None, f"monto_parte inválido para bus '{bus.alias}'."
+            if parte <= 0:
+                return None, f"La parte del bus '{bus.alias}' tiene que ser mayor a 0."
         resolved.append((bus.id, parte))
 
     have_partes = [p is not None for _, p in resolved]
@@ -503,7 +513,6 @@ async def _exec_query_dashboard(args: dict, db: AsyncSession, user_id: UUID) -> 
 
 async def _exec_query_projection(args: dict, db: AsyncSession, user_id: UUID) -> dict:
     """Proyecta promedio mensual basado en lookback meses."""
-    from bovapp.services.timezone import today_lima
 
     months_ahead = int(args.get("months_ahead", 3))
     lookback = int(args.get("lookback", 6))
@@ -557,6 +566,49 @@ async def _exec_query_projection(args: dict, db: AsyncSession, user_id: UUID) ->
 # ─────────────────────────── tools: escritura ───────────────────────────
 
 
+_CATEGORY_ACCENTS = str.maketrans("áéíóúü", "aeiouu")
+# Sinónimos claros que el modelo/STT suele mandar fuera del enum.
+_CATEGORY_SYNONYMS = {
+    "gasolina": "combustible",
+    "petroleo": "combustible",
+    "diesel": "combustible",
+    "grifo": "combustible",
+    "llanta": "llantas",
+    "neumatico": "llantas",
+    "neumaticos": "llantas",
+    "repuesto": "repuestos",
+    "soat": "soat_seguro",
+    "seguro": "soat_seguro",
+    "adelanto": "adelanto_sueldo",
+    "adelanto_de_sueldo": "adelanto_sueldo",
+}
+
+
+def _normalize_expense_category(raw: Any) -> ExpenseCategory:
+    """Categoría tolerante a mayúsculas, tildes, plural y sinónimos obvios.
+
+    Antes "peajes" o "Peaje" no matcheaban el enum ("peaje") y caían a
+    "otro": la card salía con la categoría equivocada. Lo que de verdad no se
+    reconoce sigue cayendo a OTRO (sin error, ver comentario en el caller).
+    """
+    s = str(raw or "").strip().lower().translate(_CATEGORY_ACCENTS)
+    s = re.sub(r"[\s\-]+", "_", s)
+    candidates = [s, _CATEGORY_SYNONYMS.get(s)]
+    if s.endswith("es"):
+        candidates.append(s[:-2])
+    if s.endswith("s"):
+        candidates.append(s[:-1])
+    for cand in candidates:
+        if not cand:
+            continue
+        cand = _CATEGORY_SYNONYMS.get(cand, cand)
+        try:
+            return ExpenseCategory(cand)
+        except ValueError:
+            continue
+    return ExpenseCategory.OTRO
+
+
 async def _exec_register_expense(
     args: dict, db: AsyncSession, user_id: UUID, *, dry_run: bool = False
 ) -> dict:
@@ -576,11 +628,7 @@ async def _exec_register_expense(
     # de +10s). Con "otro" el dry_run sale al toque y la card muestra la
     # categoría para que el usuario la corrija si hace falta. Coincide con la
     # regla del prompt ("categoría fuera del enum → otro").
-    raw_categoria = str(args.get("categoria") or "").strip()
-    try:
-        categoria = ExpenseCategory(raw_categoria)
-    except ValueError:
-        categoria = ExpenseCategory.OTRO
+    categoria = _normalize_expense_category(args.get("categoria"))
 
     try:
         monto = Decimal(str(args["monto"]))
@@ -664,7 +712,7 @@ async def _exec_register_expense(
         return {
             "error": (
                 f"El reparto suma S/ {suma} pero el monto del gasto es S/ {monto}. "
-                "Ajustá las partes (o pasa los items sin monto_parte para reparto "
+                "Ajusta las partes (o pasa los items sin monto_parte para reparto "
                 "equitativo)."
             )
         }
@@ -782,6 +830,14 @@ async def _exec_register_extra_income(
         monto = Decimal(str(args["monto"]))
     except Exception:
         return {"error": "monto inválido"}
+    # Igual que en gastos (y que la API web, gt=0): sin monto no se inventa 0.
+    if monto <= 0:
+        return {
+            "error": (
+                "Falta el monto del ingreso (tiene que ser mayor a 0). "
+                "Pregúntale al usuario cuánto fue en vez de registrar S/ 0."
+            )
+        }
 
     if dry_run:
         return {
@@ -923,7 +979,7 @@ async def _exec_set_day_note(args: dict, db: AsyncSession, user_id: UUID) -> dic
     if record is None:
         return {
             "error": (
-                "Ese día no tiene registro todavía. Marcalo primero como "
+                "Ese día no tiene registro todavía. Márcalo primero como "
                 "trabajado/no trabajado (mark_day) y después agrega la nota."
             )
         }
@@ -986,7 +1042,12 @@ async def _exec_change_tarifa(
 
     n_inicio = _parse_date(args["fecha_inicio"])
     n_fin = _parse_date(args["fecha_fin"]) if args.get("fecha_fin") else None
-    nuevo_valor = Decimal(str(args["nuevo_valor"]))
+    try:
+        nuevo_valor = Decimal(str(args["nuevo_valor"]))
+    except Exception:
+        return {"error": "nuevo_valor inválido"}
+    if nuevo_valor <= 0:
+        return {"error": "La tarifa tiene que ser mayor a 0. Pregúntale al usuario cuánto es."}
     if n_fin is not None and n_fin < n_inicio:
         return {"error": "fecha_fin no puede ser anterior a fecha_inicio"}
     # Default = preservar, igual que el endpoint HTTP. Sia puede pasarlo
@@ -1275,7 +1336,7 @@ async def _exec_generate_business_document(
     if result.pdf_error and "pdf" in formats:
         out["pdf_warning"] = (
             f"El PDF no se pudo generar (LibreOffice falló: {result.pdf_error[:200]}). "
-            "Solo el DOCX está disponible. Avisale al usuario que descargue el DOCX y "
+            "Solo el DOCX está disponible. Avísale al usuario que descargue el DOCX y "
             "lo exporte a PDF desde Word si necesita el formato PDF."
         )
     return out
@@ -1447,8 +1508,8 @@ async def _describe_image_with_vision(
     model = getattr(settings, "openai_vision_model", None) or "gpt-4o"
 
     user_prompt = (query or "").strip() or (
-        "Describe en detalle lo que ves en la imagen. Si hay texto, transcribilo "
-        "literalmente. Si es un gráfico, tabla o documento, extraé sus datos "
+        "Describe en detalle lo que ves en la imagen. Si hay texto, transcríbelo "
+        "literalmente. Si es un gráfico, tabla o documento, extrae sus datos "
         "principales. Sé preciso y conciso."
     )
     b64 = base64.b64encode(content).decode("ascii")
@@ -1646,7 +1707,7 @@ async def _exec_analyze_uploaded_pdf(
     Acepta PDF, DOCX, PPTX, XLSX/XLSM, XML o IMAGEN. Para imágenes (JPG/PNG/
     WebP/HEIC/...) pasa los bytes a GPT-4o Vision y devuelve una descripción
     visual en `full_text`. Opcional `query`: prompt específico de visión (solo
-    aplica a imágenes; ej. "extraé el RUC y el monto").
+    aplica a imágenes; ej. "extrae el RUC y el monto").
     """
     from bovapp.services.pdf_uploads import get_file_bytes, get_metadata
 
@@ -1942,7 +2003,7 @@ async def _exec_register_invoice_income(
 ) -> dict:
     """Registra una factura como INGRESO: crea un ExtraIncome y lo vincula.
 
-    Bus es OBLIGATORIO. Si el usuario no lo dio, preguntale antes de llamar."""
+    Bus es OBLIGATORIO. Si el usuario no lo dio, pregúntale antes de llamar."""
     from bovapp.models import Invoice
     from bovapp.services.invoices import register_invoice_as_income
 
@@ -2092,7 +2153,7 @@ async def _exec_list_documents(
 
     if args.get("vencidos"):
         conditions.append(Document.fecha_vencimiento.is_not(None))
-        conditions.append(Document.fecha_vencimiento < date.today())
+        conditions.append(Document.fecha_vencimiento < today_lima())
 
     if (va := args.get("vence_antes")):
         try:
@@ -2259,12 +2320,19 @@ async def _exec_find_expiring_documents(
     args: dict, db: AsyncSession, user_id: UUID
 ) -> dict:
     """Atajo: documentos próximos a vencer dentro de `days_ahead` días."""
-    days_ahead = int(args.get("days_ahead") or 30)
+    # Default = la misma ventana de los avisos (45 días). `is None` y no `or`:
+    # days_ahead=0 ("¿tengo algo vencido?") es válido y antes se volvía 30.
+    from bovapp.services.notifications_scheduler import EXPIRING_SOON_WINDOW_DAYS
+
+    raw_days = args.get("days_ahead")
+    days_ahead = (
+        EXPIRING_SOON_WINDOW_DAYS if raw_days in (None, "") else int(raw_days)
+    )
     if days_ahead < 0 or days_ahead > 365:
         return {"error": "days_ahead debe estar entre 0 y 365"}
 
     include_expired = bool(args.get("include_expired"))
-    today = date.today()
+    today = today_lima()
     until = today + timedelta(days=days_ahead)
 
     conditions = [

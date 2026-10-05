@@ -47,7 +47,7 @@ TOOLS: list[dict] = [
                 "ingresos extra del mes, ganancia bruta/líquida, notas del mes, "
                 "y un array `days` con la tarifa REAL aplicada por cada día. "
                 "Usa esto cuando el usuario pregunte por un mes específico de un bus. "
-                "Identificá el bus con `bus_id` (entero REAL del response de list_buses) "
+                "Identifica el bus con `bus_id` (entero REAL del response de list_buses) "
                 "O con `bus_alias` (string como 'k1r' — más seguro si dudas del id).\n\n"
                 "IMPORTANTE — tarifa por día vs tarifa del mes:\n"
                 "• `tarifa_mes_vigente` = la tarifa oficial del mes fijada por el "
@@ -56,7 +56,7 @@ TOOLS: list[dict] = [
                 "día, incluyendo overrides (ej. media jornada, día especial).\n"
                 "• Si el user pregunta por la tarifa de UN DÍA específico (ej. "
                 "'¿cuál fue la tarifa de hoy?', '¿cuánto cobré el 12?'), busca "
-                "el día en `days` y respondé con `days[i].tarifa_valor`. "
+                "el día en `days` y responde con `days[i].tarifa_valor`. "
                 "NO uses `tarifa_mes_vigente` para preguntas de días específicos "
                 "porque puede ser distinta si ese día tuvo override."
             ),
@@ -200,8 +200,8 @@ TOOLS: list[dict] = [
             "description": (
                 "Registra un ingreso extra de un bus (NO la tarifa regular del día). "
                 "Ej: 'ruta extra a Zona Norte S/ 90' o cualquier ingreso adicional. Bus es "
-                "obligatorio: si el usuario no lo dice, preguntale antes de llamar. "
-                "Identificá el bus con `bus_id` (entero real) o `bus_alias` (string)."
+                "obligatorio: si el usuario no lo dice, pregúntale antes de llamar. "
+                "Identifica el bus con `bus_id` (entero real) o `bus_alias` (string)."
             ),
             "parameters": {
                 "type": "object",
@@ -223,7 +223,7 @@ TOOLS: list[dict] = [
             "description": (
                 "Marca un día como trabajado o no trabajado para un bus. Si el día ya "
                 "tiene registro, lo actualiza. Si no, lo crea con la tarifa vigente. "
-                "Identificá el bus con `bus_id` (entero real) o `bus_alias` (string)."
+                "Identifica el bus con `bus_id` (entero real) o `bus_alias` (string)."
             ),
             "parameters": {
                 "type": "object",
@@ -245,7 +245,7 @@ TOOLS: list[dict] = [
                 "Agrega o reemplaza la nota libre de un día específico del bus "
                 "(ej: 'día libre del operador', 'falla mecánica'). Requiere que el día "
                 "ya tenga registro (mark_day primero si no existe). "
-                "Identificá el bus con `bus_id` o `bus_alias`."
+                "Identifica el bus con `bus_id` o `bus_alias`."
             ),
             "parameters": {
                 "type": "object",
@@ -266,7 +266,7 @@ TOOLS: list[dict] = [
             "description": (
                 "Setea la nota general del mes para un bus (texto libre que aparece en "
                 "el panel Notas del Mes y al final del informe Excel). "
-                "Identificá el bus con `bus_id` o `bus_alias`."
+                "Identifica el bus con `bus_id` o `bus_alias`."
             ),
             "parameters": {
                 "type": "object",
@@ -292,7 +292,7 @@ TOOLS: list[dict] = [
                 "- 'este mes': desde=primer día, hasta=último día del mes\n"
                 "- 'desde hoy indefinido': desde=hoy, hasta=null\n"
                 "Reasigna automáticamente la tarifa de los días ya marcados en el rango. "
-                "Identificá el bus con `bus_id` o `bus_alias`."
+                "Identifica el bus con `bus_id` o `bus_alias`."
             ),
             "parameters": {
                 "type": "object",
@@ -348,8 +348,8 @@ TOOLS: list[dict] = [
             "description": (
                 "Le pregunta AL USUARIO qué formato quiere para un reporte (Slides / "
                 "Documento formal con membrete / Ambos) mostrando una tarjeta con 3 "
-                "botones en el chat. Llamala SOLO cuando el pedido es ambiguo:\n"
-                "  - Ambiguo (LLAMÁ): 'hazme un reporte', 'armame un informe', "
+                "botones en el chat. Llámala SOLO cuando el pedido es ambiguo:\n"
+                "  - Ambiguo (LLAMA): 'hazme un reporte', 'ármame un informe', "
                 "'quiero un reporte de mayo', 'hazme un reporte de la flota'\n"
                 "  - NO ambiguo, formato claro → NO llames esta tool, ve directo:\n"
                 "    · 'presentación', 'pptx', 'slides', 'carrusel' → "
@@ -388,7 +388,7 @@ TOOLS: list[dict] = [
                 "Usa esta tool — NO `generate_slide_preview` — cuando el usuario "
                 "pida cualquier documento de TEXTO formal (no presentación con "
                 "gráficos). "
-                "Vos escribes TODO el contenido del documento en Markdown "
+                "Tú escribes TODO el contenido del documento en Markdown "
                 "estructurado, con `# Título`, `## Sección`, `**negrita**`, "
                 "listas, tablas, párrafos. El backend lo convierte a DOCX + PDF "
                 "y aplica la hoja membretada del usuario si la tiene cargada. "
@@ -396,10 +396,10 @@ TOOLS: list[dict] = [
                 "1) Antes de llamar esta tool, llama `get_business_profile` para "
                 "tener los datos del usuario. "
                 "2) Si falta un dato crítico (RUC, razón social, representante), "
-                "escribilo en el contenido como `[FALTANTE: nombre del dato]` — "
+                "escríbelo en el contenido como `[FALTANTE: nombre del dato]` — "
                 "NO inventes valores. "
                 "3) Si el user te pasó un PDF de referencia, úsalo solo como "
-                "INSPIRACIÓN/MODELO, pero ADAPTALO a la legislación peruana y a "
+                "INSPIRACIÓN/MODELO, pero ADÁPTALO a la legislación peruana y a "
                 "los datos del user. NO copies literal del PDF si está en otro "
                 "idioma o jurisdicción. "
                 "4) El frontend muestra automáticamente las tarjetas de descarga; "
@@ -412,7 +412,7 @@ TOOLS: list[dict] = [
                     "content_markdown": {
                         "type": "string",
                         "description": (
-                            "Contenido COMPLETO del documento en Markdown. Incluí "
+                            "Contenido COMPLETO del documento en Markdown. Incluye "
                             "encabezados (# h1, ## h2, ### h3), párrafos, listas, "
                             "tablas si aplican. NO incluyas el membretado del user "
                             "(razón social, RUC, dirección, logo) — eso se agrega "
@@ -459,7 +459,7 @@ TOOLS: list[dict] = [
                 "El preview ES la confirmación visual: el usuario ve los slides y "
                 "decide en la UI si descarga o pide cambios. "
                 "NO pidas confirmación textual antes de llamarla, NO preguntes "
-                "'¿te parece bien?' — generala directo apenas tengas los datos. "
+                "'¿te parece bien?' — genérala directo apenas tengas los datos. "
                 "Cada slide se especifica con `template` (id del manifest, ej. "
                 "'flota/01_portada') y `data` con las variables del template."
             ),
@@ -516,10 +516,10 @@ TOOLS: list[dict] = [
                 "legal con todos sus nombres y apellidos por separado + DNI + cargo, "
                 "cuenta bancaria y CCI, régimen tributario, giro del negocio, y si "
                 "tiene logo / hoja membretada disponibles). "
-                "USALA OBLIGATORIAMENTE antes de generar contratos, facturas, "
+                "ÚSALA OBLIGATORIAMENTE antes de generar contratos, facturas, "
                 "cotizaciones o cualquier documento que necesite datos del usuario. "
                 "Si un campo es null significa que el usuario no lo cargó todavía — "
-                "en ese caso PEDILE que lo complete (o aclara en el contrato que ese "
+                "en ese caso PÍDELE que lo complete (o aclara en el contrato que ese "
                 "dato falta) en vez de inventar."
             ),
             "parameters": {"type": "object", "properties": {}, "required": []},
@@ -546,14 +546,14 @@ TOOLS: list[dict] = [
                 "  - IMAGE: el contenido se analiza con GPT-4o Vision y se devuelve "
                 "una descripción visual en `full_text` (transcribe texto, lee gráficos, "
                 "describe escenas). Para imágenes puedes pasar `query` con una pregunta "
-                "específica (ej. 'extraé el RUC y monto', 'qué dice la firma', etc.).\n"
+                "específica (ej. 'extrae el RUC y monto', 'qué dice la firma', etc.).\n"
                 "  - PDF ESCANEADO: si el PDF no tiene texto extraíble (es solo imagen, "
                 "típico de actas/contratos firmados), la tool AUTOMÁTICAMENTE rasteriza "
                 "las páginas y las pasa a GPT-4o Vision, devolviendo descripciones en "
                 "`full_text` con separadores '=== Página N ==='. El response trae el flag "
                 "`used_vision: true`. NO le digas al usuario que no puedes leer un PDF "
                 "escaneado — la tool lo maneja sola. Solo si la descripción de Vision "
-                "viene vacía o irrelevante, ahí sí avisale.\n"
+                "viene vacía o irrelevante, ahí sí avísale.\n"
                 "  - DOCX/PPTX/XLSX con IMÁGENES EMBEBIDAS: si el archivo tiene "
                 "logos/screenshots/fotos/charts dentro, la tool también las pasa a Vision "
                 "(deduplicadas por hash, tope 5 por archivo) y anexa la descripción al "
@@ -585,7 +585,7 @@ TOOLS: list[dict] = [
                         "type": "string",
                         "description": (
                             "Solo para imágenes: prompt específico de Vision (ej. "
-                            "'extraé el RUC y el monto', 'qué color tiene el bus'). "
+                            "'extrae el RUC y el monto', 'qué color tiene el bus'). "
                             "Si lo omites, devolveremos una descripción genérica."
                         ),
                     },
@@ -608,13 +608,13 @@ TOOLS: list[dict] = [
                 "El `invoice_id` viene en la instrucción cuando el usuario adjunta "
                 "una factura (ej: '[factura:42]'). "
                 "FLUJO OBLIGATORIO después de llamarla: NO registres nada todavía. "
-                "Muéstrale al usuario un resumen de lo extraído y preguntale qué "
+                "Muéstrale al usuario un resumen de lo extraído y pregúntale qué "
                 "hacer con 3 opciones: (1) Registrar como gasto, (2) Solo guardar "
                 "la factura sin registrar, (3) algo personalizado. "
-                "Fíjate en los flags `needs_date` (si falta la fecha, pedila con "
+                "Fíjate en los flags `needs_date` (si falta la fecha, pídela con "
                 "opciones 'Introducir fecha' / 'Guardar sin fecha') y `needs_bus`. "
                 "Si `already_registered_as_expense_id` o `_income_id` no es null, "
-                "la factura YA fue registrada — avisale al usuario, no dupliques."
+                "la factura YA fue registrada — avísale al usuario, no dupliques."
             ),
             "parameters": {
                 "type": "object",
@@ -637,7 +637,7 @@ TOOLS: list[dict] = [
             "name": "register_invoice_expense",
             "description": (
                 "Registra una factura como GASTO: crea el Expense en la BD y lo "
-                "vincula a la factura. Llamala SOLO cuando el usuario eligió "
+                "vincula a la factura. Llámala SOLO cuando el usuario eligió "
                 "explícitamente 'Registrar como gasto' (después de process_invoice). "
                 "Los campos que no pases se toman de la factura.\n"
                 "Soporta los mismos `scope` que `register_expense`:\n"
@@ -703,9 +703,9 @@ TOOLS: list[dict] = [
             "name": "register_invoice_income",
             "description": (
                 "Registra una factura como INGRESO (venta): crea el ExtraIncome y "
-                "lo vincula a la factura. Llamala SOLO cuando el usuario confirmó "
+                "lo vincula a la factura. Llámala SOLO cuando el usuario confirmó "
                 "registrar como ingreso. A diferencia del gasto, el bus es "
-                "OBLIGATORIO: si no lo sabes, preguntale con botones antes de llamar."
+                "OBLIGATORIO: si no lo sabes, pregúntale con botones antes de llamar."
             ),
             "parameters": {
                 "type": "object",
@@ -742,7 +742,7 @@ TOOLS: list[dict] = [
                 "todos_los_buses / general), y vencimiento. "
                 "OJO: NO incluye el texto completo del documento — solo metadata. "
                 "Para LEER lo que dice un documento usa `read_document(id)`. "
-                "Para vencimientos próximos preferí `find_expiring_documents` que "
+                "Para vencimientos próximos prefiere `find_expiring_documents` que "
                 "ya formatea los días restantes."
             ),
             "parameters": {
@@ -773,7 +773,7 @@ TOOLS: list[dict] = [
                         "type": "string",
                         "description": (
                             "Alternativa a bus_ids: alias de UN bus (ej. 'k1r'). "
-                            "Más seguro si dudás del id."
+                            "Más seguro si dudas del id."
                         ),
                     },
                     "scope": {
@@ -896,7 +896,7 @@ TOOLS: list[dict] = [
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 365,
-                        "description": "Ventana en días desde hoy. Default 30.",
+                        "description": "Ventana en días desde hoy. Default 45 (la de los avisos).",
                     },
                     "bus_id": {
                         "type": "integer",
