@@ -6,7 +6,7 @@
 
 ---
 
-Pruebas unitarias de la aplicación web con Vitest: 151 pruebas sobre funciones puras y el cliente HTTP, sin red, sin DOM y sin renderizar React. El detalle, el último resultado y los defectos detectados están en [Pruebas y aseguramiento de la calidad](../../documentacion/13-pruebas-y-calidad.md).
+Pruebas unitarias de la aplicación web con Vitest: 243 pruebas sobre funciones puras y el cliente HTTP, sin red, sin DOM y sin renderizar React. El detalle, el último resultado y los defectos detectados están en [Pruebas y aseguramiento de la calidad](../../documentacion/13-pruebas-y-calidad.md).
 
 ## Estructura
 
@@ -22,7 +22,9 @@ Frontend/
     ├── authState.test.ts          Token CSRF (cookie bov_csrf) y aviso de sesión caída
     ├── apiClient.test.ts          Cliente HTTP con fetch simulado: CSRF, 401, 409, 500, subidas y query strings
     ├── apiBase.test.ts            URL del WebSocket según VITE_API_URL
-    └── chatAttachments.test.ts    Tipo de adjunto sugerido en el chat de Sia
+    ├── chatAttachments.test.ts    Tipo de adjunto sugerido en el chat de Sia
+    ├── preliminares.test.ts       Facturación: semanas ISO, montos como texto, RUC, armado de la solicitud, errores visibles, usar como base y API
+    └── perfilNegocio.test.ts      Mi empresa: CCI de 20 dígitos con guiones, RUC y DNI, guardado de solo lo cambiado, 422 en español y largos frente al backend
 ```
 
 Las pruebas viven fuera de `src/`, así que el build de producción (`tsc -b && vite build`) no las compila.

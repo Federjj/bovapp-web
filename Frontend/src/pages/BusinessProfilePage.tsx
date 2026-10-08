@@ -9,12 +9,20 @@
  *  - Assets section refinada (logo + letterhead) con hover states
  *  - Motion entrance staggered por section
  *  - Tooltips en acciones (delete logo / letterhead)
+ *
+ * Guardar manda solo lo que cambió (el PUT es un parche): un RUC, DNI o CCI
+ * guardado que ya no pasa la validación (la anterior aceptaba, por ejemplo,
+ * "099-100-000123456789", que tiene 18 dígitos) no impide guardar lo demás;
+ * se avisa junto al campo. Los errores se muestran debajo de cada campo y,
+ * al intentar guardar, el foco va al primero con error (el aviso de arriba
+ * queda para los errores del servidor y se trae a la vista).
  */
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
+  AlertTriangle,
   Building2,
   CheckCircle2,
   FileText,
@@ -23,112 +31,54 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { api } from "@/lib/api";
-import type {
-  BusinessProfile,
-  BusinessProfileUpdate,
-  RegimenTributario,
-} from "@/lib/types";
+import { api, apiErrorMessage } from "@/lib/api";
+import {
+  CAMPOS_CON_DIGITOS,
+  DIGITOS_CCI,
+  DIGITOS_DNI,
+  DIGITOS_RUC,
+  FORM_PERFIL_VACIO,
+  LARGOS_PERFIL,
+  MAX_CARACTERES_CCI,
+  avisosPerfil,
+  cambiosPerfil,
+  contadorCci,
+  erroresPerfil,
+  mezclarConServidor,
+  perfilAForm,
+  validarCci,
+  type CampoConDigitos,
+  type FormPerfil,
+} from "@/lib/perfilNegocio";
+import type { BusinessProfile, BusinessProfileUpdate } from "@/lib/types";
 import TopBar from "@/components/TopBar";
 import { Button } from "@/components/ui";
 import Tooltip from "@/components/Tooltip";
 
-type FormState = {
-  razon_social: string;
-  ruc: string;
-  giro_negocio: string;
-  regimen_tributario: string;
-  direccion: string;
-  ciudad: string;
-  provincia: string;
-  telefono: string;
-  email: string;
-  rep_primer_nombre: string;
-  rep_segundo_nombre: string;
-  rep_tercer_nombre: string;
-  rep_apellido_paterno: string;
-  rep_apellido_materno: string;
-  rep_dni: string;
-  rep_cargo: string;
-  cuenta_bancaria: string;
-  cci: string;
-};
-
-const EMPTY: FormState = {
-  razon_social: "",
-  ruc: "",
-  giro_negocio: "",
-  regimen_tributario: "",
-  direccion: "",
-  ciudad: "",
-  provincia: "",
-  telefono: "",
-  email: "",
-  rep_primer_nombre: "",
-  rep_segundo_nombre: "",
-  rep_tercer_nombre: "",
-  rep_apellido_paterno: "",
-  rep_apellido_materno: "",
-  rep_dni: "",
-  rep_cargo: "",
-  cuenta_bancaria: "",
-  cci: "",
-};
-
-function profileToForm(p: BusinessProfile): FormState {
-  return {
-    razon_social: p.razon_social ?? "",
-    ruc: p.ruc ?? "",
-    giro_negocio: p.giro_negocio ?? "",
-    regimen_tributario: p.regimen_tributario ?? "",
-    direccion: p.direccion ?? "",
-    ciudad: p.ciudad ?? "",
-    provincia: p.provincia ?? "",
-    telefono: p.telefono ?? "",
-    email: p.email ?? "",
-    rep_primer_nombre: p.rep_primer_nombre ?? "",
-    rep_segundo_nombre: p.rep_segundo_nombre ?? "",
-    rep_tercer_nombre: p.rep_tercer_nombre ?? "",
-    rep_apellido_paterno: p.rep_apellido_paterno ?? "",
-    rep_apellido_materno: p.rep_apellido_materno ?? "",
-    rep_dni: p.rep_dni ?? "",
-    rep_cargo: p.rep_cargo ?? "",
-    cuenta_bancaria: p.cuenta_bancaria ?? "",
-    cci: p.cci ?? "",
-  };
+/** id del input de RUC, DNI o CCI (para llevar el foco al primero con error). */
+function idCampo(campo: CampoConDigitos): string {
+  return `perfil-${campo}`;
 }
 
-function formToPayload(f: FormState): BusinessProfileUpdate {
-  const normalize = (s: string): string | null => (s.trim() === "" ? null : s.trim());
-  return {
-    razon_social: normalize(f.razon_social),
-    ruc: normalize(f.ruc),
-    giro_negocio: normalize(f.giro_negocio),
-    regimen_tributario: (normalize(f.regimen_tributario) as RegimenTributario) ?? null,
-    direccion: normalize(f.direccion),
-    ciudad: normalize(f.ciudad),
-    provincia: normalize(f.provincia),
-    telefono: normalize(f.telefono),
-    email: normalize(f.email),
-    rep_primer_nombre: normalize(f.rep_primer_nombre),
-    rep_segundo_nombre: normalize(f.rep_segundo_nombre),
-    rep_tercer_nombre: normalize(f.rep_tercer_nombre),
-    rep_apellido_paterno: normalize(f.rep_apellido_paterno),
-    rep_apellido_materno: normalize(f.rep_apellido_materno),
-    rep_dni: normalize(f.rep_dni),
-    rep_cargo: normalize(f.rep_cargo),
-    cuenta_bancaria: normalize(f.cuenta_bancaria),
-    cci: normalize(f.cci),
-  };
+/** id del aviso de error de arriba (errores del servidor o al subir archivos). */
+const ID_AVISO_ERROR = "perfil-aviso-error";
+
+/** id del error o aviso que va debajo de un campo (para `aria-describedby`). */
+function mensajeId(id: string): string {
+  return `${id}-mensaje`;
 }
 
 export default function BusinessProfilePage() {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const [form, setForm] = useState<FormPerfil>(FORM_PERFIL_VACIO);
   const [savedFlash, setSavedFlash] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  /** Ya intentó guardar: desde ahí los errores se muestran junto a cada campo. */
+  const [intentado, setIntentado] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const letterheadInputRef = useRef<HTMLInputElement>(null);
+  /** Lo último que llegó del servidor, para mezclar una recarga con lo editado. */
+  const previo = useRef<FormPerfil | null>(null);
 
   const profileQuery = useQuery({
     queryKey: ["business-profile"],
@@ -139,31 +89,59 @@ export default function BusinessProfilePage() {
     queryFn: api.listRegimenes,
   });
 
+  /** El perfil tal como está guardado: se compara con el formulario para
+   *  mandar solo lo que cambió. */
+  const original = useMemo(
+    () => (profileQuery.data ? perfilAForm(profileQuery.data) : FORM_PERFIL_VACIO),
+    [profileQuery.data],
+  );
+
   useEffect(() => {
-    if (profileQuery.data) {
-      setForm(profileToForm(profileQuery.data));
-    }
+    if (!profileQuery.data) return;
+    const nuevo = perfilAForm(profileQuery.data);
+    const antes = previo.current;
+    // Una recarga (al volver a la pestaña, al subir el logo) no pisa lo que el
+    // usuario ya cambió y aún no guardó.
+    setForm((f) => (antes === null ? nuevo : mezclarConServidor(f, antes, nuevo)));
+    previo.current = nuevo;
   }, [profileQuery.data]);
+
+  // Un error del servidor sale en el aviso de arriba: se trae a la vista,
+  // porque quien guarda suele estar abajo (en "Datos bancarios").
+  useEffect(() => {
+    // Por id y no con `ref`: el aviso es hijo directo de AnimatePresence, que
+    // con un `ref` ahí avisa en consola ("`ref` is not a prop").
+    if (errorMsg) {
+      document.getElementById(ID_AVISO_ERROR)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [errorMsg]);
 
   const saveMutation = useMutation({
     mutationFn: (payload: BusinessProfileUpdate) =>
       api.updateBusinessProfile(payload),
-    onSuccess: (data) => {
+    onSuccess: (data: BusinessProfile) => {
       queryClient.setQueryData(["business-profile"], data);
-      setForm(profileToForm(data));
+      // La razón social, el RUC y la dirección son también los datos del
+      // emisor de las preliminares (Facturación > Mis datos).
+      queryClient.invalidateQueries({ queryKey: ["preliminares", "emisor"] });
+      queryClient.invalidateQueries({ queryKey: ["preliminares", "calculo"] });
+      setForm(perfilAForm(data));
+      setIntentado(false);
       setSavedFlash(true);
       setErrorMsg(null);
       setTimeout(() => setSavedFlash(false), 2500);
     },
+    // Un 422 trae en `detail` el texto en español del backend (qué campo y
+    // cuál es el máximo, o "Uno de los datos es demasiado largo...").
     onError: (err: Error) => {
-      setErrorMsg(err.message);
+      setErrorMsg(apiErrorMessage(err));
     },
   });
 
   const uploadLogoMutation = useMutation({
     mutationFn: (file: File) => api.uploadBusinessLogo(file),
     onSuccess: (data) => queryClient.setQueryData(["business-profile"], data),
-    onError: (err: Error) => setErrorMsg(err.message),
+    onError: (err: Error) => setErrorMsg(apiErrorMessage(err)),
   });
 
   const deleteLogoMutation = useMutation({
@@ -175,7 +153,7 @@ export default function BusinessProfilePage() {
   const uploadLetterheadMutation = useMutation({
     mutationFn: (file: File) => api.uploadBusinessLetterhead(file),
     onSuccess: (data) => queryClient.setQueryData(["business-profile"], data),
-    onError: (err: Error) => setErrorMsg(err.message),
+    onError: (err: Error) => setErrorMsg(apiErrorMessage(err)),
   });
 
   const deleteLetterheadMutation = useMutation({
@@ -185,27 +163,35 @@ export default function BusinessProfilePage() {
   });
 
   const onField =
-    (k: keyof FormState) =>
+    (k: keyof FormPerfil) =>
     (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
       setForm((prev) => ({ ...prev, [k]: e.target.value }));
     };
 
+  // Mismas reglas y mensajes que el backend (RUC 11 dígitos, DNI 8, CCI 20),
+  // solo en lo que el usuario cambió: lo demás no se manda.
+  const errores = erroresPerfil(form, original);
+  const avisos = avisosPerfil(form, original);
+  const errorDe = (c: CampoConDigitos): string | null => (intentado ? errores[c] ?? null : null);
+
   const onSave = () => {
     setErrorMsg(null);
-    if (form.ruc && form.ruc.length !== 11) {
-      setErrorMsg("El RUC debe tener exactamente 11 dígitos.");
+    setIntentado(true);
+    const primero = CAMPOS_CON_DIGITOS.find((c) => errores[c]);
+    if (primero) {
+      const input = document.getElementById(idCampo(primero));
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center", behavior: "smooth" });
       return;
     }
-    if (form.rep_dni && form.rep_dni.length !== 8) {
-      setErrorMsg("El DNI debe tener exactamente 8 dígitos.");
-      return;
-    }
-    if (form.cci && form.cci.length !== 20) {
-      setErrorMsg("El CCI debe tener exactamente 20 dígitos.");
-      return;
-    }
-    saveMutation.mutate(formToPayload(form));
+    saveMutation.mutate(cambiosPerfil(form, original));
   };
+
+  const cci = validarCci(form.cci);
+  // El contador se pone en rojo cuando ya no puede ser válido (más de 20
+  // dígitos o algo que no es número) o, tras intentar guardar, si no tiene 20.
+  const cciMal =
+    (!!cci.error && (cci.digitos > DIGITOS_CCI || /[^0-9\s-]/.test(form.cci))) || !!errorDe("cci");
 
   const onLogoPick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -284,6 +270,8 @@ export default function BusinessProfilePage() {
           <AnimatePresence>
             {errorMsg && (
               <motion.div
+                id={ID_AVISO_ERROR}
+                role="alert"
                 initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
@@ -308,18 +296,28 @@ export default function BusinessProfilePage() {
               <input
                 value={form.razon_social}
                 onChange={onField("razon_social")}
+                maxLength={LARGOS_PERFIL.razon_social}
                 placeholder="Transportes Ramiro E.I.R.L."
                 className={inputCls}
               />
             </Field>
-            <Field label="RUC" hint="11 dígitos">
+            <Field
+              label="RUC"
+              hint="11 dígitos"
+              id={idCampo("ruc")}
+              error={errorDe("ruc")}
+              aviso={avisos.ruc}
+            >
               <input
+                id={idCampo("ruc")}
                 value={form.ruc}
                 onChange={onField("ruc")}
                 placeholder="20512345678"
-                maxLength={11}
+                maxLength={DIGITOS_RUC}
                 inputMode="numeric"
-                className={`${inputCls} font-mono tabular`}
+                aria-invalid={!!errorDe("ruc")}
+                aria-describedby={mensajeId(idCampo("ruc"))}
+                className={`${inputCls} font-mono tabular ${errorDe("ruc") ? inputErrorCls : ""}`}
               />
             </Field>
             <Field label="Régimen tributario">
@@ -340,6 +338,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.giro_negocio}
                 onChange={onField("giro_negocio")}
+                maxLength={LARGOS_PERFIL.giro_negocio}
                 placeholder="Transporte interprovincial de pasajeros"
                 className={inputCls}
               />
@@ -351,6 +350,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.direccion}
                 onChange={onField("direccion")}
+                maxLength={LARGOS_PERFIL.direccion}
                 placeholder="Av. España 1234"
                 className={inputCls}
               />
@@ -359,6 +359,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.ciudad}
                 onChange={onField("ciudad")}
+                maxLength={LARGOS_PERFIL.ciudad}
                 placeholder="Trujillo"
                 className={inputCls}
               />
@@ -367,6 +368,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.provincia}
                 onChange={onField("provincia")}
+                maxLength={LARGOS_PERFIL.provincia}
                 placeholder="Trujillo"
                 className={inputCls}
               />
@@ -378,6 +380,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.telefono}
                 onChange={onField("telefono")}
+                maxLength={LARGOS_PERFIL.telefono}
                 placeholder="+51 944 555 666"
                 className={`${inputCls} font-mono tabular`}
               />
@@ -387,6 +390,7 @@ export default function BusinessProfilePage() {
                 type="email"
                 value={form.email}
                 onChange={onField("email")}
+                maxLength={LARGOS_PERFIL.email}
                 placeholder="empresa@ejemplo.com"
                 className={inputCls}
               />
@@ -398,6 +402,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.rep_primer_nombre}
                 onChange={onField("rep_primer_nombre")}
+                maxLength={LARGOS_PERFIL.rep_primer_nombre}
                 className={inputCls}
               />
             </Field>
@@ -405,6 +410,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.rep_segundo_nombre}
                 onChange={onField("rep_segundo_nombre")}
+                maxLength={LARGOS_PERFIL.rep_segundo_nombre}
                 className={inputCls}
               />
             </Field>
@@ -412,6 +418,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.rep_tercer_nombre}
                 onChange={onField("rep_tercer_nombre")}
+                maxLength={LARGOS_PERFIL.rep_tercer_nombre}
                 className={inputCls}
               />
             </Field>
@@ -419,6 +426,7 @@ export default function BusinessProfilePage() {
               <input
                 value={form.rep_apellido_paterno}
                 onChange={onField("rep_apellido_paterno")}
+                maxLength={LARGOS_PERFIL.rep_apellido_paterno}
                 className={inputCls}
               />
             </Field>
@@ -426,44 +434,81 @@ export default function BusinessProfilePage() {
               <input
                 value={form.rep_apellido_materno}
                 onChange={onField("rep_apellido_materno")}
+                maxLength={LARGOS_PERFIL.rep_apellido_materno}
                 className={inputCls}
               />
             </Field>
-            <Field label="DNI" hint="8 dígitos">
+            <Field
+              label="DNI"
+              hint="8 dígitos"
+              id={idCampo("rep_dni")}
+              error={errorDe("rep_dni")}
+              aviso={avisos.rep_dni}
+            >
               <input
+                id={idCampo("rep_dni")}
                 value={form.rep_dni}
                 onChange={onField("rep_dni")}
-                maxLength={8}
+                maxLength={DIGITOS_DNI}
                 inputMode="numeric"
-                className={`${inputCls} font-mono tabular`}
+                aria-invalid={!!errorDe("rep_dni")}
+                aria-describedby={mensajeId(idCampo("rep_dni"))}
+                className={`${inputCls} font-mono tabular ${errorDe("rep_dni") ? inputErrorCls : ""}`}
               />
             </Field>
             <Field label="Cargo" full>
               <input
                 value={form.rep_cargo}
                 onChange={onField("rep_cargo")}
+                maxLength={LARGOS_PERFIL.rep_cargo}
                 placeholder="Titular Gerente"
                 className={inputCls}
               />
             </Field>
           </Section>
 
-          <Section title="Cuenta bancaria" index={4}>
-            <Field label="Banco + número de cuenta" full>
+          <Section title="Datos bancarios" index={4}>
+            <Field
+              label="Cuenta bancaria"
+              full
+              ayuda="Banco y número de cuenta, hasta 120 caracteres."
+              ayudaId="perfil-cuenta-bancaria-ayuda"
+            >
               <input
                 value={form.cuenta_bancaria}
                 onChange={onField("cuenta_bancaria")}
+                maxLength={LARGOS_PERFIL.cuenta_bancaria}
                 placeholder="BCP 191-12345678-0-90"
+                aria-describedby="perfil-cuenta-bancaria-ayuda"
                 className={inputCls}
               />
             </Field>
-            <Field label="CCI" hint="20 dígitos">
+            <Field
+              label="CCI"
+              id={idCampo("cci")}
+              error={errorDe("cci")}
+              aviso={avisos.cci}
+              hint={
+                <span
+                  id="perfil-cci-contador"
+                  className={`font-mono tabular not-italic ${cciMal ? "text-not-worked-strong font-semibold" : ""}`}
+                >
+                  {form.cci.trim() ? contadorCci(form.cci) : `${DIGITOS_CCI} dígitos`}
+                </span>
+              }
+              ayuda="Con o sin guiones o espacios: se guardan solo los 20 dígitos."
+              ayudaId="perfil-cci-ayuda"
+            >
               <input
+                id={idCampo("cci")}
                 value={form.cci}
                 onChange={onField("cci")}
-                maxLength={20}
+                maxLength={MAX_CARACTERES_CCI}
                 inputMode="numeric"
-                className={`${inputCls} font-mono tabular`}
+                placeholder="002-191-123456789012-34"
+                aria-invalid={cciMal}
+                aria-describedby={`perfil-cci-contador ${mensajeId(idCampo("cci"))} perfil-cci-ayuda`}
+                className={`${inputCls} font-mono tabular ${cciMal ? inputErrorCls : ""}`}
               />
             </Field>
           </Section>
@@ -610,6 +655,10 @@ const inputCls =
   "text-fg-1 placeholder:text-fg-3 outline-none transition-shadow " +
   "focus:border-brand focus-visible:ring-2 focus-visible:ring-brand/25";
 
+/** Borde rojo de un campo con error (mismo tono que en "Facturación"). */
+const inputErrorCls =
+  "!border-not-worked focus:!border-not-worked focus-visible:!ring-[rgba(201,74,74,0.25)]";
+
 function Section({
   title,
   children,
@@ -641,23 +690,61 @@ function Section({
 function Field({
   label,
   hint,
+  ayuda,
+  ayudaId,
   full,
+  id,
+  error,
+  aviso,
   children,
 }: {
   label: string;
-  hint?: string;
+  /** Nota corta a la derecha de la etiqueta ("8 dígitos", contador del CCI). */
+  hint?: React.ReactNode;
+  /** Texto de ayuda debajo del campo (el input lo enlaza con `aria-describedby`). */
+  ayuda?: string;
+  ayudaId?: string;
   full?: boolean;
+  /** id del input: la etiqueta lo nombra y el error/aviso usa `mensajeId(id)`. */
+  id?: string;
+  /** Error que impide guardar (en rojo, debajo del campo). */
+  error?: string | null;
+  /** Aviso que no impide guardar (p. ej. un dato guardado que ya no es válido). */
+  aviso?: string | null;
   children: React.ReactNode;
 }) {
   return (
     <div className={full ? "sm:col-span-2" : ""}>
-      <div className="flex items-baseline justify-between mb-1.5">
-        <label className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]">
+      <div className="flex items-baseline justify-between gap-2 mb-1.5">
+        <label
+          htmlFor={id}
+          className="text-[10px] font-bold text-fg-3 uppercase tracking-[0.07em]"
+        >
           {label}
         </label>
         {hint && <span className="text-[10px] text-fg-3 italic">{hint}</span>}
       </div>
       {children}
+      {id && (
+        <div id={mensajeId(id)} aria-live="polite">
+          {error ? (
+            <p className="mt-1 flex items-start gap-1.5 text-[12px] font-semibold text-not-worked-strong leading-snug">
+              <AlertCircle size={13} className="shrink-0 mt-[1px]" aria-hidden />
+              {error}
+            </p>
+          ) : aviso ? (
+            <p className="mt-1 flex items-start gap-1.5 text-[12px] text-fg-2 leading-snug">
+              <AlertTriangle size={13} className="shrink-0 mt-[1px] text-warn" aria-hidden />
+              {aviso}
+            </p>
+          ) : null}
+        </div>
+      )}
+      {ayuda && (
+        <p id={ayudaId} className="mt-1 text-[11px] text-fg-3 leading-snug">
+          {ayuda}
+        </p>
+      )}
     </div>
   );
 }

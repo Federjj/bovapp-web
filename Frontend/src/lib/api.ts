@@ -6,7 +6,11 @@ import type {
   Bus,
   BusCreate,
   BusUpdate,
+  CalculoPreliminarRespuesta,
   CalendarMonth,
+  ClienteFacturacion,
+  ClienteFacturacionCreate,
+  ClienteFacturacionUpdate,
   Conversation,
   ConversationDetail,
   DailyRecord,
@@ -18,9 +22,12 @@ import type {
   DashboardTrend,
   DashboardInsight,
   DashboardYearOverYear,
+  DesdeCalendarioSolicitud,
   DocumentListFilters,
   DocumentMoveResult,
   DocumentUpdate,
+  EmisorFacturacion,
+  EmisorFacturacionUpdate,
   Expense,
   ExpenseCreate,
   ExpenseListFilters,
@@ -55,6 +62,10 @@ import type {
   MonthlyRate,
   MonthlyRateUpsert,
   PayrollWeek,
+  PreliminarDetalle,
+  PreliminarGenerada,
+  PreliminarResumen,
+  PreliminarSolicitud,
   RegisterInvoiceAsExpense,
   RegisterInvoiceAsIncome,
   RegisterRequest,
@@ -130,6 +141,29 @@ async function httpForm<T>(path: string, formData: FormData, method = "POST"): P
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+/** POST con JSON que devuelve un archivo (p. ej. el PDF de una vista previa).
+ * Mismo manejo que `http()`: CSRF, 401 y errores como `Error("422 ...: {detail}")`. */
+async function httpBlob(path: string, body: unknown): Promise<Blob> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const csrf = getCsrfToken();
+  if (csrf) headers["X-CSRF-Token"] = csrf;
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    credentials: "include",
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    triggerUnauthorized();
+    throw new Error("401 Sin sesión");
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => res.statusText);
+    throw new Error(`${res.status} ${res.statusText}: ${detail}`);
+  }
+  return res.blob();
 }
 
 /** Texto legible de un error de la API. Los errores de `http()` vienen como
@@ -715,6 +749,68 @@ export const api = {
       "/notifications/reconcile",
       { method: "POST" }
     ),
+
+  // ─── Facturación: preliminares de factura ───
+  // Los montos (IGV, total, detracción, neto, cuotas, letras) los calcula el
+  // backend; la web solo muestra lo que devuelven estas rutas.
+  getEmisorFacturacion: () => http<EmisorFacturacion>("/preliminares/emisor"),
+  updateEmisorFacturacion: (payload: EmisorFacturacionUpdate) =>
+    http<EmisorFacturacion>("/preliminares/emisor", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  listClientesFacturacion: () => http<ClienteFacturacion[]>("/preliminares/clientes"),
+  createClienteFacturacion: (payload: ClienteFacturacionCreate) =>
+    http<ClienteFacturacion>("/preliminares/clientes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateClienteFacturacion: (id: number, payload: ClienteFacturacionUpdate) =>
+    http<ClienteFacturacion>(`/preliminares/clientes/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteClienteFacturacion: (id: number) =>
+    http<void>(`/preliminares/clientes/${id}`, { method: "DELETE" }),
+  /** Cálculo con ítems escritos a mano, sin guardar ni consumir número. */
+  calcularPreliminar: (payload: PreliminarSolicitud) =>
+    http<CalculoPreliminarRespuesta>("/preliminares/calcular", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  /** Cálculo desde el calendario (`solo_calculo`), sin guardar ni consumir número. */
+  calcularDesdeCalendario: (payload: DesdeCalendarioSolicitud) =>
+    http<CalculoPreliminarRespuesta>("/preliminares/desde-calendario", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, solo_calculo: true }),
+    }),
+  /** Genera la preliminar con ítems a mano: consume el siguiente número. */
+  generarPreliminar: (payload: PreliminarSolicitud) =>
+    http<PreliminarGenerada>("/preliminares", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  /** Genera la preliminar desde el calendario: consume el siguiente número. */
+  generarDesdeCalendario: (payload: DesdeCalendarioSolicitud) =>
+    http<PreliminarGenerada>("/preliminares/desde-calendario", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, solo_calculo: false }),
+    }),
+  /** PDF de la vista previa (ítems a mano), sin guardar ni consumir número. */
+  vistaPreviaPreliminar: (payload: PreliminarSolicitud) =>
+    httpBlob("/preliminares/vista-previa", payload),
+  /** PDF de la vista previa desde el calendario, sin guardar ni consumir número. */
+  vistaPreviaDesdeCalendario: (payload: DesdeCalendarioSolicitud) =>
+    httpBlob("/preliminares/desde-calendario/vista-previa", payload),
+  listPreliminares: (limite = 50, desplazamiento = 0) =>
+    http<PreliminarResumen[]>(
+      `/preliminares?limite=${limite}&desplazamiento=${desplazamiento}`,
+    ),
+  getPreliminar: (id: number) => http<PreliminarDetalle>(`/preliminares/${id}`),
+  /** PDF redibujado desde el historial. `inline` para verlo en el navegador;
+   *  sin él, el navegador lo descarga. Sirve con cookies. */
+  preliminarPdfUrl: (id: number, inline = false) =>
+    `${API_BASE}/preliminares/${id}/pdf${inline ? "?inline=true" : ""}`,
 
   // ─── Auth (Fase 7) ───
   authLogin: (payload: LoginRequest) =>

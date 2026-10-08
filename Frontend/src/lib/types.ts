@@ -956,3 +956,234 @@ export interface RegisterRequest {
   display_name: string;
   is_superadmin: boolean;
 }
+
+// ─── Facturación: preliminares de factura (`/api/preliminares`) ───
+//
+// Los montos llegan como texto decimal ("16380.00"): los calcula siempre el
+// backend (IGV, total, detracción, neto, cuotas y letras). La web solo los
+// muestra; nunca hace cuentas con ellos.
+
+export type ModoDetraccion = "auto" | "si" | "no";
+export type FormatoPreliminar = "preliminar_sunat" | "factura_sunat";
+export type FormaPago = "credito" | "contado";
+export type TipoServicio = "principales" | "internos";
+export type OrigenPreliminar = "manual" | "calendario" | "sia";
+
+/** Datos del emisor. `razon_social`, `ruc`, `direccion`, `provincia` y
+ *  `distrito` son los del perfil del negocio ("Mi empresa"). `faltantes` lista
+ *  lo obligatorio que aún no está (razón social, RUC y dirección). */
+export interface EmisorFacturacion {
+  razon_social: string | null;
+  ruc: string | null;
+  direccion: string | null;
+  urbanizacion: string | null;
+  distrito: string | null;
+  provincia: string | null;
+  departamento: string | null;
+  establecimiento: string | null;
+  cuenta_detracciones: string | null;
+  faltantes: string[];
+}
+
+/** Parche parcial: solo cambian los campos enviados (null borra el valor). */
+export type EmisorFacturacionUpdate = Partial<Omit<EmisorFacturacion, "faltantes">>;
+
+export interface ClienteFacturacion {
+  id: number;
+  ruc: string;
+  razon_social: string;
+  direccion: string;
+  /** null = la cuota vence el mismo día del mes siguiente. */
+  dias_credito: number | null;
+  /** Plazo de los viajes internos; null = el mismo `dias_credito`. */
+  dias_credito_internos: number | null;
+  detraccion: ModoDetraccion;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClienteFacturacionCreate {
+  ruc: string;
+  razon_social: string;
+  direccion: string;
+  dias_credito?: number | null;
+  dias_credito_internos?: number | null;
+  detraccion?: ModoDetraccion;
+}
+
+export type ClienteFacturacionUpdate = Partial<ClienteFacturacionCreate>;
+
+export interface ItemPreliminarSolicitud {
+  descripcion: string;
+  /** Valor unitario SIN IGV, como texto decimal. */
+  valor_unitario: string;
+  cantidad?: string;
+  unidad?: string;
+}
+
+interface CondicionesPreliminar {
+  cliente_id?: number;
+  cliente?: ClienteFacturacionCreate;
+  guardar_cliente?: boolean;
+  formato?: FormatoPreliminar;
+  fecha_emision?: string | null;
+  forma_pago?: FormaPago;
+  /** Omitido = el plazo del cliente; null = el mismo día del mes siguiente. */
+  dias_credito?: number | null;
+  fecha_vencimiento?: string | null;
+  observacion?: string | null;
+  detraccion?: { aplica?: ModoDetraccion | null; porcentaje?: string | null } | null;
+}
+
+/** `POST /api/preliminares`, `/calcular` y `/vista-previa` (ítems a mano). */
+export interface PreliminarSolicitud extends CondicionesPreliminar {
+  items: ItemPreliminarSolicitud[];
+}
+
+/** `POST /api/preliminares/desde-calendario` y su `/vista-previa`. */
+export interface DesdeCalendarioSolicitud extends CondicionesPreliminar {
+  tipo: TipoServicio;
+  desde?: string | null;
+  hasta?: string | null;
+  semanas?: number[] | null;
+  anio?: number | null;
+  bus_ids?: number[] | null;
+  /** Valor de venta SIN IGV escrito a mano: reemplaza al del calendario. */
+  monto?: string | null;
+  excluir_ingresos?: number[] | null;
+  descripcion?: string | null;
+  solo_calculo?: boolean;
+}
+
+export interface ItemPreliminarCalculado {
+  numero: number;
+  cantidad: string;
+  unidad: string;
+  descripcion: string;
+  valor_unitario: string;
+  valor_venta: string;
+}
+
+export interface DetraccionCalculada {
+  porcentaje: string;
+  monto: string;
+  codigo_bien_servicio: string;
+  bien_servicio: string;
+  codigo_medio_pago: string;
+  medio_pago: string;
+  cuenta_banco_nacion: string | null;
+  leyenda: string;
+}
+
+export interface CuotaCalculada {
+  numero: number;
+  fecha_vencimiento: string;
+  monto: string;
+}
+
+/** Montos y textos calculados por el backend. */
+export interface PreliminarCalculado {
+  numero_texto: string;
+  fecha_emision: string;
+  moneda: string;
+  items: ItemPreliminarCalculado[];
+  sub_total_ventas: string;
+  valor_venta: string;
+  igv_porcentaje: string;
+  igv: string;
+  importe_total: string;
+  total_en_letras: string;
+  detraccion: DetraccionCalculada | null;
+  forma_pago: FormaPago;
+  monto_neto_pendiente: string;
+  cuotas: CuotaCalculada[];
+  avisos: string[];
+}
+
+export interface IngresoIncluido {
+  id: number;
+  fecha: string;
+  bus: string;
+  placa: string;
+  descripcion: string;
+  monto: string;
+}
+
+export interface DetalleBusCalendario {
+  bus_id: number;
+  alias: string;
+  placa: string;
+  dias_trabajados?: number;
+  ingresos_extra?: number;
+  monto: string;
+}
+
+/** Lo que se tomó del calendario (`/desde-calendario`). */
+export interface CalendarioPreliminar {
+  tipo: TipoServicio;
+  desde: string;
+  hasta: string;
+  semanas: number[] | null;
+  monto: string;
+  monto_calendario: string;
+  unidades: string[];
+  detalle_por_bus: DetalleBusCalendario[];
+  avisos: string[];
+  ingresos_incluidos?: IngresoIncluido[];
+}
+
+/** La entrada guardada de una preliminar (la que se usa para dibujar el PDF). */
+export interface PreliminarEntradaGuardada {
+  numero_preliminar: number | null;
+  formato?: FormatoPreliminar;
+  cliente: { ruc: string; razon_social: string; direccion: string };
+  fecha_emision: string;
+  items: { cantidad: string; unidad: string; descripcion: string; valor_unitario: string }[];
+  detraccion?: { aplica?: ModoDetraccion } | null;
+  forma_pago?: FormaPago;
+  dias_credito?: number | null;
+  fecha_vencimiento?: string | null;
+  cuotas?: { fecha_vencimiento: string; monto: string }[] | null;
+  observacion?: string | null;
+}
+
+export interface CalculoPreliminarRespuesta {
+  entrada: PreliminarEntradaGuardada;
+  calculo: PreliminarCalculado;
+  /** Datos del emisor que faltan para generar (p. ej. "cuenta_detracciones"). */
+  faltantes: string[];
+  calendario?: CalendarioPreliminar | null;
+}
+
+export interface PreliminarResumen {
+  id: number;
+  numero: number;
+  numero_texto: string;
+  formato: FormatoPreliminar;
+  cliente_id: number | null;
+  cliente_ruc: string;
+  cliente_razon_social: string;
+  fecha_emision: string;
+  descripcion: string;
+  valor_venta: string;
+  igv: string;
+  importe_total: string;
+  detraccion_monto: string | null;
+  neto_pendiente: string;
+  origen: OrigenPreliminar | string;
+  created_at: string;
+  pdf_url: string;
+}
+
+export interface PreliminarDetalle extends PreliminarResumen {
+  entrada: PreliminarEntradaGuardada;
+  calculo: PreliminarCalculado;
+}
+
+export interface PreliminarGenerada extends PreliminarDetalle {
+  download_id: string;
+  download_url: string;
+  filename: string;
+  size_bytes: number;
+  calendario?: CalendarioPreliminar | null;
+}

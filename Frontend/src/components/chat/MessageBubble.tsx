@@ -52,8 +52,12 @@ function getToolCallDownloads(message: ChatMessage): DetectedDownload[] {
     };
     if (!result.ok) continue;
 
-    // generate_business_document: múltiples descargas
-    if (tc.name === "generate_business_document" && Array.isArray(result.downloads)) {
+    // generate_business_document: múltiples descargas. generar_preliminar_factura
+    // devuelve el PDF de la preliminar con la misma forma.
+    if (
+      (tc.name === "generate_business_document" || tc.name === "generar_preliminar_factura") &&
+      Array.isArray(result.downloads)
+    ) {
       for (const d of result.downloads) {
         if (!d.download_id || seen.has(d.download_id)) continue;
         seen.add(d.download_id);
@@ -265,6 +269,8 @@ export default function MessageBubble({
             tc.name !== "generate_slide_preview" &&
             tc.name !== "generate_document" &&
             tc.name !== "generate_business_document" &&
+            // La preliminar de factura ya se muestra como DownloadCard (si salió bien).
+            !(tc.name === "generar_preliminar_factura" && tc.result?.ok) &&
             // Las tools de facturas ya se renderizan como InvoiceChatCard.
             tc.name !== "process_invoice" &&
             tc.name !== "register_invoice_expense" &&

@@ -13,7 +13,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://localhost:8000",
+        // Por defecto, el backend local del docker compose. BOVAPP_API_TARGET
+        // permite apuntar a otro backend (por ejemplo, uno de prueba aislado).
+        target: process.env.BOVAPP_API_TARGET || "http://localhost:8000",
         changeOrigin: true,
         ws: true,
       },

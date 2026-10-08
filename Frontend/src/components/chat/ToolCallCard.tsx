@@ -43,6 +43,7 @@ const META: Record<string, ToolMeta> = {
   generate_slide_preview: { icon: Presentation, label: "Armó preview", tone: "read" },
   generate_document: { icon: FileText, label: "Generó documento", tone: "write" },
   generate_business_document: { icon: FileText, label: "Armó documento", tone: "write" },
+  generar_preliminar_factura: { icon: FileText, label: "Armó preliminar", tone: "write" },
   confirm_data_for_document: { icon: FileText, label: "Confirmando datos", tone: "read" },
   get_business_profile: { icon: BusIcon, label: "Leyó tu empresa", tone: "read" },
   analyze_uploaded_pdf: { icon: FileText, label: "Leyó tu archivo", tone: "read" },
