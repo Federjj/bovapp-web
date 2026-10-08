@@ -13,6 +13,7 @@ Este documento describe el cliente web de BovApp, ubicado en la carpeta [Fronten
 Consideraciones sobre la fuente de la información:
 
 - La descripción corresponde al estado del código al 28 de septiembre de 2026 (rama `main`). El árbol de trabajo contiene cambios aún no confirmados en 15 archivos del frontend (484 líneas añadidas y 34 eliminadas). El más relevante es la reclasificación de archivos entre Facturas y Documentos (funciones `moveDocumentToInvoices` y `moveInvoiceToDocuments`, ver secciones 7 y 12.5); se documenta como funcionalidad presente porque ya está en el código.
+- La pantalla "Facturación" (preliminares de factura, secciones 6.11 y 12.8), agregada el 7 de octubre de 2026, se describe con el código de esa fecha.
 - Los demás temas se tratan con detalle en otros documentos, que este enlaza: [Stack tecnológico](02-stack-tecnologico.md), [Arquitectura del sistema](03-arquitectura.md), [Patrones de diseño](04-patrones-de-diseno.md), [Referencia de la API](07-referencia-api.md), [Asistente Sia](08-asistente-sia.md) y [Despliegue y operación](12-despliegue-y-operacion.md).
 
 ---
@@ -101,6 +102,7 @@ Frontend/
     │   ├── useLongPress.tsx   Pulsación larga y clic derecho
     │   ├── useMediaQuery.tsx  Consultas de medios y preferencias
     │   ├── format.ts          Formato de soles, fechas y periodos
+    │   ├── perfilNegocio.ts   Largos y validación de Mi empresa (RUC, DNI, CCI)
     │   └── busColors.ts       Paleta de colores de buses
     ├── pages/                 Una página por ruta (10 archivos)
     └── components/
@@ -174,6 +176,8 @@ Definida en [App.tsx](../Frontend/src/App.tsx). Todas las páginas se importan d
 | `/dashboard` | `DashboardPage` | Sí | Resumen |
 | `/gastos` | `GastosPage` | Sí | Gastos |
 | `/invoices` | `InvoicesPage` | Sí | Facturas |
+| `/facturacion` | `FacturacionPage` (acepta `?tab=clientes`, `?tab=emisor` y `?nueva=<id>`) | Sí | Facturación |
+| `/facturacion/nueva` | `NuevaPreliminarPage` (acepta `?base=<id>`) | Sí | (no aparece; se abre desde Facturación) |
 | `/documents` | `DocumentsPage` | Sí | Documentos |
 | `/notifications` | `NotificationsPage` | Sí | Notificaciones |
 | `/buses` | `BusesPage` | Sí | Buses |
@@ -202,7 +206,7 @@ Las rutas protegidas cuelgan de una ruta de layout sin `path` cuyo elemento es `
 
 ### 5.4 Barra lateral
 
-[Sidebar.tsx](../Frontend/src/components/Sidebar.tsx) muestra nueve entradas en este orden: Resumen, Calendario, Gastos, Facturas, Asistente, Documentos, Notificaciones, Buses y Mi empresa. Cada una usa un icono de Lucide, salvo Asistente, que usa el avatar animado `SiaOrb`.
+[Sidebar.tsx](../Frontend/src/components/Sidebar.tsx) muestra diez entradas en este orden: Resumen, Calendario, Gastos, Facturas, Facturación, Asistente, Documentos, Notificaciones, Buses y Mi empresa. Cada una usa un icono de Lucide (Facturación usa `ScrollText`), salvo Asistente, que usa el avatar animado `SiaOrb`.
 
 - Ancho animado entre 64 y 240 px, superficie `glass-tinted`, capa `z-30`.
 - Indicador de la página activa: una píldora de color de marca que se desliza entre entradas mediante `layoutId="sidebar-active-pill"`.
@@ -298,14 +302,57 @@ Cada página está en [src/pages/](../Frontend/src/pages/). A continuación se r
 
 [BusinessProfilePage.tsx](../Frontend/src/pages/BusinessProfilePage.tsx) edita los datos de la empresa que Sia usa en los documentos formales con membrete: razón social, RUC, giro, régimen tributario, dirección, contacto, representante legal y datos bancarios.
 
-- Validaciones en el cliente: RUC de 11 dígitos, DNI de 8 y CCI de 20.
-- Guardado con `PUT /api/business/profile` y confirmación visual "Guardado" durante 2,5 s.
+- Validaciones en el cliente, con las reglas y los mensajes del backend ([perfilNegocio.ts](../Frontend/src/lib/perfilNegocio.ts)): RUC de 11 dígitos, DNI de 8 y CCI de 20 dígitos. El CCI acepta espacios y guiones, muestra un contador ("18/20 dígitos", en rojo cuando ya no puede ser válido) y se envía solo con los dígitos.
+- Los errores se muestran debajo de cada campo: al pulsar "Guardar cambios" (el de arriba o el de abajo) con un error, el campo se marca en rojo (`aria-invalid`), el mensaje queda debajo y el foco va al primer campo con error, que se trae a la vista. El aviso de arriba queda para los errores del servidor y también se trae a la vista.
+- El guardado manda solo lo que cambió respecto de lo último que llegó del servidor (`cambiosPerfil`), y solo eso se valida. Un RUC, DNI o CCI guardado que ya no pasa la validación (la anterior aceptaba, por ejemplo, el CCI "099-100-000123456789", de 18 dígitos) no impide guardar lo demás: se avisa junto al campo ("El CCI guardado tiene 18 dígitos y debe tener 20: corrígelo o bórralo."). Una recarga del perfil (al volver a la pestaña o al subir el logo) no pisa lo que el usuario cambió y aún no guardó.
+- Cada campo de texto tiene `maxLength` igual al límite del backend (`LARGOS_PERFIL`: el largo de su columna y, en razón social, dirección, ciudad y provincia, lo que entra en el PDF de la preliminar, igual que en "Mis datos de facturación"). La cuenta bancaria ("Banco y número de cuenta, hasta 120 caracteres") va en la sección "Datos bancarios" junto al CCI.
+- Guardado con `PUT /api/business/profile` y confirmación visual "Guardado" durante 2,5 s. Si el backend responde un error, el aviso muestra su texto en español con `apiErrorMessage` (por ejemplo, "Cuenta bancaria: máximo 120 caracteres (tiene 154).").
 - Subida y eliminación del logo (PNG, JPEG, SVG o WebP, con vista previa en `<img>`) y de la hoja membretada (PDF o DOCX, hasta 5 MB según el texto de la interfaz, con un enlace "ver / descargar").
 - Anillo `CompletenessRing` con el porcentaje de completitud del perfil.
 
 ### 6.10 Inicio de sesión (`/login`)
 
 [LoginPage.tsx](../Frontend/src/pages/LoginPage.tsx) pide correo y contraseña (con opción de mostrarla) y ofrece la casilla "Mantener sesión iniciada (30 días)". Tras iniciar sesión navega a la página de origen o a `/`. No hay registro ni recuperación de contraseña: la página indica que solo se admiten cuentas creadas por el administrador.
+
+### 6.11 Facturación (`/facturacion` y `/facturacion/nueva`)
+
+Módulo para armar las **preliminares de factura**: la pre-factura que el cliente aprueba antes de emitir la factura electrónica en el portal SUNAT SOL. La factura real no se emite en BovApp; cuando la emisión pase a otro sistema, en este módulo irán también las facturas emitidas. No se debe confundir con "Facturas" (`/invoices`, sección 6.4), que son los comprobantes de gastos e ingresos leídos con OCR. Las reglas de negocio están en [Preliminares de factura](16-preliminares-de-factura.md) y los endpoints, en [Referencia de la API](07-referencia-api.md), sección 3.28.
+
+Regla principal: la web **nunca calcula montos**. El IGV, el importe total, la detracción, el neto pendiente, las cuotas y el total en letras los devuelve el backend (`/calcular` o `/desde-calendario` con `solo_calculo`) y la web solo los muestra. Los formatos de [preliminares.ts](../Frontend/src/lib/preliminares.ts) trabajan sobre el texto decimal que manda el backend ("16380.00" pasa a "S/ 16,380.00") sin convertirlo a número de coma flotante. Lo único que se calcula en el navegador son fechas: las semanas ISO para elegir el rango.
+
+[FacturacionPage.tsx](../Frontend/src/pages/FacturacionPage.tsx) tiene el título "Preliminares de factura", el botón principal "Nueva preliminar" y tres pestañas (`role="tablist"`, navegables con las flechas; la pestaña va en la URL como `?tab=`):
+
+| Pestaña | Contenido |
+|---|---|
+| Preliminares (por defecto) | `HistorialTab`: número interno (P-0001), fecha de emisión, origen (calendario, a mano o Sia), formato si es "Como la factura", cliente, resumen (tipo y semanas leídos de la descripción, o su inicio) e importe total. Acciones: "Abrir" (PDF en otra pestaña, `?inline=true`), "Descargar" y "Usar como base". Páginas de 50 con "Ver más". Con `?nueva=<id>` resalta la preliminar recién generada y muestra un aviso con su PDF. Si no hay ninguna, un estado vacío con "Nueva preliminar" |
+| Clientes | `ClientesTab`: tarjetas con RUC, razón social, dirección, plazo (el mismo día del mes siguiente o N días, y el de viajes internos si es otro) y detracción (automática si el total pasa de S/ 700, siempre o nunca). Alta y edición en `ClienteModal`; borrado con confirmación ("las preliminares que ya generaste conservan sus datos") |
+| Mis datos de facturación (en celular, "Mis datos") | `EmisorTab`: todos los campos de `PUT /api/preliminares/emisor` (razón social, RUC, dirección, urbanización, departamento, provincia, distrito, establecimiento y cuenta de detracciones del Banco de la Nación) precargados con `GET /emisor` (se vuelve a leer al abrir la pestaña, sin pisar lo que el usuario ya escribió), una vista de "Así sale en la preliminar" y el aviso de que la razón social, el RUC, la dirección, la provincia y el distrito son los mismos de "Mi empresa". Al guardar manda solo los campos que cambiaron (`PUT /emisor` es un parche), para no borrar lo que se guardó en "Mi empresa" mientras tanto |
+
+Si al emisor le faltan datos (`faltantes`), las pestañas Preliminares y Clientes y el formulario muestran un aviso con el botón "Completar mis datos", que lleva a `?tab=emisor`; la pestaña tiene además un punto de aviso.
+
+**Formulario** ([NuevaPreliminarPage.tsx](../Frontend/src/pages/NuevaPreliminarPage.tsx)). Es una página propia para que funcione igual en el celular y para que el botón "atrás" del navegador vuelva al historial. En escritorio son dos columnas (los pasos y, a la derecha, el resumen fijo al desplazarse); en celular, una sola columna con el resumen al final.
+
+1. **Cliente**: lista de clientes guardados (`<select>`) y "Nuevo cliente", que abre `ClienteModal` y deja elegido el cliente creado. Debajo se ven su dirección, su plazo y su detracción.
+2. **Qué se cobra**: "Desde el calendario" o "Escribir a mano".
+   - Desde el calendario (`FormCalendario`): tipo (viajes principales o internos); rango por semanas (tarjetas de las últimas ocho semanas ISO con sus fechas, varias a la vez; "Otra semana" con número y año para semanas más antiguas; y, plegado, "Fijar el inicio o el fin a mano", por ejemplo para el domingo que el cliente paga con la semana siguiente) o por fechas; buses (todos por defecto, o elegir); en internos, la lista de ingresos extra incluidos con casillas para quitar los que no son del cliente (los quitados siguen visibles, tachados); monto corregido opcional (el resumen muestra el del calendario y el aviso del backend con la diferencia); y la descripción, que arma el backend y se puede editar ("Escrita a mano", con "Usar la automática" para volver).
+   - A mano (`FormItems`): ítems con descripción, cantidad, unidad y valor unitario sin IGV; agregar y quitar filas. El valor de venta de cada línea se muestra cuando el resumen está al día.
+3. **Condiciones**: fecha de emisión (hoy por defecto), forma de pago (crédito o contado), vencimiento (según el cliente, el mismo día del mes siguiente, a N días o en una fecha fija; solo al crédito), detracción (según el cliente, sí o no), observación (hasta 500 caracteres) y formato del PDF ("Preliminar SUNAT" por defecto o "Como la factura").
+
+`armarSolicitud` ([preliminares.ts](../Frontend/src/lib/preliminares.ts)) valida el formulario (cliente, semanas seguidas y como mucho seis, fechas, buses, montos con punto decimal y dos decimales como máximo, días de 1 a 365, vencimiento posterior a la emisión) y arma la solicitud con solo los campos que aplican: por ejemplo, "según el cliente" no manda `dias_credito`, "el mismo día del mes siguiente" manda `dias_credito: null` y en viajes principales nunca se manda `excluir_ingresos`. Con errores no se pide nada al backend y el resumen dice qué falta. Junto al campo, el error de un campo obligatorio que sigue vacío (fechas del rango, ítems, días de crédito, fecha de vencimiento) espera a que el usuario pase por él (`erroresVisibles`, con el `data-campo` del control); los demás se muestran enseguida. Los errores que devuelve el backend se muestran tal cual (ya vienen en español); los de validación de FastAPI (lista de `loc` y `msg` en inglés) se traducen en `leerErrorApi`.
+
+**Resumen en vivo** (`ResumenPreliminar`): con cada cambio, tras 450 ms sin cambios, pide el cálculo al backend (no guarda ni consume número). Muestra el tipo y las semanas, el rango impreso (del primer al último día trabajado), el detalle por bus, el valor de venta, el IGV, el importe total, la detracción, el neto pendiente de pago, las cuotas con su fecha, el total en letras, los avisos del backend (domingo trabajado, días sin tarifa, diferencia con el calendario, ingresos que vienen de una factura) y, si la detracción aplica y falta la cuenta, un enlace para agregarla. Mientras el resumen no corresponde al formulario se ve atenuado con "Calculando…" (y la descripción automática del calendario, también atenuada; si el cálculo falla, se vacía); los botones solo se activan cuando está "Al día". Sin conexión, el cálculo queda en pausa y el resumen lo dice en vez de mostrar montos viejos. Si falta la cuenta de detracciones, se muestra solo el aviso con el enlace (no el del backend, que dice lo mismo). En celular, donde el resumen queda al final, el error del cálculo o el importe total se repiten al final de "Qué se cobra", con "Ver el resumen".
+
+**Acciones**:
+
+- "Vista previa": `POST /vista-previa` o `/desde-calendario/vista-previa` devuelve el PDF sin número (P-S/N) y sin guardar nada; se abre en otra pestaña como `blob:`.
+- "Generar preliminar": consume el siguiente número (la nota bajo los botones dice cuál será), abre el PDF guardado en otra pestaña y vuelve al historial con la nueva resaltada (`?nueva=<id>`).
+- En los dos casos la pestaña se abre vacía en el mismo clic ("Preparando…") y recibe la dirección cuando responde el backend, para que el navegador no la bloquee; si la bloquea igual, aparece un enlace. Si falla, la pestaña se cierra y el error se muestra sobre el resumen.
+
+**Usar como base** (`?base=<id>`): `formularioDesdePreliminar` precarga el cliente (el mismo o, si se borró, uno guardado con el mismo RUC; si no hay, ofrece "Guardarlo de nuevo"), los ítems, la forma de pago, el vencimiento tal como se usó (N días, fecha fija o el mismo día del mes siguiente), la detracción, la observación y el formato. La fecha de emisión es la de hoy. Si la descripción es la plantilla del calendario, también deja listo el origen "Desde el calendario" con el tipo, las semanas (con su año, también si cruzan el año), el mismo rango impreso con el inicio y el fin fijados a mano (así se repiten el rango y el monto aunque la original se haya pedido por fechas; una semana pedida que el rango no toca se deja fuera) y los buses por placa; si el calendario da otro monto que la preliminar original, ofrece usar el monto original. Si luego se cambian las semanas, los extremos fijados que ya no caen en la primera o la última semana se quitan. Lo que no se puede copiar (cuotas escritas a mano, un vencimiento que ya pasó, un bus que ya no está) se avisa, igual que el rango fijado y los buses si no eran todos. El historial no guarda el pedido original al calendario (semanas, buses, ingresos excluidos), así que se reconstruye leyendo la descripción. Si la preliminar base no se puede cargar (por ejemplo, un 404, que no se reintenta), se avisa con "Empezar de cero" y el formulario sigue vacío.
+
+**Borrador**: lo que se llena se guarda en `sessionStorage` (`bov_preliminar_borrador`) para no perderlo si el usuario sale a completar sus datos; al volver se recupera con un aviso y "Empezar de cero". Guarda también los datos de los ingresos extra quitados (el cálculo ya no los devuelve), para seguir mostrándolos tachados al volver. Las claves de los ítems escritos a mano llevan un prefijo distinto en cada carga de la página, para no repetirse con las del borrador. Se borra al generar.
+
+**Accesibilidad y diseño**: cada control tiene su `label`, los errores se asocian con `aria-describedby`, las opciones excluyentes son `radiogroup` navegables con las flechas y las tarjetas de semanas son botones con `aria-pressed`. Montos en `JetBrains Mono` con cifras tabulares; el azul petróleo es el único color de acción y el verde y el rojo no se usan para botones. Funciona en 390 px de ancho sin desplazamiento horizontal y en tema oscuro.
 
 ---
 
@@ -321,7 +368,7 @@ Cada página está en [src/pages/](../Frontend/src/pages/). A continuación se r
 | `httpForm<T>(path, formData, method)` | Subidas multipart | Igual que `http`, pero sin `Content-Type`, para que el navegador fije el límite multipart |
 | `apiErrorMessage(e)` | Mensajes de error en la interfaz | Extrae `detail` (texto o `detail.message`) del JSON incluido en el mensaje de error; si no hay JSON, devuelve el mensaje original |
 
-El objeto exportado `api` agrupa 93 funciones, una por operación. Además de `apiErrorMessage`, la interfaz usa otros dos criterios para mostrar errores: `friendlyError` en [ChatInput.tsx](../Frontend/src/components/chat/ChatInput.tsx) y, en algunos avisos, el `message` del error sin procesar.
+El objeto exportado `api` agrupa 108 funciones, una por operación (15 de ellas son de las preliminares de factura). Para la vista previa de una preliminar, que responde un PDF a un `POST`, se usa un tercer envoltorio interno, `httpBlob(path, body)`: igual que `http` (CSRF, 401 y errores), pero devuelve un `Blob`. Además de `apiErrorMessage`, la interfaz usa otros dos criterios para mostrar errores: `friendlyError` en [ChatInput.tsx](../Frontend/src/components/chat/ChatInput.tsx) y, en algunos avisos, el `message` del error sin procesar.
 
 ### 7.2 Conflictos como resultados esperados
 
@@ -352,13 +399,14 @@ La especificación completa de cada endpoint está en [Referencia de la API](07-
 | Facturas | `/invoices` | Listado, detalle, edición, duplicados, subida con OCR, adjuntar a un movimiento, vincular, consulta de la factura de un movimiento, registrar como gasto o ingreso, eliminar, archivo y `moveDocumentToInvoices` |
 | Documentos | `/library` | Carpetas, documentos, subida con conflicto de nombre, archivo, texto extraído, vista previa PDF y `moveInvoiceToDocuments` |
 | Notificaciones | `/notifications` | Listado, contadores, marcar todo como leído, descartar y reconciliar |
+| Preliminares de factura | `/preliminares` | Datos del emisor (`getEmisorFacturacion`, `updateEmisorFacturacion`), clientes de facturación (alta, edición, borrado y listado), `calcularPreliminar` y `calcularDesdeCalendario` (este agrega `solo_calculo: true`), `generarPreliminar` y `generarDesdeCalendario`, `vistaPreviaPreliminar` y `vistaPreviaDesdeCalendario` (PDF como `Blob`), `listPreliminares`, `getPreliminar` y `preliminarPdfUrl` |
 | Autenticación | `/auth` | `authLogin`, `authLogout`, `authRefresh` |
 
 Los documentos de la biblioteca usan el prefijo `/api/library/*` para no colisionar con `/api/documents/*`, que corresponde a los documentos generados por Sia.
 
 ### 7.4 Recursos consumidos por URL
 
-Algunas funciones no hacen `fetch`; devuelven una URL del mismo origen que se usa como `src` de `<img>` o `<iframe>`, como `href` de un enlace o como destino de un `fetch` posterior, de modo que el navegador envía la cookie de sesión automáticamente: `invoiceFileUrl`, `documentFileUrl`, `documentPreviewPdfUrl`, `businessLogoUrl`, `businessLetterheadUrl`, `slidePreviewSlideUrl` y `slidePreviewDownloadUrl` (además de `yearlyReportUrl` y `yearlyReportZipUrl`, que se abren con `window.open`).
+Algunas funciones no hacen `fetch`; devuelven una URL del mismo origen que se usa como `src` de `<img>` o `<iframe>`, como `href` de un enlace o como destino de un `fetch` posterior, de modo que el navegador envía la cookie de sesión automáticamente: `invoiceFileUrl`, `documentFileUrl`, `documentPreviewPdfUrl`, `businessLogoUrl`, `businessLetterheadUrl`, `slidePreviewSlideUrl`, `slidePreviewDownloadUrl` y `preliminarPdfUrl` (además de `yearlyReportUrl` y `yearlyReportZipUrl`, que se abren con `window.open`).
 
 Cuando se necesita forzar una descarga de un recurso que el servidor entrega con `Content-Disposition: inline`, se usa `fetch(url, { credentials: "include" })`, se convierte la respuesta en `Blob` y se hace clic sobre un enlace `<a download>` temporal. Así ocurre en `DocumentDetailModal` (archivo original) y en `SlidePreviewCard` (PDF y PPTX).
 
@@ -530,6 +578,12 @@ Las claves siguen una jerarquía por dominio, lo que permite invalidar por prefi
 | `["conversations"]` | `listConversations` | `ConversationList` | `refetchInterval` de 5 s |
 | `["business-profile"]` | `getBusinessProfile` | `BusinessProfilePage` | Se actualiza con `setQueryData` tras guardar |
 | `["regimenes"]` | `listRegimenes` | `BusinessProfilePage` | |
+| `["preliminares", "emisor"]` | `getEmisorFacturacion` | `FacturacionPage`, `EmisorTab`, `NuevaPreliminarPage` | Se actualiza con `setQueryData` tras guardar (y se invalida `["business-profile"]`); `EmisorTab` la vuelve a leer al montarse (`refetchOnMount: "always"`) y `BusinessProfilePage` la invalida al guardar |
+| `["preliminares", "clientes"]` | `listClientesFacturacion` | `ClientesTab`, `NuevaPreliminarPage`, `ClienteModal` | Se invalida al guardar o borrar un cliente |
+| `["preliminares", "lista"]` | `listPreliminares` por páginas de 50 | `HistorialTab` | `useInfiniteQuery` con "Ver más" |
+| `["preliminares", "ultima"]` | `listPreliminares(1, 0)` | `NuevaPreliminarPage` | Solo para mostrar el número que asignará "Generar" |
+| `["preliminares", "detalle", id]` | `getPreliminar` | `NuevaPreliminarPage` con `?base=` | |
+| `["preliminares", "calculo", solicitud]` | `calcularPreliminar` o `calcularDesdeCalendario` | `NuevaPreliminarPage` | La clave es la solicitud en JSON, tras una pausa de 450 ms (`useDebounced`); `keepPreviousData`, `retry: false`, `staleTime` de 10 s. Se invalida al guardar los datos del emisor ("Mis datos" o "Mi empresa") o un cliente y al borrar un cliente, porque el resultado depende de ellos y no de la solicitud |
 
 El historial de una conversación no pasa por React Query: `ChatPage` llama directamente a `api.getConversation(id)` y entrega los mensajes a `useChat`.
 
@@ -557,7 +611,9 @@ El historial de una conversación no pasa por React Query: `ChatPage` llama dire
 | `NotificationsPage`: marcar, descartar, reconciliar | `["notification-counts"]`, `["notifications"]` |
 | `ChatPage`: fin de cada turno | `["conversations"]` |
 | `ConversationList`: eliminar conversación | `["conversations"]` |
-| `BusinessProfilePage`: guardar o subir logo o membrete | `setQueryData(["business-profile"])`; al eliminar logo o membrete, invalida `["business-profile"]` |
+| `BusinessProfilePage`: guardar o subir logo o membrete | `setQueryData(["business-profile"])`; al guardar, invalida también `["preliminares", "emisor"]` y `["preliminares", "calculo"]`; al eliminar logo o membrete, invalida `["business-profile"]` |
+| Facturación: `EmisorTab` (guardar), `ClienteModal` (guardar) y `ClientesTab` (borrar) | `["preliminares", "calculo"]`; además `setQueryData(["preliminares", "emisor"])` e invalida `["business-profile"]` (emisor), o `["preliminares", "clientes"]` (clientes) |
+| `NuevaPreliminarPage`: generar | `["preliminares", "lista"]`, `["preliminares", "ultima"]`, `["preliminares", "clientes"]` |
 
 Las acciones que Sia ejecuta desde el chat (registrar un gasto, marcar un día, cambiar una tarifa) no invalidan `["calendar"]`, `["dashboard"]` ni `["expenses"]`. Esos datos se actualizan cuando la consulta vuelve a montarse después de que venza su `staleTime` de 30 s, por ejemplo al navegar a la página correspondiente.
 
@@ -696,6 +752,18 @@ La fecha de vencimiento se introduce de forma manual en la interfaz. La detecci�
 
 `BusModal` y `DeleteBusDialog` (sección 6.7).
 
+### 12.8 Facturación (`components/facturacion/`)
+
+| Componente | Descripción |
+|---|---|
+| `shared.tsx` | Piezas del módulo: `Campo` (etiqueta, ayuda, aviso y error con `aria-describedby`), `Seccion` (tarjeta con paso numerado), `Segmentado` (`radiogroup` con flechas), `Aviso` (información, aviso o error con icono), `FilaMonto` e `inputCls` |
+| `HistorialTab.tsx`, `ClientesTab.tsx`, `EmisorTab.tsx` | Las tres pestañas de `FacturacionPage` (sección 6.11) |
+| `ClienteModal.tsx` | Alta y edición de un cliente: RUC (11 dígitos; el dígito verificador de SUNAT solo avisa), plazo, plazo de internos y detracción. Un RUC repetido se avisa sin ir al servidor (el backend responde 409 igual) |
+| `FormCalendario.tsx`, `FormItems.tsx` | Los dos orígenes del paso "Qué se cobra" |
+| `ResumenPreliminar.tsx` | El resumen en vivo con los botones "Vista previa" y "Generar preliminar" |
+
+La lógica pura (semanas ISO, formato de montos sobre el texto, RUC, armado de la solicitud, "Usar como base", lectura de errores) está en [preliminares.ts](../Frontend/src/lib/preliminares.ts) y se prueba en [preliminares.test.ts](../Frontend/tests/preliminares.test.ts), junto con las llamadas nuevas de `api`.
+
 ---
 
 ## 13. Chat de Sia en la web
@@ -783,10 +851,11 @@ Según los `tool_calls` guardados en cada mensaje se muestran tarjetas especiali
 | `process_invoice` | `InvoiceChatCard`: resumen del comprobante con acciones para registrar, editar o solo guardar |
 | `ask_report_format` | `ReportFormatCard`: elección entre presentación, documento formal con membrete o ambos |
 | `generate_business_document` y `generate_document` (heredada) | `DownloadCard`, que descarga de `/api/documents/{download_id}/download` y avisa que el enlace expira en 24 horas |
+| `generar_preliminar_factura` | `DownloadCard` con el PDF de la preliminar (el resultado trae `downloads` con la misma forma que `generate_business_document`); si la herramienta falló, se muestra su chip |
 | `register_invoice_expense`, `register_invoice_income` | No se muestran como chip (la factura ya se representa con `InvoiceChatCard`) |
 | Cualquier otra | Chip de `ToolCallCard` |
 
-[ToolCallCard.tsx](../Frontend/src/components/chat/ToolCallCard.tsx) asigna a cada herramienta un icono, una etiqueta en pasado ("Registró gasto", "Marcó día", "Cambió tarifa") y un tono: `read`, `write`, `delete` o `neutral`. Las herramientas sin entrada en su tabla se muestran con la etiqueta genérica "Acción"; de las 24 herramientas declaradas en [tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py), en los mensajes ya completados este es el caso de `list_documents`, `read_document`, `update_document_expiry` y `find_expiring_documents`. Durante el turno en curso, `PendingTurn` no filtra la lista, por lo que `process_invoice`, `ask_report_format`, `register_invoice_expense` y `register_invoice_income` también aparecen momentáneamente como "Acción".
+[ToolCallCard.tsx](../Frontend/src/components/chat/ToolCallCard.tsx) asigna a cada herramienta un icono, una etiqueta en pasado ("Registró gasto", "Marcó día", "Cambió tarifa") y un tono: `read`, `write`, `delete` o `neutral`. Las herramientas sin entrada en su tabla se muestran con la etiqueta genérica "Acción"; de las 25 herramientas declaradas en [tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py) (`generar_preliminar_factura` tiene la etiqueta "Armó preliminar"), en los mensajes ya completados este es el caso de `list_documents`, `read_document`, `update_document_expiry` y `find_expiring_documents`. Durante el turno en curso, `PendingTurn` no filtra la lista, por lo que `process_invoice`, `ask_report_format`, `register_invoice_expense` y `register_invoice_income` también aparecen momentáneamente como "Acción".
 
 ### 13.5 Dictado por voz
 
@@ -1054,6 +1123,8 @@ flowchart LR
 | Comentario desactualizado | La cabecera de `SlidePreviewCard.tsx` indica que la vista previa vive una hora, mientras que el backend la reconstruye sin límite (sección 14.1) |
 | Favicon fuera de `public/` | `index.html` referencia `/template/assets/logo-mark.svg`; no se ejecutó un build para verificar que el archivo se incluya en `dist/` |
 | Funciones sin uso | Siete funciones de `api` y `useTts().speak` (sección 7.5) |
+| Opacidad sobre colores con variables | Tailwind 3 no genera las clases con modificador de opacidad cuando el color es una variable CSS (`bg-warn-bg/60`, `bg-not-worked-bg/60`, `border-brand/20`, `focus-visible:ring-brand/25`, `bg-bg-deep/60`): esas clases no producen ningún estilo. Varias pantallas las usan, por ejemplo en los avisos de error con fondo y en el anillo de foco de los inputs, que en la práctica no se ven. La pantalla Facturación usa en su lugar los tokens sin opacidad (`bg-warn-bg`, `bg-info-bg`), colores `rgba` explícitos y `shadow-ring-focus` |
+| Página montada dos veces al navegar | `AppLayout` envuelve `<Outlet />` en `AnimatePresence mode="wait"`: durante la animación de salida, el `<Outlet />` del elemento que sale ya muestra la página nueva, así que la página destino se monta dos veces (una en el elemento que sale y otra en el que entra). Se repiten consultas y efectos de montaje; `NuevaPreliminarPage` lo tiene en cuenta para no anunciar como "recuperado" un borrador recién guardado |
 
 ---
 

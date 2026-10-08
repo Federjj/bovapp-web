@@ -38,7 +38,7 @@ Temas que se tratan en otros documentos del conjunto y que aquí solo se enlazan
 | Framework web | FastAPI (`>=0.115.0`) sobre el servidor ASGI uvicorn (`>=0.32.0`) | [pyproject.toml](../Backend/pyproject.toml) |
 | ORM | SQLAlchemy 2 (`sqlalchemy[asyncio]>=2.0.36`) en modo asíncrono, con el controlador `asyncpg` | [db.py](../Backend/src/bovapp/db.py) |
 | Base de datos | PostgreSQL | [docker-compose.yml](../docker-compose.yml) |
-| Migraciones | Alembic, 19 revisiones lineales, cabecera `a7f1c3e9d520` | [alembic/versions](../Backend/alembic/versions/) |
+| Migraciones | Alembic, 21 revisiones lineales, cabecera `e8c2f4a6b971` | [alembic/versions](../Backend/alembic/versions/) |
 | Validación y configuración | Pydantic v2 y pydantic-settings | [config.py](../Backend/src/bovapp/config.py) |
 | Paquete | `bovapp` versión `0.1.0`, estructura `src/`, construido con hatchling | [pyproject.toml](../Backend/pyproject.toml) |
 | Nombre de la aplicación | `FastAPI(title="BovApp API", version="0.1.0")` | [main.py](../Backend/src/bovapp/main.py) |
@@ -60,7 +60,7 @@ Backend/
 ├── .env.example            Plantilla de variables de entorno
 ├── alembic/
 │   ├── env.py              Migraciones en modo asíncrono, URL tomada de Settings
-│   └── versions/           19 archivos de migración
+│   └── versions/           20 archivos de migración
 ├── templates/
 │   ├── reporte_template.xlsm   Plantilla Excel del informe anual (con macros)
 │   └── slides/             manifest.json, plantillas Jinja2 *.html.j2 y assets
@@ -70,17 +70,18 @@ Backend/
     ├── main.py             Punto de entrada: app FastAPI, lifespan, CORS, routers
     ├── config.py           Clase Settings (variables de entorno)
     ├── db.py               Motor asíncrono, fábrica de sesiones y get_db
-    ├── api/                Routers HTTP y WebSocket (26 módulos) + http_utils.py
-    ├── models/             Modelos ORM (15 archivos de tablas + base.py)
+    ├── api/                Routers HTTP y WebSocket (27 módulos) + http_utils.py
+    ├── models/             Modelos ORM (16 archivos de tablas + base.py)
     ├── schemas/            Esquemas Pydantic de entrada y salida
-    └── services/           Lógica de negocio, integraciones e IA (31 módulos)
+    └── services/           Lógica de negocio, integraciones e IA (32 módulos
+                            y el subpaquete preliminares/)
 ```
 
 ### 3.2 Responsabilidad de cada paquete
 
 | Paquete | Contenido | Regla de uso |
 |---|---|---|
-| [api/](../Backend/src/bovapp/api/) | Un módulo por recurso; cada uno define `router = APIRouter()` sin prefijo. Incluye [http_utils.py](../Backend/src/bovapp/api/http_utils.py) con `content_disposition()`, que construye un encabezado `Content-Disposition` compatible con RFC 6266 para nombres de archivo con tildes. | Recibe la petición, resuelve dependencias (usuario, sesión, CSRF), valida propiedad de los recursos, invoca servicios o consulta modelos y traduce errores a códigos HTTP. |
+| [api/](../Backend/src/bovapp/api/) | Un módulo por recurso; cada uno define `router = APIRouter()` sin prefijo. Incluye [http_utils.py](../Backend/src/bovapp/api/http_utils.py) con `content_disposition()`, que construye un encabezado `Content-Disposition` compatible con RFC 6266 para nombres de archivo con tildes, y [validacion.py](../Backend/src/bovapp/api/validacion.py) con la clase de ruta que devuelve los 422 de validación como texto en español (la usa `business.py`, que la pasa como `APIRouter(route_class=...)`). | Recibe la petición, resuelve dependencias (usuario, sesión, CSRF), valida propiedad de los recursos, invoca servicios o consulta modelos y traduce errores a códigos HTTP. |
 | [models/](../Backend/src/bovapp/models/) | Clases declarativas de SQLAlchemy 2.0 (`Mapped`, `mapped_column`). [base.py](../Backend/src/bovapp/models/base.py) define `Base` y `TimestampMixin`; [\_\_init\_\_.py](../Backend/src/bovapp/models/__init__.py) reexporta todos los modelos, lo que registra las tablas en `Base.metadata` para Alembic. | Sin lógica de negocio, salvo propiedades derivadas simples. Detalle en [Modelo de datos](05-modelo-de-datos.md). |
 | [schemas/](../Backend/src/bovapp/schemas/) | Modelos Pydantic v2 con el patrón `XBase`, `XCreate`, `XUpdate` y `XRead`. | Contrato JSON de la API. Algunos esquemas pequeños se declaran directamente en el módulo del router (por ejemplo, en `auth.py`, `voice.py` o `share.py`). |
 | [services/](../Backend/src/bovapp/services/) | Lógica reutilizable por varios routers o por las herramientas del asistente, integraciones con proveedores externos, almacenamiento y tareas periódicas. | No importa FastAPI ni depende de objetos `Request`, con la excepción de [services/auth.py](../Backend/src/bovapp/services/auth.py), que define las dependencias de autenticación. Las funciones que acceden a datos reciben una `AsyncSession` y parámetros explícitos. |
@@ -195,7 +196,7 @@ FastAPI publica por defecto la documentación interactiva en `/docs` y `/redoc` 
 
 ### 4.5 Registro de routers
 
-Los 26 routers se registran con `app.include_router(<módulo>.router, prefix=..., tags=[...])`. El prefijo se define en `main.py` y no en el módulo, lo que concentra en un solo lugar el mapa de rutas.
+Los 27 routers se registran con `app.include_router(<módulo>.router, prefix=..., tags=[...])`. El prefijo se define en `main.py` y no en el módulo, lo que concentra en un solo lugar el mapa de rutas.
 
 | Módulo | Prefijo | Responsabilidad |
 |---|---|---|
@@ -225,6 +226,7 @@ Los 26 routers se registran con `app.include_router(<módulo>.router, prefix=...
 | [voice.py](../Backend/src/bovapp/api/voice.py) | `/api/voice` | Confirmación de acciones propuestas por voz (`POST /confirm`) |
 | [business.py](../Backend/src/bovapp/api/business.py) | `/api/business` | Perfil del negocio, logotipo y hoja membretada |
 | [home.py](../Backend/src/bovapp/api/home.py) | `/api/home` | Resumen único para la pantalla de inicio de Android |
+| [preliminares.py](../Backend/src/bovapp/api/preliminares.py) | `/api/preliminares` | Preliminares de factura: datos del emisor, clientes de facturación, cálculo, generación (también desde el calendario), historial y PDF ([Preliminares de factura](16-preliminares-de-factura.md)) |
 
 ### 4.6 Arranque en producción
 
@@ -456,7 +458,7 @@ Las WebSockets no pueden usar `Depends(get_db)` de la misma manera que las rutas
 
 ## 7. Servicios: paquete `services/`
 
-El paquete contiene 31 módulos. Se agrupan a continuación por área; los módulos del asistente Sia se describen en profundidad en [Asistente Sia](08-asistente-sia.md).
+El paquete contiene 32 módulos y el subpaquete [preliminares/](../Backend/src/bovapp/services/preliminares/), el núcleo puro del generador de preliminares de factura (sección 7.4). Se agrupan a continuación por área; los módulos del asistente Sia se describen en profundidad en [Asistente Sia](08-asistente-sia.md).
 
 ### 7.1 Infraestructura transversal
 
@@ -499,6 +501,8 @@ Las reglas de negocio de cada cálculo (tarifas, totales, reparto de gastos, liq
 |---|---|---|---|
 | [documents.py](../Backend/src/bovapp/services/documents.py) | Renderizado de diapositivas con plantillas Jinja2 y conversión a PDF o PPTX con Chromium sin interfaz (Playwright), python-pptx y pypdf; el modo PPTX editable carga la biblioteca `dom-to-pptx` desde un CDN, por lo que requiere acceso a internet en tiempo de ejecución | `render_slide_html`, `slides_to_pdf`, `slides_to_pptx`, `generate_document`, `load_manifest`, `DocumentRenderError` | `api/documents.py`, `api/slide_previews.py`, `prompts.py`, `tool_executor.py` |
 | [business_docs.py](../Backend/src/bovapp/services/business_docs.py) | Documentos de negocio (contratos, cotizaciones, cartas) a partir de Markdown: DOCX editable con python-docx y PDF con LibreOffice o Playwright, aplicando la hoja membretada si existe | `generate_business_document`, `make_business_doc_filename`, `BusinessDocError` | `api/documents.py`, `tool_executor.py` |
+| [preliminares/](../Backend/src/bovapp/services/preliminares/) (subpaquete) | Núcleo puro de las preliminares de factura, sin base de datos ni FastAPI: cálculo (IGV, detracción, neto, cuotas, vencimiento y monto en letras), descripción del servicio y PDF con PyMuPDF en dos formatos; incluye las fuentes Bitstream Vera con su licencia y una línea de comandos | `PreliminarEntrada`, `calcular`, `renderizar_pdf`, `comprobar_diagramacion`, `descripcion_servicio` | `preliminares_bovapp.py`, `api/preliminares.py` |
+| [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py) | Integración del núcleo con BovApp: datos del emisor, clientes de facturación, rango y monto desde el calendario, correlativo, historial, descarga temporal y la herramienta de Sia | `calcular_desde_calendario`, `resolver_rango`, `armar_entrada`, `generar_y_guardar`, `pdf_de_registro`, `herramienta_generar_preliminar`, `ErrorPreliminar` | `api/preliminares.py`, `api/documents.py`, `tool_executor.py` |
 
 ### 7.5 Asistente Sia e inteligencia artificial
 
@@ -606,7 +610,7 @@ Los tres primeros usos de la tabla emplean rutas fijas bajo `/tmp`, cuyos direct
 | Uso | Directorio | Vigencia | Limpieza | Módulo |
 |---|---|---|---|---|
 | Adjuntos del chat | `/tmp/bovapp_uploads` (archivo y metadatos JSON) | 1 hora | Purga de vencidos en cada subida | [pdf_uploads.py](../Backend/src/bovapp/services/pdf_uploads.py) |
-| Documentos generados por Sia | `/tmp/bovapp_generated` | 24 horas | Purga de vencidos en cada guardado; si falta, la descarga intenta regenerarlo desde los mensajes guardados en la base de datos, lo que en el código actual solo cubre los documentos de negocio (`generate_business_document`, ver `_rebuild_from_tool_call` en [api/documents.py](../Backend/src/bovapp/api/documents.py)) | [generated_docs.py](../Backend/src/bovapp/services/generated_docs.py) |
+| Documentos generados por Sia | `/tmp/bovapp_generated` | 24 horas | Purga de vencidos en cada guardado; si falta, la descarga intenta regenerarlo desde los mensajes guardados en la base de datos, lo que en el código actual solo cubre los documentos de negocio (`generate_business_document`) y las preliminares de factura (`generar_preliminar_factura`, que se vuelven a dibujar desde la tabla `preliminares_factura`); ver `_rebuild_from_tool_call` en [api/documents.py](../Backend/src/bovapp/api/documents.py) | [generated_docs.py](../Backend/src/bovapp/services/generated_docs.py) |
 | Vistas previas de presentaciones | `/tmp/bovapp_slide_previews` | 24 horas | Purga de vencidos en cada guardado; si falta, se reconstruye desde los mensajes guardados en la base de datos | [slide_previews.py](../Backend/src/bovapp/services/slide_previews.py) |
 | Conversión con LibreOffice | Directorios `bovapp_preview_*` y `soffice_profile_*` creados con `tempfile.mkdtemp(dir="/tmp")` | Una conversión | Se eliminan al terminar | [document_previews.py](../Backend/src/bovapp/services/document_previews.py) |
 | Descarga desde R2 para `checkout` | Archivo `r2_checkout_*` en el directorio temporal del sistema | Un uso | Se elimina al salir del contexto | [object_storage.py](../Backend/src/bovapp/services/object_storage.py) |
@@ -633,8 +637,9 @@ Superar un límite de tamaño de archivo o de audio produce una respuesta 413. E
 
 ### 10.1 Estrategia general
 
-- No se registran manejadores globales de excepciones (`exception_handler`); no se encontraron en el código. Los errores de negocio se comunican lanzando `HTTPException` desde los routers, con el mensaje en español en el campo `detail`.
-- La validación de cuerpos, parámetros de ruta y parámetros de consulta la realiza FastAPI con Pydantic y responde 422 con el formato estándar (`detail` como lista de errores).
+- Los errores de negocio se comunican lanzando `HTTPException` desde los routers, con el mensaje en español en el campo `detail`.
+- Hay un solo manejador global de excepciones, en [main.py](../Backend/src/bovapp/main.py), para `sqlalchemy.exc.DBAPIError`. Si el error de PostgreSQL se debe a un dato que escribió el usuario, responde 422 y registra un aviso con la ruta, el error y la sentencia SQL, sin los valores: un texto más largo que su columna (SQLSTATE `22001`, la `StringDataRightTruncationError` de asyncpg) da `"Uno de los datos es demasiado largo para guardarse. Acórtalo e inténtalo de nuevo."`, y un texto con el carácter nulo U+0000 (SQLSTATE `22021`, `CharacterNotInRepertoireError`) da `"Uno de los datos tiene caracteres que no se pueden guardar. Revísalo e inténtalo de nuevo."`. Cualquier otro error de la base (o el mismo en un WebSocket) se vuelve a lanzar y sigue siendo un 500. La transacción a medias se deshace al cerrarse la sesión de `get_db`, antes de que actúe el manejador. Es una defensa de respaldo: cada ruta debe validar el largo de sus textos (`max_length` igual al de la columna).
+- La validación de cuerpos, parámetros de ruta y parámetros de consulta la realiza FastAPI con Pydantic y responde 422 con el formato estándar (`detail` como lista de errores). El router de [business.py](../Backend/src/bovapp/api/business.py) usa en cambio la clase de ruta de [validacion.py](../Backend/src/bovapp/api/validacion.py) (`ruta_con_errores_en_espanol`), que convierte esos errores en un texto en español con el nombre del campo y, si es muy largo, el máximo.
 - Los servicios lanzan excepciones propias que los routers traducen a códigos HTTP:
 
 | Excepción | Origen | Traducción habitual |
@@ -663,7 +668,7 @@ Superar un límite de tamaño de archivo o de audio produce una respuesta 413. E
 | 409 | Conflictos: unicidad (placa o alias, registro diario del mismo bus y fecha, correo de usuario), carpeta no vacía, comprobante ya vinculado, conflictos de reclasificación |
 | 413 | Archivo o audio que supera el límite de tamaño |
 | 415 | Tipo de archivo no admitido |
-| 422 | Validación de Pydantic y validaciones de negocio (por ejemplo, rango de fechas invertido, reparto de un gasto compartido que no suma el monto, tarifa que no pertenece al bus) |
+| 422 | Validación de Pydantic y validaciones de negocio (por ejemplo, rango de fechas invertido, reparto de un gasto compartido que no suma el monto, tarifa que no pertenece al bus); texto más largo que su columna que llegó a PostgreSQL (manejador global de `main.py`) |
 | 500 | Excepción no controlada; además, `api/documents.py` y `api/slide_previews.py` responden explícitamente `"Falla interna: ..."` cuando falla la generación de archivos |
 | 502 | Falla de un componente externo o de una conversión: transcripción por lotes, vista previa con LibreOffice, reclasificación que no pudo completarse |
 | 503 | Servicio de síntesis de voz no disponible |
@@ -759,7 +764,7 @@ La búsqueda en el código no encontró usos de `date.today()` en `src/`. `today
 
 ### 12.2 Estilo de Python
 
-- Anotaciones de tipo en las firmas de las funciones; `from __future__ import annotations` en 27 de los 31 módulos de servicios.
+- Anotaciones de tipo en las firmas de las funciones; `from __future__ import annotations` en 28 de los 32 módulos de servicios (y en todos los del subpaquete `preliminares/` salvo `__init__.py` y `__main__.py`).
 - Las dependencias de FastAPI combinan dos estilos: `current_user: Annotated[User, Depends(get_current_user)]` para el usuario y `db: AsyncSession = Depends(get_db)` para la sesión.
 - Linter Ruff configurado en [pyproject.toml](../Backend/pyproject.toml): `line-length = 100`, `target-version = "py312"` y reglas `E`, `F`, `I`, `B`, `UP` y `SIM`. No hay configuración de mypy ni ganchos de pre-commit.
 - Muchas capturas amplias de excepciones intencionales se marcan con `# noqa: BLE001`, aunque no todas lo llevan. El marcador es documental: el grupo de reglas `BLE` no está activado en la configuración de Ruff.

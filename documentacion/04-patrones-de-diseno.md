@@ -83,7 +83,7 @@ Documentos relacionados: la estructura global se describe en [Arquitectura del s
 
 **Dónde.**
 
-- [api/](../Backend/src/bovapp/api): 26 routers FastAPI registrados en [main.py](../Backend/src/bovapp/main.py) bajo el prefijo `/api`, más el módulo auxiliar [http_utils.py](../Backend/src/bovapp/api/http_utils.py).
+- [api/](../Backend/src/bovapp/api): 27 routers FastAPI registrados en [main.py](../Backend/src/bovapp/main.py) bajo el prefijo `/api`, más el módulo auxiliar [http_utils.py](../Backend/src/bovapp/api/http_utils.py).
 - [services/](../Backend/src/bovapp/services): lógica de negocio reutilizable (liquidación, facturas, reclasificación, avisos) y todo lo relacionado con IA (agente, prompts, STT, TTS).
 - [models/](../Backend/src/bovapp/models): entidades ORM de SQLAlchemy 2.0 sobre la base declarativa `Base` y el mixin `TimestampMixin` de [base.py](../Backend/src/bovapp/models/base.py).
 - [schemas/](../Backend/src/bovapp/schemas): contratos de entrada y salida en Pydantic.

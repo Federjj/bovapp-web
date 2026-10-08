@@ -79,7 +79,7 @@ Observación: `ZoneInfo` toma los datos de zonas horarias del sistema operativo 
 
 | Paquete | Versión mínima | Uso en BovApp |
 |---|---|---|
-| fastapi | 0.115.0 | 26 routers registrados bajo `/api` en [main.py](../Backend/src/bovapp/main.py), incluidos dos WebSocket: `/api/chat/ws` y `/api/stt/ws`. |
+| fastapi | 0.115.0 | 27 routers registrados bajo `/api` en [main.py](../Backend/src/bovapp/main.py), incluidos dos WebSocket: `/api/chat/ws` y `/api/stt/ws`. |
 | pydantic | 2.10.0 | Esquemas de entrada y salida de la API (`schemas/`). |
 | pydantic-settings | 2.6.0 | Clase `Settings` que lee variables de entorno y `.env` ([config.py](../Backend/src/bovapp/config.py)). |
 | python-multipart | 0.0.20 | Subida de archivos (facturas, documentos, logo y membrete de la empresa, audio y adjuntos del chat). |
@@ -93,7 +93,7 @@ Justificación observada en el código: el backend es asíncrono (motor SQLAlche
 |---|---|---|
 | SQLAlchemy (extra `asyncio`) | >= 2.0.36 | ORM tipado (`Mapped`, `mapped_column`). Motor `create_async_engine` con `pool_pre_ping=True` ([db.py](../Backend/src/bovapp/db.py)). |
 | asyncpg | >= 0.30.0 | Driver asíncrono de PostgreSQL (URL `postgresql+asyncpg://`). |
-| Alembic | >= 1.14.0 | 19 migraciones lineales, con `a7f1c3e9d520` como revisión más reciente. Se aplican automáticamente en cada arranque del contenedor. |
+| Alembic | >= 1.14.0 | 21 migraciones lineales, con `e8c2f4a6b971` (cuenta bancaria del perfil del negocio de hasta 120 caracteres, sobre `b6d4f2a8c913` de las preliminares de factura) como revisión más reciente. Se aplican automáticamente en cada arranque del contenedor. |
 | PostgreSQL | `postgres:16-alpine` (desarrollo) | Motor de base de datos. |
 
 Justificación: el modelo de datos usa características propias de PostgreSQL, lo que lo convierte en una dependencia firme y no intercambiable. Entre ellas: columnas `UUID`, `JSONB` (caché de análisis del dashboard), tipos `ENUM` nativos y un índice parcial (`postgresql_where`) en la migración de notificaciones. El `entrypoint.sh` ejecuta `alembic upgrade head` antes de iniciar el servidor y, si la migración falla, no arranca. Según su comentario, "un schema desactualizado puede corromper datos". El detalle de tablas y migraciones se encuentra en [Modelo de datos](05-modelo-de-datos.md).
@@ -130,7 +130,7 @@ Justificación:
 | Jinja2 | >= 3.1.0 | Plantillas HTML de diapositivas (`Backend/templates/slides/`, 15 plantillas `.html.j2` descritas en `manifest.json`), renderizadas en [documents.py](../Backend/src/bovapp/services/documents.py). |
 | Playwright (Chromium headless) | >= 1.40.0; la imagen ejecuta `playwright install chromium` | Conversión de HTML a PDF de diapositivas, captura PNG de cada diapositiva para el PPTX visual, PDF de documentos de negocio con hoja membretada en PDF y exportación PPTX editable. |
 | pypdf | >= 5.0.0 | Unión de los PDF por diapositiva y superposición de la hoja membretada. |
-| PyMuPDF (`fitz`) | >= 1.24.0 | Extracción de texto y rasterización de PDF (OCR de facturas, adjuntos del chat y documentos). |
+| PyMuPDF (`fitz`) | >= 1.24.0 | Extracción de texto y rasterización de PDF (OCR de facturas, adjuntos del chat y documentos) y dibujo del PDF de las preliminares de factura ([services/preliminares/](../Backend/src/bovapp/services/preliminares/)), que importa el módulo como `pymupdf`. |
 | python-pptx | >= 1.0.0 | PPTX en modo visual y lectura de adjuntos PPTX. |
 | python-docx | >= 1.1.0 | DOCX editable de documentos de negocio y lectura de adjuntos DOCX. |
 | markdown | >= 3.7.0 | Conversión de Markdown a HTML en el flujo de PDF con membrete ([business_docs.py](../Backend/src/bovapp/services/business_docs.py)). |
@@ -142,7 +142,7 @@ Justificación:
 | Java | `default-jre-headless` | Requerido por algunos filtros de LibreOffice. |
 | Chart.js | 4.4.0, archivo local `templates/slides/assets/chart.umd.min.js` | Gráficos dentro de las diapositivas. |
 | dom-to-pptx | `@latest` desde `cdn.jsdelivr.net` (sin versión fija) | Exportación PPTX editable. Se carga en Chromium durante la generación. |
-| Fuentes | `fonts-liberation` y `fonts-noto-color-emoji` en la imagen; Google Fonts (Source Sans Pro, Material Icons) enlazadas desde las plantillas | Tipografía de los documentos renderizados. |
+| Fuentes | `fonts-liberation` y `fonts-noto-color-emoji` en la imagen; Google Fonts (Source Sans Pro, Material Icons) enlazadas desde las plantillas; Bitstream Vera Sans y Bold empaquetadas dentro del código, con su licencia libre | Tipografía de los documentos renderizados. Las Bitstream Vera reemplazan a Verdana en el PDF de las preliminares de factura: se leen con `importlib.resources` y se declaran como `artifacts` del paquete en `pyproject.toml` ([Preliminares de factura](16-preliminares-de-factura.md)). |
 
 Justificación (comentarios del `Dockerfile`, de `pyproject.toml` y de los servicios):
 

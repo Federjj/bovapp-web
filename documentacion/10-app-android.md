@@ -850,6 +850,18 @@ flowchart TD
 
 ---
 
+### 10.13 Chat completo con Sia
+
+Además del asistente rápido por voz, la app tiene un chat completo equivalente al de la web (ruta `chat`, en [AdvancedChatScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/AdvancedChatScreen.kt) y el paquete `ui/chat/`). Se abre con el botón "Chat" de la pantalla de Sia (el toque largo sigue ofreciendo empezar de cero en la voz) y con la fila "Chat con Sia" de Más.
+
+- **Lista de conversaciones** (`ChatList.kt`): las reales del usuario (`GET /api/conversations`), botón "Nueva conversación" y borrado con confirmación (`DELETE /api/conversations/{id}`; lo que Sia registró no se borra).
+- **Conversación** (`ChatConversation.kt`, `ChatComposer.kt`): carga los mensajes con `GET /api/conversations/{id}`, muestra burbujas del usuario y de Sia (los mensajes de herramientas no se muestran como burbuja) y, a partir de los `tool_calls`, tarjetas de lo que Sia hizo (gasto o ingreso registrado, día marcado, tarifa, documento con botón "Abrir", también para el PDF de una preliminar de factura, presentación, formato de reporte). Las respuestas se dibujan con un renderizador de Markdown propio, sin dependencias (`ui/chat/markdown/`): negrita, cursiva, código, títulos, listas y tablas con desplazamiento horizontal.
+- **Modo completo:** envía `quick_mode=false`, igual que la web: clasificador, agente y formateador, y las herramientas se ejecutan de verdad (no hay botón "Listo").
+- **Conexión propia:** el `ChatViewModel` crea su propia instancia de `ChatWsClient` (no la del asistente rápido, que sigue viva en la pila de navegación y recibiría los eventos) y la cierra al salir; antes de conectar renueva el token si venció (`SessionRefresher`).
+- **Entrada:** texto multilínea, dictado (graba y transcribe con `BatchSttClient`; el texto queda en el campo para revisarlo), adjuntos (escáner, galería o archivo, subidos con `ChatAttachmentUploader`) y bocina para escuchar la respuesta (`tts_enabled`).
+- **Reintento sin duplicar:** si un envío falla, antes de reenviar consulta al servidor si el mensaje ya quedó guardado.
+- **Lección de plataforma:** una expresión regular con la bandera `(?U)` funcionaba en las pruebas de la JVM pero Android (ICU) no la acepta, y la app se cerraba al abrir el chat. Se detectó en el emulador; por eso las expresiones regulares de la app evitan banderas exclusivas de Java.
+
 ## 11. Facturas y documentos
 
 ### 11.1 Facturas
@@ -1151,7 +1163,7 @@ Observaciones verificadas en el código. El registro de decisiones y el plan de 
 
 **Código y dependencias sin uso**
 
-4. Código sin uso: `DocumentUploader` y `BovApi.uploadDocument`, `createCameraImageUri` (la ruta `camera` del `FileProvider` sigue en uso por `PhotoCameraScreen`), `BovApi.refreshMobile` (la renovación se hace a mano en el autenticador), la ruta `summary` con `SummaryViewModel`, `AdvancedChatScreen.kt` (maqueta de chat con datos fijos, sin ruta), `AudioRecorder.attachAudioEffects` y el esquema de colores oscuro. Varias pantallas reciben parámetros que ya no usan, como `onConfirm` y `onAdvancedChat` de `VoiceScreen`.
+4. Código sin uso: `DocumentUploader` y `BovApi.uploadDocument`, `createCameraImageUri` (la ruta `camera` del `FileProvider` sigue en uso por `PhotoCameraScreen`), `BovApi.refreshMobile` (la renovación se hace a mano en el autenticador), la ruta `summary` con `SummaryViewModel`, y `AudioRecorder.attachAudioEffects`. Varias pantallas reciben parámetros que ya no usan, como `onConfirm` de `VoiceScreen`.
 5. Dependencias declaradas sin uso: DataStore Preferences (un comentario de `ChatWsClient` indica que la conversación se guarda en DataStore, pero se guarda en `SharedPreferences`) y `appcompat` en el catálogo. `layout/activity_main.xml` es una plantilla sin uso.
 
 **Consistencia interna**

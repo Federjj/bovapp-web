@@ -39,7 +39,7 @@ Cuando un dato no pudo confirmarse en el código, se declara de forma explícita
 
 ### 1.3 Estado del código documentado
 
-El último commit del repositorio es `2bd46bf`, del 13 de septiembre de 2026. Al cierre de este documento, el área de trabajo contiene cambios sin confirmar: 46 archivos modificados y tres rutas de código nuevas sin seguimiento ([quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py), [reclassify.py](../Backend/src/bovapp/services/reclassify.py) y la carpeta `Backend/tests/`), además de la propia carpeta `documentacion/`. Las decisiones que dependen de esos cambios se marcan como "en desarrollo". Qué versión está desplegada en producción no puede verificarse desde el repositorio.
+El último commit del repositorio es `2bd46bf`, del 13 de septiembre de 2026. Al cierre de este documento, el área de trabajo contiene cambios sin confirmar: 46 archivos modificados y tres rutas de código nuevas sin seguimiento ([quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py), [reclassify.py](../Backend/src/bovapp/services/reclassify.py) y la carpeta `Backend/tests/`), además de la propia carpeta `documentacion/`. Las decisiones que dependen de esos cambios se marcan como "en desarrollo". El 7 de octubre de 2026 se agregó, también sin confirmar en git, el generador de preliminares de factura (DT-32). Qué versión está desplegada en producción no puede verificarse desde el repositorio.
 
 La aplicación Android, en la carpeta `Bovapp/`, está excluida del control de versiones (regla `/Bovapp/` en [.gitignore](../.gitignore)) y no tiene repositorio propio. Sus enlaces en este documento funcionan solo en la copia local del proyecto, y su cronología no puede reconstruirse con git.
 
@@ -144,6 +144,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 | Normalización de categorías y validación de montos en herramientas de Sia | `_CATEGORY_SYNONYMS` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py); el rechazo de montos no positivos, que en `2bd46bf` cubría solo los gastos, se extiende a ingresos extra, tarifas y partes de gastos compartidos |
 | Liquidación que respeta un sueldo configurado en cero | comparación `is None` en [payroll.py](../Backend/src/bovapp/services/payroll.py) |
 | Primeras pruebas automatizadas del backend | 63 pruebas en `Backend/tests/` (ver [Pruebas y calidad](13-pruebas-y-calidad.md)) |
+| Generador de preliminares de factura (7 de octubre de 2026) | [services/preliminares/](../Backend/src/bovapp/services/preliminares/), [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py), [api/preliminares.py](../Backend/src/bovapp/api/preliminares.py), la herramienta `generar_preliminar_factura`, la migración `b6d4f2a8c913` y 457 pruebas (DT-32) |
 
 ### 2.6 Rasgos del proceso de desarrollo
 
@@ -192,6 +193,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 | DT-29 | 2026-06-05 a 2026-09-13 | Español neutro con "tú" en interfaz y prompts | Vigente con cambios en desarrollo | |
 | DT-30 | 2026-07-04 | Color de identificación por bus | Vigente | |
 | DT-31 | 2026-06-09 | Escrituras por voz sin previsualización | Abierta | AD-04 |
+| DT-32 | Sin commit (2026-10-07) | Preliminares de factura con un núcleo puro y el formato del portal SUNAT SOL | En desarrollo | |
 
 ### 3.2 Plataforma y datos
 
@@ -202,7 +204,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 
 **Contexto.** El sistema tiene dos clientes, la web y la app Android, que operan sobre las mismas reglas de negocio (tarifas, gastos compartidos, sueldo del chofer, avisos). El proyecto lo desarrolla una sola persona.
 
-**Decisión.** Un único backend Python con FastAPI, SQLAlchemy 2 en modo asíncrono con `asyncpg`, Alembic y Pydantic v2, organizado como monolito modular: 26 routers registrados bajo `/api` en [main.py](../Backend/src/bovapp/main.py), con servicios y modelos separados por dominio.
+**Decisión.** Un único backend Python con FastAPI, SQLAlchemy 2 en modo asíncrono con `asyncpg`, Alembic y Pydantic v2, organizado como monolito modular: 27 routers registrados bajo `/api` en [main.py](../Backend/src/bovapp/main.py), con servicios y modelos separados por dominio.
 
 **Consecuencias.** Las reglas de negocio se implementan una sola vez. El backend expone algunos endpoints pensados para un solo cliente, como `GET /api/home/snapshot`, `POST /api/auth/login-mobile`, `POST /api/voice/confirm` y `POST /api/stt/transcribe`. El detalle de la organización interna está en [Documentación técnica del backend](06-backend.md).
 
@@ -598,6 +600,25 @@ Las decisiones de esta sección se verificaron en la copia local de `Bovapp/`, q
 
 **Opciones.** Hacerlas compatibles con la simulación e incorporarlas a `POST /api/voice/confirm`; retirarlas del conjunto de voz; o mantener el comportamiento actual y documentarlo como deliberado. La elección es una decisión de producto pendiente.
 
+### 3.9 Facturación
+
+#### DT-32. Preliminares de factura con un núcleo puro y el formato del portal SUNAT SOL
+
+- **Fecha y evidencia:** sin commit (7 de octubre de 2026). [services/preliminares/](../Backend/src/bovapp/services/preliminares/), [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py), [api/preliminares.py](../Backend/src/bovapp/api/preliminares.py), [models/preliminar.py](../Backend/src/bovapp/models/preliminar.py), migración `b6d4f2a8c913`.
+- **Estado:** en desarrollo.
+
+**Contexto.** Antes de emitir cada factura en el portal SUNAT SOL, el negocio le envía al cliente una preliminar para que la apruebe. Se armaba a mano en el portal y lo que el cliente recibe es la pantalla de preliminar impresa desde el navegador. La emisión de comprobantes se trasladará más adelante a siresu.
+
+**Decisión.**
+
+- Separar un núcleo puro ([services/preliminares/](../Backend/src/bovapp/services/preliminares/): modelo, cálculo, descripción y PDF, sin base de datos ni FastAPI y con importaciones relativas) de la integración con BovApp, para poder llevarlo a siresu sin cambios y usarlo por línea de comandos.
+- Que el modelo de lenguaje solo entregue datos: el IGV, la detracción, el neto, el vencimiento y el monto en letras los calcula el código con `Decimal`, y la herramienta de Sia rechaza los parámetros que no están en su esquema.
+- Reproducir por defecto la pantalla de preliminar del portal, que es lo que el cliente ya conoce, con fuentes libres empaquetadas junto con su licencia (Bitstream Vera en lugar de Verdana, Helvetica y Courier en lugar de Arial y Consolas), y conservar como alternativa la representación impresa de la factura marcada como preliminar.
+- No guardar el PDF: el historial guarda la entrada completa en JSON y el PDF se vuelve a dibujar cuando se pide, con un correlativo interno por usuario que el formato del portal no imprime (va en los metadatos y en el nombre del archivo).
+- Tomar las reglas de armado de un corpus de preliminares y facturas reales: "SERVICIO PRINCIPAL", semanas sin contar los domingos, rango por días trabajados, placas en el orden de la flota y vencimiento el mismo día del mes siguiente.
+
+**Consecuencias.** El cálculo es determinista y está cubierto por 457 pruebas. Una preliminar del historial se puede volver a descargar con el mismo contenido, aunque un cambio futuro en el código del dibujo cambiaría también los PDF que se redibujen; si por un cambio así ya no se pudiera dibujar, la re-descarga responde 422 con el motivo, no un error 500. La fidelidad del formato depende de fuentes sustitutas y de que PyMuPDF no aplica interletraje. La función todavía no tiene pantalla propia: se usa a través de Sia o de la API. El detalle está en [Preliminares de factura](16-preliminares-de-factura.md).
+
 ---
 
 ## 4. Limitaciones conocidas y deuda técnica
@@ -654,7 +675,7 @@ Los controles de sesión, CSRF y aislamiento por usuario se describen en [Docume
 
 | Id | Limitación | Evidencia | Impacto |
 |---|---|---|---|
-| L-27 | Documentación y comentarios desalineados con el código: `ARCHITECTURE.md` describe Whisper, 14 migraciones (hoy son 19) y un despliegue en VPS; el design system no refleja el rediseño; comentarios que citan "Scribe v1" o `gpt-4o-mini` en el modo de voz; el docstring de módulo de `excel_report.py` describe el precio base del mes con la regla de la tarifa más frecuente, ya reemplazada | [ARCHITECTURE.md](../ARCHITECTURE.md), [stt.py](../Backend/src/bovapp/services/stt.py), [agent.py](../Backend/src/bovapp/services/agent.py), [excel_report.py](../Backend/src/bovapp/services/excel_report.py) | Riesgo de que un desarrollador nuevo tome como vigente información antigua |
+| L-27 | Documentación y comentarios desalineados con el código: `ARCHITECTURE.md` describe Whisper, 14 migraciones (hoy son 20) y un despliegue en VPS; el design system no refleja el rediseño; comentarios que citan "Scribe v1" o `gpt-4o-mini` en el modo de voz; el docstring de módulo de `excel_report.py` describe el precio base del mes con la regla de la tarifa más frecuente, ya reemplazada | [ARCHITECTURE.md](../ARCHITECTURE.md), [stt.py](../Backend/src/bovapp/services/stt.py), [agent.py](../Backend/src/bovapp/services/agent.py), [excel_report.py](../Backend/src/bovapp/services/excel_report.py) | Riesgo de que un desarrollador nuevo tome como vigente información antigua |
 | L-28 | Cobertura de pruebas reducida: 63 pruebas del backend, todas sin commit y centradas en lógica pura y en el agente con dobles; ninguna prueba de endpoints, cálculos del dashboard, tarifas, sueldo o autenticación; cero pruebas en el frontend; 15 pruebas unitarias en Android (una es la plantilla por defecto) | `Backend/tests/`, [Pruebas y calidad](13-pruebas-y-calidad.md) | Las regresiones en reglas de negocio no se detectan de forma automática |
 | L-29 | Sin integración continua ni linters en el frontend: no existe `.github/`; Ruff está configurado pero no se ejecuta de forma automática; la única verificación estática de la web es `tsc -b` dentro de `npm run build` | [pyproject.toml](../Backend/pyproject.toml), [package.json](../Frontend/package.json) | Los errores se detectan al desplegar |
 | L-30 | La app Android no está bajo control de versiones ni tiene copia remota dentro del repositorio | [.gitignore](../.gitignore) | Riesgo de pérdida del código y ausencia de historial para auditar cambios |
@@ -709,3 +730,4 @@ Las propuestas se ordenan por prioridad y remiten a las limitaciones que resuelv
 | [Despliegue y operación](12-despliegue-y-operacion.md) | Operación de DT-24 y DT-25 |
 | [Pruebas y aseguramiento de la calidad](13-pruebas-y-calidad.md) | Estado de las pruebas citado en L-28 y L-29 |
 | [Glosario](15-glosario.md) | Términos del dominio y siglas |
+| [Preliminares de factura](16-preliminares-de-factura.md) | Detalle de DT-32 |

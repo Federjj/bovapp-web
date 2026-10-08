@@ -12,8 +12,8 @@ Este documento describe el modelo de datos persistente de BovApp: las entidades 
 
 La fuente de verdad es el código del backend:
 
-- Modelos ORM: [Backend/src/bovapp/models/](../Backend/src/bovapp/models/) (15 archivos con tablas, más [base.py](../Backend/src/bovapp/models/base.py) y [\_\_init\_\_.py](../Backend/src/bovapp/models/__init__.py)).
-- Migraciones: [Backend/alembic/versions/](../Backend/alembic/versions/) (19 revisiones).
+- Modelos ORM: [Backend/src/bovapp/models/](../Backend/src/bovapp/models/) (16 archivos con tablas, más [base.py](../Backend/src/bovapp/models/base.py) y [\_\_init\_\_.py](../Backend/src/bovapp/models/__init__.py)).
+- Migraciones: [Backend/alembic/versions/](../Backend/alembic/versions/) (21 revisiones).
 - Cálculos derivados: [calendar.py](../Backend/src/bovapp/api/calendar.py), [dashboard.py](../Backend/src/bovapp/api/dashboard.py), [expense_queries.py](../Backend/src/bovapp/services/expense_queries.py), [payroll.py](../Backend/src/bovapp/services/payroll.py) y [tarifas.py](../Backend/src/bovapp/api/tarifas.py).
 
 Las tecnologías de persistencia se presentan en [Stack tecnológico](02-stack-tecnologico.md); la capa de acceso a datos y los servicios, en [Documentación técnica del backend](06-backend.md); los contratos HTTP que exponen estas entidades, en [Referencia de la API](07-referencia-api.md).
@@ -32,11 +32,11 @@ Las tecnologías de persistencia se presentan en [Stack tecnológico](02-stack-t
 | Convención | Detalle |
 |---|---|
 | Base declarativa | Todas las clases heredan de `Base(DeclarativeBase)` ([base.py](../Backend/src/bovapp/models/base.py)). No se define `naming_convention`: los nombres de restricciones provienen de las migraciones o los asigna PostgreSQL. |
-| Marcas de tiempo | `TimestampMixin` agrega `created_at` y `updated_at` (`timestamptz`, `NOT NULL`, `server_default now()`); `updated_at` se actualiza con `onupdate=func.now()` del lado del ORM, no con un trigger. No usan el mixin: `messages` (solo `created_at`), `expense_buses`, `document_buses`, `dashboard_insight_cache` (usa `generated_at`) y `shared_links` (solo `created_at`). |
+| Marcas de tiempo | `TimestampMixin` agrega `created_at` y `updated_at` (`timestamptz`, `NOT NULL`, `server_default now()`); `updated_at` se actualiza con `onupdate=func.now()` del lado del ORM, no con un trigger. No usan el mixin: `messages` (solo `created_at`), `expense_buses`, `document_buses`, `dashboard_insight_cache` (usa `generated_at`), `shared_links` (solo `created_at`) y `preliminares_factura` (solo `created_at`). |
 | Claves primarias | `users.id` es UUID (generado en el ORM con `uuid4`). El resto de tablas usa `integer` autoincremental. Las tablas puente `expense_buses` y `document_buses` tienen clave primaria compuesta. |
-| Montos | `numeric(10,2)` (tipo `Decimal` en Python) para tarifas, gastos, partes de gastos, ingresos extra, tarifa del mes y sueldos del chofer. `invoices.monto_total` usa `numeric(12,2)`. La moneda implícita es el sol peruano; las facturas guardan `moneda` (por defecto `PEN`). |
+| Montos | `numeric(10,2)` (tipo `Decimal` en Python) para tarifas, gastos, partes de gastos, ingresos extra, tarifa del mes y sueldos del chofer. `invoices.monto_total` y los totales de `preliminares_factura` usan `numeric(12,2)`. La moneda implícita es el sol peruano; las facturas guardan `moneda` (por defecto `PEN`). |
 | Enumeraciones | `sqlalchemy.Enum(ClasePython, name="...")` nativo de PostgreSQL. Las clases heredan de `(str, enum.Enum)`. En la base se almacena el NOMBRE del miembro (mayúsculas); la API expone el valor (minúsculas). Ver la sección 11. |
-| JSON | `messages.tool_calls` e `invoices.raw_extracted` son `json`; `dashboard_insight_cache.snapshot_json` es `jsonb`. |
+| JSON | `messages.tool_calls`, `invoices.raw_extracted` y `preliminares_factura.entrada` son `json`; `dashboard_insight_cache.snapshot_json` es `jsonb`. |
 | Zona horaria | Casi todos los timestamps son `timestamptz`. Son `timestamp` sin zona: `dashboard_insight_cache.period_desde`, `period_hasta`, `generated_at` y `shared_links.created_at`, `revoked_at`, `last_viewed_at`. |
 | Carga de relaciones | `Expense.bus_links` y `Document.bus_links` usan `lazy="selectin"`, necesario en contexto asíncrono para evitar cargas perezosas implícitas. |
 | Origen del registro | `daily_records`, `expenses` y `extra_incomes` tienen `created_by varchar(20)` con valor por defecto `"manual"` en el ORM. Otros valores que asigna el código: `"chat"` (herramientas de Sia en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py)) y `"factura"` (registro desde un comprobante en [invoices.py](../Backend/src/bovapp/services/invoices.py)). No existe enum ni restricción `CHECK` para este campo. |
@@ -56,7 +56,7 @@ En siete tablas (`buses`, `tarifas`, `daily_records`, `expenses`, `extra_incomes
 
 ## 3. Inventario de entidades
 
-El esquema contiene 19 tablas propias de la aplicación, más la tabla `alembic_version` que mantiene Alembic.
+El esquema contiene 22 tablas propias de la aplicación, más la tabla `alembic_version` que mantiene Alembic. Las tres tablas de facturación se agregaron en octubre de 2026 con el generador de preliminares de factura ([Preliminares de factura](16-preliminares-de-factura.md)).
 
 | Tabla | Clase ORM | Archivo | Dominio | Migración de creación |
 |---|---|---|---|---|
@@ -79,10 +79,13 @@ El esquema contiene 19 tablas propias de la aplicación, más la tabla `alembic_
 | `messages` | `Message` | [conversation.py](../Backend/src/bovapp/models/conversation.py) | Asistente Sia | `0cb4eecccda3` |
 | `dashboard_insight_cache` | `DashboardInsightCache` | [dashboard_insight_cache.py](../Backend/src/bovapp/models/dashboard_insight_cache.py) | Soporte | `b2c4d6e8f1a3` |
 | `shared_links` | `SharedLink` | [shared_link.py](../Backend/src/bovapp/models/shared_link.py) | Soporte | `a7f1c3e9d520` |
+| `facturacion_emisor` | `FacturacionEmisor` | [preliminar.py](../Backend/src/bovapp/models/preliminar.py) | Facturación | `b6d4f2a8c913` |
+| `facturacion_clientes` | `ClienteFacturacion` | [preliminar.py](../Backend/src/bovapp/models/preliminar.py) | Facturación | `b6d4f2a8c913` |
+| `preliminares_factura` | `PreliminarFactura` | [preliminar.py](../Backend/src/bovapp/models/preliminar.py) | Facturación | `b6d4f2a8c913` |
 
 ## 4. Diagrama entidad-relación
 
-El diagrama incluye las 19 tablas y todas las claves foráneas. Por legibilidad, cada entidad muestra sus claves y los atributos que definen su semántica; el detalle completo de columnas está en la sección 5.
+El diagrama incluye las 22 tablas y todas las claves foráneas. Por legibilidad, cada entidad muestra sus claves y los atributos que definen su semántica; el detalle completo de columnas está en la sección 5.
 
 ```mermaid
 erDiagram
@@ -101,6 +104,9 @@ erDiagram
     users ||--o{ conversations : "posee"
     users ||--o{ dashboard_insight_cache : "posee"
     users ||--o{ shared_links : "crea"
+    users ||--o| facturacion_emisor : "datos de facturación"
+    users ||--o{ facturacion_clientes : "factura a"
+    users ||--o{ preliminares_factura : "emite"
     buses ||--o{ tarifas : "tiene"
     buses ||--o{ daily_records : "registra"
     buses ||--o{ monthly_rates : "fija"
@@ -120,6 +126,7 @@ erDiagram
     documents ||--o{ document_buses : "aplica a"
     documents |o--o{ notifications : "origina"
     conversations ||--o{ messages : "contiene"
+    facturacion_clientes |o--o{ preliminares_factura : "cliente de"
 
     users {
         uuid id PK
@@ -277,6 +284,31 @@ erDiagram
         string resource_id
         timestamp revoked_at
     }
+    facturacion_emisor {
+        int id PK
+        uuid user_id FK "UNIQUE"
+        string departamento
+        string cuenta_detracciones
+    }
+    facturacion_clientes {
+        int id PK
+        uuid user_id FK
+        string ruc "UNIQUE con user_id"
+        string razon_social
+        int dias_credito "NULL indica mes siguiente"
+        int dias_credito_internos
+        string detraccion
+    }
+    preliminares_factura {
+        int id PK
+        uuid user_id FK
+        int numero "UNIQUE con user_id"
+        int cliente_id FK
+        date fecha_emision
+        numeric importe_total
+        json entrada
+        string origen
+    }
 ```
 
 ## 5. Detalle de entidades
@@ -321,15 +353,17 @@ Datos comerciales y legales del negocio, en relación uno a uno con `users`. Tod
 | `telefono` | `varchar(40)` | Sí | |
 | `email` | `varchar(255)` | Sí | |
 | `rep_primer_nombre`, `rep_segundo_nombre`, `rep_tercer_nombre`, `rep_apellido_paterno`, `rep_apellido_materno` | `varchar(80)` | Sí | Representante legal, en campos separados |
-| `rep_dni` | `varchar(8)` | Sí | |
+| `rep_dni` | `varchar(8)` | Sí | La API exige 8 dígitos |
 | `rep_cargo` | `varchar(120)` | Sí | |
-| `cuenta_bancaria` | `varchar(40)` | Sí | |
-| `cci` | `varchar(20)` | Sí | |
+| `cuenta_bancaria` | `varchar(120)` | Sí | Banco y número de cuenta en un solo texto. Era `varchar(40)` hasta la migración `e8c2f4a6b971`: una cuenta de 54 caracteres con el nombre completo del banco hacía responder 500 a `PUT /api/business/profile` |
+| `cci` | `varchar(20)` | Sí | Solo los 20 dígitos del Código de Cuenta Interbancario: la API acepta espacios y guiones y los quita |
 | `logo_path`, `letterhead_path` | `varchar(255)` | Sí | Rutas relativas de los archivos en el almacenamiento de objetos |
 | `letterhead_mime` | `varchar(80)` | Sí | Tipo de la hoja membretada (PDF o DOCX) |
 | `created_at`, `updated_at` | `timestamptz` | No | `TimestampMixin` |
 
 El modelo expone la propiedad calculada `nombre_completo_representante`, que concatena los nombres y apellidos no vacíos.
+
+**Largos y validación.** `PUT /api/business/profile` ([api/business.py](../Backend/src/bovapp/api/business.py)) toma el largo máximo de cada texto de la propia columna del modelo y, en los datos que también se imprimen como emisor de las preliminares de factura (`razon_social`, `direccion`, `ciudad` y `provincia`), no admite más de lo que entra en el PDF: 200, 250, 80 y 80 caracteres (`largo_maximo()`; `direccion`, que es `text`, solo tiene ese tope). Así un dato más largo responde 422 con un mensaje claro en vez de llegar a la base, y lo que se guarda en "Mi empresa" siempre sirve para generar una preliminar. `PUT /api/preliminares/emisor`, que también escribe la razón social, el RUC, la dirección, la provincia y el distrito (`ciudad`), usa los mismos topes. Ninguno de los dos admite el carácter nulo (U+0000) ni otros caracteres de control, que PostgreSQL no guarda en un texto. Como defensa general, [main.py](../Backend/src/bovapp/main.py) responde 422 a cualquier error de PostgreSQL por texto demasiado largo (SQLSTATE `22001`) o por un carácter que no puede guardar (SQLSTATE `22021`) que se escape de esas validaciones. Las reglas de cada campo están en [Referencia de la API](07-referencia-api.md).
 
 ### 5.2 Flota y operación diaria
 
@@ -667,6 +701,62 @@ Enlaces públicos de solo lectura para compartir presentaciones generadas por Si
 
 `resource_id` no es una clave foránea: referencia lógicamente un `preview_id` contenido en `messages.tool_calls` del dueño, desde donde se reconstruye la presentación (ver [Asistente Sia](08-asistente-sia.md)).
 
+### 5.9 Facturación: preliminares de factura
+
+Tablas del generador de preliminares de factura (pre-facturas que el cliente aprueba antes de que se emita la factura electrónica en SUNAT), creadas por la migración aditiva `b6d4f2a8c913`. El cálculo y el PDF los hace el núcleo puro [services/preliminares/](../Backend/src/bovapp/services/preliminares/); estas tablas guardan solo lo que BovApp necesita para no volver a pedir datos y para dibujar de nuevo un PDF ya generado. Los modos y el origen se guardan como texto, sin tipos ENUM de PostgreSQL, y el ORM no declara relaciones (`relationship`) entre estas tablas. La función completa se describe en [Preliminares de factura](16-preliminares-de-factura.md).
+
+#### `facturacion_emisor`
+
+Datos de facturación del emisor que no están en `business_profiles`, en relación uno a uno con el usuario. La razón social, el RUC, la dirección, la provincia y el distrito (campo `ciudad`) se siguen tomando de `business_profiles`.
+
+| Columna | Tipo | Nulo | Restricciones y notas |
+|---|---|---|---|
+| `id` | `integer` | No | PK |
+| `user_id` | `uuid` | No | FK `users.id` CASCADE; UNIQUE (`uq_facturacion_emisor_user_id`) |
+| `departamento` | `varchar(80)` | Sí | |
+| `urbanizacion` | `varchar(120)` | Sí | Urbanización, sector o zona que sigue a la dirección fiscal |
+| `establecimiento` | `text` | Sí | Texto completo del establecimiento, si difiere del que se arma con la dirección fiscal |
+| `cuenta_detracciones` | `varchar(30)` | Sí | Cuenta de detracciones del Banco de la Nación; la API exige 11 dígitos, con o sin guiones |
+| `created_at`, `updated_at` | `timestamptz` | No | `TimestampMixin` |
+
+#### `facturacion_clientes`
+
+Clientes a los que el usuario emite preliminares, con sus condiciones por defecto.
+
+| Columna | Tipo | Nulo | Por defecto | Restricciones y notas |
+|---|---|---|---|---|
+| `id` | `integer` | No | | PK |
+| `user_id` | `uuid` | No | | FK `users.id` CASCADE; índice `ix_facturacion_clientes_user_id` |
+| `ruc` | `varchar(11)` | No | | UNIQUE con `user_id` (`uq_facturacion_clientes_user_ruc`): el RUC es único por usuario, no en toda la base |
+| `razon_social` | `varchar(200)` | No | | |
+| `direccion` | `text` | No | | Dirección completa, tal como se imprime |
+| `dias_credito` | `integer` | Sí | | Plazo de la cuota única. `NULL` (valor de los clientes nuevos) = vence el mismo día del mes siguiente a la emisión, con tope en el último día del mes; un número = esos días después de la emisión |
+| `dias_credito_internos` | `integer` | Sí | | Plazo de los viajes internos si el cliente los paga con otro plazo; `NULL` = el mismo `dias_credito` |
+| `detraccion` | `varchar(4)` | No | ORM y BD: `auto` | Detracción por defecto del cliente: `auto` (solo si el total supera S/ 700), `si` (siempre) o `no` (nunca) |
+| `created_at`, `updated_at` | `timestamptz` | No | BD: `now()` | `TimestampMixin` |
+
+#### `preliminares_factura`
+
+Historial de las preliminares generadas, con un correlativo por usuario.
+
+| Columna | Tipo | Nulo | Por defecto | Restricciones y notas |
+|---|---|---|---|---|
+| `id` | `integer` | No | | PK |
+| `user_id` | `uuid` | No | | FK `users.id` CASCADE; índice `ix_preliminares_factura_user_id` |
+| `numero` | `integer` | No | | Correlativo interno (P-0001); UNIQUE con `user_id` (`uq_preliminares_factura_user_numero`) |
+| `cliente_id` | `integer` | Sí | | FK `facturacion_clientes.id` `ON DELETE SET NULL`; índice `ix_preliminares_factura_cliente_id` |
+| `cliente_ruc` | `varchar(11)` | No | | Copia del cliente al generarla: el cliente puede cambiar o borrarse |
+| `cliente_razon_social` | `varchar(200)` | No | | Copia del cliente al generarla |
+| `fecha_emision` | `date` | No | | |
+| `descripcion` | `text` | No | | Descripción del primer ítem |
+| `valor_venta`, `igv`, `importe_total`, `neto_pendiente` | `numeric(12,2)` | No | | Totales para listar el historial sin recalcular |
+| `detraccion_monto` | `numeric(12,2)` | Sí | | `NULL` si la detracción no aplica |
+| `entrada` | `json` | No | | `PreliminarEntrada` completa, con el número ya asignado y el `formato` del PDF (`preliminar_sunat` o `factura_sunat`) |
+| `origen` | `varchar(20)` | No | ORM y BD: `manual` | `manual`, `calendario` o `sia` |
+| `created_at` | `timestamptz` | No | BD: `now()` | No usa `TimestampMixin`: no tiene `updated_at` |
+
+El PDF no se guarda: `GET /api/preliminares/{id}/pdf` y la re-descarga desde el chat lo dibujan de nuevo desde `entrada`, que da siempre el mismo resultado.
+
 ## 6. Enumeraciones
 
 Todas las enumeraciones son clases `(str, enum.Enum)` mapeadas a tipos `ENUM` nativos de PostgreSQL. La columna "Etiqueta en BD" muestra lo que se almacena; la columna "Valor en la API" muestra lo que exponen los esquemas Pydantic.
@@ -737,6 +827,8 @@ El proceso de reconciliación asigna `DOCUMENT_EXPIRED` con severidad `ERROR` a 
 | `shared_links.resource_type` | `slide_preview` | `SHARE_RESOURCE_TYPES` en [shared_link.py](../Backend/src/bovapp/models/shared_link.py) |
 | `dashboard_insight_cache.insight_kind` | `monthly_analysis`, `forecast`, `recommendations` | [dashboard_insights.py](../Backend/src/bovapp/services/dashboard_insights.py) |
 | `created_by` (tres tablas) | `manual`, `chat`, `factura` (este último solo en `expenses` y `extra_incomes`) | Código de los endpoints y servicios |
+| `facturacion_clientes.detraccion` | `auto`, `si`, `no` | `DETRACCION_MODOS` en [preliminar.py](../Backend/src/bovapp/models/preliminar.py); se validan en la API |
+| `preliminares_factura.origen` | `manual`, `calendario`, `sia` | `PRELIMINAR_ORIGENES` en [preliminar.py](../Backend/src/bovapp/models/preliminar.py) |
 
 ## 7. Relaciones y cardinalidades
 
@@ -745,7 +837,8 @@ El proceso de reconciliación asigna `DOCUMENT_EXPIRED` con severidad `ERROR` a 
 | Columna | Referencia | Cardinalidad | ON DELETE | Relación ORM |
 |---|---|---|---|---|
 | `business_profiles.user_id` | `users.id` | 1 a 0..1 (UNIQUE) | CASCADE | `User.business_profile` y `BusinessProfile.user` |
-| `user_id` de las otras 14 tablas de negocio | `users.id` | 1 a N | CASCADE | No declarada |
+| `facturacion_emisor.user_id` | `users.id` | 1 a 0..1 (UNIQUE) | CASCADE | No declarada |
+| `user_id` de las otras 16 tablas de negocio | `users.id` | 1 a N | CASCADE | No declarada |
 | `tarifas.bus_id` | `buses.id` | 1 a N | CASCADE | `Bus.tarifas` y `Tarifa.bus` |
 | `daily_records.bus_id` | `buses.id` | 1 a N | CASCADE | `Bus.records` y `DailyRecord.bus` |
 | `daily_records.tarifa_aplicada_id` | `tarifas.id` | 0..1 a N | SET NULL | `Tarifa.records` y `DailyRecord.tarifa_aplicada` |
@@ -765,6 +858,7 @@ El proceso de reconciliación asigna `DOCUMENT_EXPIRED` con severidad `ERROR` a 
 | `document_buses.bus_id` | `buses.id` | 1 a N | CASCADE | `DocumentBus.bus` |
 | `notifications.related_document_id` | `documents.id` | 0..1 a N | CASCADE | No declarada |
 | `messages.conversation_id` | `conversations.id` | 1 a N | CASCADE | `Conversation.messages` y `Message.conversation` |
+| `preliminares_factura.cliente_id` | `facturacion_clientes.id` | 0..1 a N | SET NULL | No declarada |
 
 ### 7.2 Relaciones de muchos a muchos
 
@@ -775,6 +869,8 @@ El proceso de reconciliación asigna `DOCUMENT_EXPIRED` con severidad `ERROR` a 
 
 - `shared_links.resource_id` referencia un `preview_id` registrado en `messages.tool_calls` del usuario dueño.
 - `invoices.raw_extracted["_from_document"]` conserva `folder_id` y `bus_ids` como valores dentro del JSON, sin integridad referencial.
+- El resultado de la herramienta `generar_preliminar_factura` en `messages.tool_calls` guarda el `preliminar_id`; la descarga desde el chat lo usa para volver a dibujar el PDF desde `preliminares_factura` cuando el archivo temporal expiró.
+- `preliminares_factura.entrada` copia en el JSON los datos del emisor y del cliente al momento de generarla, y `cliente_ruc` y `cliente_razon_social` conservan el cliente aunque después se edite o se borre.
 - Aunque en la base un gasto o ingreso puede tener varias facturas vinculadas, los endpoints para adjuntar y vincular comprobantes mantienen como máximo una factura por movimiento (comentario "Un gasto tiene a lo sumo una factura" en [api/invoices.py](../Backend/src/bovapp/api/invoices.py)).
 
 ### 7.4 Efectos del borrado en cascada
@@ -788,6 +884,7 @@ El proceso de reconciliación asigna `DOCUMENT_EXPIRED` con severidad `ERROR` a 
 | Una carpeta | Se borran sus subcarpetas; los documentos pasan a `folder_id = NULL` salvo que el endpoint los elimine antes |
 | Un documento | Se borran sus asociaciones con buses y sus avisos |
 | Una conversación | Se borran sus mensajes |
+| Un cliente de facturación | Sus preliminares quedan con `cliente_id = NULL` y conservan la copia del RUC y la razón social |
 
 ## 8. Invariantes mantenidos por la aplicación
 
@@ -802,6 +899,8 @@ Las siguientes reglas no están garantizadas por restricciones de la base; las m
 | Rangos de tarifas sin solapamiento | Algoritmo de `POST /api/tarifas/change` (sección 9.2); el CRUD simple de tarifas no lo verifica |
 | Nombres de carpeta únicos también en la raíz | Renombrado automático en [api/library.py](../Backend/src/bovapp/api/library.py) |
 | Pertenencia de los recursos referenciados al mismo usuario | Validaciones de cada endpoint (por ejemplo, la tarifa enviada al crear un registro diario) |
+| Correlativo de preliminares consecutivo por usuario (el mayor más uno) | `generar_y_guardar` en [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py), que reintenta si otro pedido tomó el mismo número; la unicidad sí la garantiza la restricción `uq_preliminares_factura_user_numero` |
+| Totales de `preliminares_factura` iguales al cálculo de su `entrada` | `generar_y_guardar`, con el cálculo del núcleo (`calcular`) |
 
 ## 9. Reglas derivadas
 
@@ -936,7 +1035,7 @@ Observaciones: todos los ingresos extra del bus cuentan como viajes, incluidos l
 
 ## 10. Historia de migraciones
 
-La cadena de migraciones es lineal, sin ramas ni fusiones. La revisión base es `885ae501be66` y la actual (HEAD) es `a7f1c3e9d520`. Las fechas corresponden al campo "Create Date" de cada archivo.
+La cadena de migraciones es lineal, sin ramas ni fusiones, y tiene 21 revisiones. La revisión base es `885ae501be66` y la actual (HEAD) es `e8c2f4a6b971`. Las fechas corresponden al campo "Create Date" de cada archivo.
 
 | N.º | Revisión | Anterior | Fecha | Archivo | Propósito |
 |---|---|---|---|---|---|
@@ -959,8 +1058,10 @@ La cadena de migraciones es lineal, sin ramas ni fusiones. La revisión base es 
 | 17 | `e5b1c8d2a7f3` | `d4a6f8b1c209` | 2026-08-02 | [add_driver_salary](../Backend/alembic/versions/e5b1c8d2a7f3_add_driver_salary.py) | Agrega la etiqueta `ADELANTO_SUELDO` a `expense_category` y las columnas `sueldo_diario` y `monto_por_viaje` a `buses` |
 | 18 | `f6c2d9e3b8a4` | `e5b1c8d2a7f3` | 2026-08-02 | [fix_adelanto_enum_case](../Backend/alembic/versions/f6c2d9e3b8a4_fix_adelanto_enum_case.py) | Vuelve a agregar `ADELANTO_SUELDO` en mayúsculas para corregir bases que recibieron la etiqueta en minúsculas |
 | 19 | `a7f1c3e9d520` | `f6c2d9e3b8a4` | 2026-09-12 | [add_shared_links](../Backend/alembic/versions/a7f1c3e9d520_add_shared_links.py) | Crea `shared_links` (enlaces públicos de presentaciones) |
+| 20 | `b6d4f2a8c913` | `a7f1c3e9d520` | 2026-10-07 | [add_preliminares_factura](../Backend/alembic/versions/b6d4f2a8c913_add_preliminares_factura.py) | Crea `facturacion_emisor`, `facturacion_clientes` y `preliminares_factura` (preliminares de factura). Es aditiva: no toca las tablas existentes. Al 7 de octubre de 2026 no está confirmada en git ni aplicada en ningún entorno |
+| 21 | `e8c2f4a6b971` | `b6d4f2a8c913` | 2026-10-07 | [widen_cuenta_bancaria](../Backend/alembic/versions/e8c2f4a6b971_widen_cuenta_bancaria.py) | Agranda `business_profiles.cuenta_bancaria` de `varchar(40)` a `varchar(120)` (en PostgreSQL solo cambia el catálogo, sin reescribir la tabla). Su `downgrade` vuelve a `varchar(40)` solo si ninguna cuenta pasa de 40 caracteres; si alguna pasa, se detiene con un mensaje claro en vez de truncar datos. Se despliega junto con `b6d4f2a8c913` |
 
-Las cinco primeras migraciones son autogeneradas (contienen el marcador "commands auto generated by Alembic"); las catorce restantes no contienen ese marcador y tienen estructura y comentarios escritos a mano.
+Las cinco primeras migraciones son autogeneradas (contienen el marcador "commands auto generated by Alembic"); las dieciséis restantes no contienen ese marcador y tienen estructura y comentarios escritos a mano.
 
 ### 10.1 Migraciones con transformación de datos
 
@@ -995,7 +1096,7 @@ Las cinco primeras migraciones son autogeneradas (contienen el marcador "command
 
 Además, algunos valores por defecto existen solo en el ORM, sin `server_default` en ninguna de las dos fuentes: `daily_records.trabajado`, `created_by` en tres tablas, `expenses.categoria`, `monthly_notes.contenido` y `users.id`. Una inserción por SQL directo debe proporcionarlos explícitamente.
 
-Por las diferencias entre modelos y migraciones, un `alembic revision --autogenerate` podría proponer cambios espurios; conviene revisar cualquier migración autogenerada antes de aplicarla. Este comportamiento no se verificó ejecutando Alembic.
+Por las diferencias entre modelos y migraciones, un `alembic revision --autogenerate` podría proponer cambios espurios; conviene revisar cualquier migración autogenerada antes de aplicarla. El 7 de octubre de 2026, `alembic check` sobre una base PostgreSQL 16 desechable migrada hasta `e8c2f4a6b971` propuso solo eliminar los tres índices declarados únicamente en migraciones; no encontró diferencias de tipos ni de largos de columna.
 
 **Aplicación en despliegue.** Las migraciones se ejecutan automáticamente al iniciar el contenedor: `entrypoint.sh` en producción y el `command` del servicio `api` en `docker-compose.yml` para desarrollo. El procedimiento se detalla en [Despliegue y operación](12-despliegue-y-operacion.md).
 
@@ -1018,7 +1119,7 @@ Los archivos binarios no se guardan en PostgreSQL. La base almacena rutas relati
 | Comprobantes | `invoices/{user_id}/{invoice_id}.{ext}` | `invoices.file_path` |
 | Logo y hoja membretada | `business_assets/{user_id}/...` | `business_profiles.logo_path`, `letterhead_path` |
 
-Los archivos adjuntos al chat, los documentos generados por Sia y las vistas previas de diapositivas se guardan temporalmente en `/tmp` del contenedor y no tienen tabla asociada. Los detalles están en [Documentación técnica del backend](06-backend.md).
+Los archivos adjuntos al chat, los documentos generados por Sia y las vistas previas de diapositivas se guardan temporalmente en `/tmp` del contenedor y no tienen tabla asociada. El PDF de una preliminar de factura tampoco se guarda en el almacenamiento: su copia para la descarga desde el chat es temporal y, cuando expira, se dibuja de nuevo desde `preliminares_factura.entrada`. Los detalles están en [Documentación técnica del backend](06-backend.md).
 
 ## 13. Limitaciones del modelo
 

@@ -138,7 +138,7 @@ La imagen se construye en una sola etapa:
 1. Base `python:3.12-slim` con `PYTHONUNBUFFERED=1`, `PYTHONDONTWRITEBYTECODE=1`, `PYTHONPATH=/app/src` y `WORKDIR /app`.
 2. Paquetes del sistema: `build-essential` y `libpq-dev`; bibliotecas que requiere Chromium headless de Playwright; fuentes `fonts-liberation` y `fonts-noto-color-emoji`; LibreOffice headless (`libreoffice-impress`, `libreoffice-writer`, `libreoffice-calc`, `libreoffice-core`) y `default-jre-headless`. Según los comentarios, Impress convierte PDF a PPTX editable, Writer convierte DOCX a PDF, Calc convierte hojas de cálculo a PDF para las vistas previas y Java evita fallos en algunos filtros de LibreOffice.
 3. Instalador `uv` fijado en la versión 0.5.11 (`COPY --from=ghcr.io/astral-sh/uv:0.5.11`).
-4. `COPY pyproject.toml`, `COPY src` y `uv pip install --system -e .`. Se instalan solo las dependencias de ejecución; el extra `dev` (pytest, ruff) no forma parte de la imagen.
+4. `COPY pyproject.toml`, `COPY src` y `uv pip install --system -e .`. Se instalan solo las dependencias de ejecución; el extra `dev` (pytest, ruff) no forma parte de la imagen. `COPY src` también lleva a la imagen los archivos del paquete que no son Python, como las fuentes Bitstream Vera y su licencia que usa el PDF de las preliminares de factura (`services/preliminares/fuentes/`); `pyproject.toml` las declara además como `artifacts` para que entren en una distribución construida con hatchling.
 5. `playwright install chromium` (aproximadamente 150 MB según el comentario).
 6. `COPY . .` para el resto del contexto (`alembic/`, `alembic.ini`, `entrypoint.sh`, `scripts/`, `templates/` y, si existe en el contexto, `tests/`), filtrado por `.dockerignore`. Al redactar este documento `Backend/tests/` no está versionada, de modo que solo entra en las imágenes construidas desde la copia local.
 7. `chmod +x /app/entrypoint.sh`, `EXPOSE 8000` y `CMD ["/app/entrypoint.sh"]`.
@@ -224,7 +224,7 @@ Ajustes necesarios en `Backend/.env`:
 docker compose up -d --build
 ```
 
-La primera construcción es lenta porque instala LibreOffice y Chromium. Al terminar, `api` aplica `alembic upgrade head` sobre la base vacía (las 19 revisiones) y arranca Uvicorn con recarga automática.
+La primera construcción es lenta porque instala LibreOffice y Chromium. Al terminar, `api` aplica `alembic upgrade head` sobre la base vacía (las 20 revisiones) y arranca Uvicorn con recarga automática.
 
 **Paso 3. Verificar.**
 
@@ -414,7 +414,18 @@ No hace falta, por tanto, ejecutar `alembic upgrade head` a mano después de un 
 
 ### 7.3 Estado de la cadena
 
-`Backend/alembic/versions/` contiene 19 revisiones en una cadena lineal con un único head, `a7f1c3e9d520` (tabla `shared_links`, 2026-09-12). La primera es `885ae501be66` (2026-05-16). El detalle de cada revisión está en [Modelo de datos](05-modelo-de-datos.md).
+`Backend/alembic/versions/` contiene 21 revisiones en una cadena lineal con un único head, `e8c2f4a6b971` (agranda `business_profiles.cuenta_bancaria` de 40 a 120 caracteres, 2026-10-07), que sigue a `b6d4f2a8c913` (tablas de las preliminares de factura, 2026-10-07) y esta a `a7f1c3e9d520` (tabla `shared_links`, 2026-09-12). La primera es `885ae501be66` (2026-05-16). Al 7 de octubre de 2026, `b6d4f2a8c913` y `e8c2f4a6b971` están aplicadas en la base de desarrollo local y probadas en PostgreSQL 16 desechables, pero todavía no en producción; el siguiente despliegue aplicará las dos al arrancar el contenedor. La primera es aditiva y la segunda solo agranda un `varchar`, que en PostgreSQL no reescribe la tabla. El `downgrade` de `e8c2f4a6b971` se niega a volver a 40 caracteres si alguna cuenta bancaria es más larga, para no truncar datos. El detalle de cada revisión está en [Modelo de datos](05-modelo-de-datos.md).
+
+El mismo despliegue endurece la validación de "Mi empresa" (CCI de 20 dígitos y no de 20 caracteres; razón social, dirección, ciudad y provincia con los topes del PDF de la preliminar). Los datos ya guardados no se migran: un valor que ya no pasa la validación no impide guardar el resto del perfil (la web manda solo lo que cambió) y se avisa junto al campo, pero conviene corregirlo. Antes de desplegar se pueden listar en producción:
+
+```sql
+SELECT id, cci FROM business_profiles WHERE cci IS NOT NULL AND cci !~ '^[0-9]{20}$';
+SELECT id FROM business_profiles
+ WHERE (ruc IS NOT NULL AND ruc !~ '^[0-9]{11}$') OR (rep_dni IS NOT NULL AND rep_dni !~ '^[0-9]{8}$')
+    OR length(razon_social) > 200 OR length(direccion) > 250 OR length(ciudad) > 80 OR length(provincia) > 80;
+```
+
+Como la columna `cci` es `varchar(20)`, todo CCI guardado con guiones o espacios tiene menos de 20 dígitos y aparece en la primera consulta: hay que pedir al usuario el CCI correcto (no se puede deducir). Una razón social u otro dato del emisor demasiado largo hace que la preliminar responda 422 con el dato y dónde corregirlo.
 
 ### 7.4 Comandos habituales
 
@@ -729,6 +740,7 @@ Para la web la regla es análoga: como es previsible que el build de la web term
 - `npm run build` del frontend sin errores.
 - Compilación de Android sin errores y `BASE_URL` de producción.
 - Si hay migraciones: revisadas, probadas sobre una copia restaurada y compatibles con la versión anterior del backend.
+- Si cambia una validación de datos que ya existen (como la de "Mi empresa" del 7 de octubre de 2026, sección 7.3), consultar en producción qué filas dejarían de pasarla.
 - Variables de entorno nuevas, si las hay, ya definidas en la plataforma antes del despliegue.
 - Respaldo de la base de datos recién generado.
 

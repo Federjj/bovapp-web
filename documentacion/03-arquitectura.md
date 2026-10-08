@@ -30,6 +30,7 @@ El nivel de detalle es deliberadamente arquitectónico. El detalle de implementa
 
 - La descripción corresponde al código del repositorio al 28 de septiembre de 2026: rama `main`, último commit `2bd46bf` (13 de septiembre de 2026) más cambios locales todavía no confirmados en git.
 - Dos capacidades existen solo en esa versión local, que en este documento se denomina **versión en desarrollo**: la reclasificación de archivos entre Facturas y Documentos ([reclassify.py](../Backend/src/bovapp/services/reclassify.py), endpoints nuevos en [api/invoices.py](../Backend/src/bovapp/api/invoices.py) y [api/library.py](../Backend/src/bovapp/api/library.py)) y la verificación de completitud de montos en el asistente de voz ([quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py) y la ronda de recuperación de [agent.py](../Backend/src/bovapp/services/agent.py)). Ninguna de las dos aparece en el commit `2bd46bf`.
+- El generador de preliminares de factura (router `/api/preliminares`, tres tablas, la herramienta `generar_preliminar_factura` y el subpaquete `services/preliminares/`) se agregó el 7 de octubre de 2026 y tampoco está confirmado en git; las cifras de este documento ya lo incluyen. Se describe en [Preliminares de factura](16-preliminares-de-factura.md).
 - El código de la app Android vive en la carpeta `Bovapp/`, que está excluida del repositorio git (`.gitignore`, entrada `/Bovapp/`). Los enlaces a archivos Android de este documento solo funcionan en la copia local del proyecto.
 
 ---
@@ -146,7 +147,7 @@ flowchart TB
 | Contenedor | Tecnología principal | Responsabilidad | Ejecución y despliegue |
 |---|---|---|---|
 | API BovApp | Python 3.12 o superior, FastAPI, Uvicorn, SQLAlchemy 2 asíncrono con asyncpg, Alembic, Pydantic v2 | Reglas de negocio, API REST, WebSockets de chat y voz, orquestación de IA, generación de documentos, tareas periódicas | Imagen `python:3.12-slim` ([Dockerfile](../Backend/Dockerfile)) con Chromium de Playwright y LibreOffice. [entrypoint.sh](../Backend/entrypoint.sh) aplica `alembic upgrade head` y arranca `uvicorn` con 2 workers en el puerto 8000. Los comentarios del Dockerfile, de `.env.example` y de `apiBase.ts` indican Railway como plataforma; el repositorio no contiene un archivo de configuración de Railway |
-| PostgreSQL | PostgreSQL (imagen `postgres:16-alpine` en [docker-compose.yml](../docker-compose.yml)) | Persistencia relacional: 19 tablas, con aislamiento por usuario mediante `user_id` en las tablas principales | Local: docker-compose. Producción: según `.env.example`, el Postgres de la plataforma de hosting; la versión exacta de producción no consta en el repositorio |
+| PostgreSQL | PostgreSQL (imagen `postgres:16-alpine` en [docker-compose.yml](../docker-compose.yml)) | Persistencia relacional: 22 tablas, con aislamiento por usuario mediante `user_id` en las tablas principales | Local: docker-compose. Producción: según `.env.example`, el Postgres de la plataforma de hosting; la versión exacta de producción no consta en el repositorio |
 | Almacenamiento de objetos | Abstracción propia con dos implementaciones: disco local y R2 (vía `aioboto3`) | Archivos persistentes: facturas, documentos, previews PDF de documentos Office, logo y hoja membretada | Seleccionado con `STORAGE_BACKEND` (`local` por defecto, `r2` recomendado en `.env.example` para producción). La configuración efectiva de producción no está en el repositorio |
 | Disco temporal | Sistema de archivos del contenedor (`/tmp`) | Adjuntos del chat (TTL 1 h), documentos generados por Sia (TTL 24 h) y previews de presentaciones (TTL 24 h); estos dos últimos se reconstruyen desde el historial del chat | Efímero: se pierde al redesplegar |
 | SPA web | React 18, Vite 5, TypeScript 5, TanStack Query 5, Tailwind CSS 3 | Interfaz completa de gestión y chat con Sia | Build estático en Vercel ([vercel.json](../Frontend/vercel.json)) |
@@ -166,10 +167,10 @@ El paquete `bovapp` ([Backend/src/bovapp](../Backend/src/bovapp)) se organiza en
 ```mermaid
 flowchart TB
     main["main.py: aplicación, CORS, lifespan y registro de routers"]
-    api["api: 26 routers REST y WebSocket"]
+    api["api: 27 routers REST y WebSocket"]
     schemas["schemas: modelos Pydantic de entrada y salida"]
     services["services: lógica de dominio, IA, archivos y seguridad"]
-    models["models: 19 tablas SQLAlchemy"]
+    models["models: 22 tablas SQLAlchemy"]
     dbm["db.py: engine asíncrono y sesiones"]
     config["config.py: Settings desde variables de entorno"]
     pg[("PostgreSQL")]
@@ -190,13 +191,13 @@ flowchart TB
 
 | Capa | Ubicación | Responsabilidad |
 |---|---|---|
-| Arranque | [main.py](../Backend/src/bovapp/main.py) | Crea la aplicación `FastAPI(title="BovApp API", version="0.1.0")`, configura CORS con credenciales, define el `lifespan` (inicialización de almacenamiento, superadministrador inicial y tareas periódicas), expone `GET /health` y monta los 26 routers bajo `/api` |
+| Arranque | [main.py](../Backend/src/bovapp/main.py) | Crea la aplicación `FastAPI(title="BovApp API", version="0.1.0")`, configura CORS con credenciales, define el `lifespan` (inicialización de almacenamiento, superadministrador inicial y tareas periódicas), expone `GET /health` y monta los 27 routers bajo `/api` |
 | Configuración | [config.py](../Backend/src/bovapp/config.py) | Clase `Settings` de pydantic-settings; lee variables de entorno y `.env`; `get_settings()` con caché por proceso |
 | Acceso a datos | [db.py](../Backend/src/bovapp/db.py) | `create_async_engine` con `pool_pre_ping`, `SessionLocal` y la dependencia `get_db()` que entrega una sesión por request, sin commit automático |
 | API | [api/](../Backend/src/bovapp/api) | Routers por dominio: validan la entrada con Pydantic, resuelven el usuario con dependencias de autenticación, consultan modelos o delegan en servicios y confirman la transacción de forma explícita |
-| Servicios | [services/](../Backend/src/bovapp/services) | 31 módulos: reglas de dominio, integración con IA, voz, generación de documentos, almacenamiento, seguridad y tareas periódicas |
-| Modelos | [models/](../Backend/src/bovapp/models) | 19 tablas declaradas con SQLAlchemy 2 (`Mapped`, `mapped_column`) en 15 módulos |
-| Esquemas | [schemas/](../Backend/src/bovapp/schemas) | 15 módulos Pydantic v2. Los de entidades con CRUD simple (buses, tarifas, registros diarios, gastos e ingresos extra) siguen el patrón `Base`, `Create`, `Update` y `Read`; el resto define modelos de lectura y de respuesta específicos |
+| Servicios | [services/](../Backend/src/bovapp/services) | 32 módulos y el subpaquete `preliminares/`: reglas de dominio, integración con IA, voz, generación de documentos, almacenamiento, seguridad y tareas periódicas |
+| Modelos | [models/](../Backend/src/bovapp/models) | 22 tablas declaradas con SQLAlchemy 2 (`Mapped`, `mapped_column`) en 16 módulos |
+| Esquemas | [schemas/](../Backend/src/bovapp/schemas) | 16 módulos Pydantic v2. Los de entidades con CRUD simple (buses, tarifas, registros diarios, gastos e ingresos extra) siguen el patrón `Base`, `Create`, `Update` y `Read`; el resto define modelos de lectura y de respuesta específicos |
 
 La separación de capas no es estricta. Varios routers contienen lógica de negocio y consultas SQL propias (por ejemplo, el algoritmo de cambio de tarifa por rango en [api/tarifas.py](../Backend/src/bovapp/api/tarifas.py) y los agregados en [api/dashboard.py](../Backend/src/bovapp/api/dashboard.py)), y el ejecutor de herramientas de Sia importa funciones de routers (`_monthly_totals` de `api/dashboard.py` y funciones de `api/tarifas.py` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py)). La consecuencia práctica es que una regla de cálculo tiene una sola implementación que comparten la API REST y el asistente.
 
@@ -210,9 +211,10 @@ La separación de capas no es estricta. Varios routers contienen lógica de nego
 | Comprobantes y biblioteca | `invoices` (`/api/invoices`), `library` (`/api/library`), `notifications` (`/api/notifications`), `business` (`/api/business`) |
 | Asistente Sia | `chat_ws` (`/api/chat`), `stt_ws` (`/api/stt`), `tts` (`/api/tts`), `voice` (`/api/voice`), `conversations` (`/api/conversations`), `uploads` (`/api/uploads`) |
 | Generación y compartición | `documents` (`/api/documents`, documentos generados por Sia), `slide_previews` (`/api/slide-previews`), `share` (`/api/share`) |
+| Facturación | `preliminares` (`/api/preliminares`, preliminares de factura) |
 | Salud | `GET /health` en `main.py` |
 
-En total hay 123 operaciones declaradas en los routers (121 HTTP y 2 WebSocket) más `GET /health`. El catálogo completo está en [Referencia de la API](07-referencia-api.md). Conviene no confundir `/api/documents` (descarga de documentos que genera Sia) con `/api/library` (biblioteca de archivos que sube el usuario).
+En total hay 136 operaciones declaradas en los routers (134 HTTP y 2 WebSocket) más `GET /health`. El catálogo completo está en [Referencia de la API](07-referencia-api.md). Conviene no confundir `/api/documents` (descarga de documentos que genera Sia) con `/api/library` (biblioteca de archivos que sube el usuario).
 
 ### 5.3 Servicios por responsabilidad
 
@@ -221,7 +223,8 @@ En total hay 123 operaciones declaradas en los routers (121 HTTP y 2 WebSocket) 
 | Seguridad y sesión | `security.py`, `auth.py` | Hash bcrypt, emisión y validación de JWT, CSRF de doble envío, dependencias `get_current_user`, `require_csrf`, `require_superadmin` y `get_user_from_ws` |
 | Dominio y cálculo | `payroll.py`, `expense_queries.py`, `excel_report.py`, `timezone.py`, `reclassify.py` | Liquidación semanal del chofer, reparto de gastos compartidos, informe anual Excel sobre la plantilla del usuario, fecha de negocio en Lima, reglas puras de reclasificación |
 | Comprobantes y biblioteca | `invoices.py`, `documents_storage.py`, `document_previews.py`, `document_expiry_extractor.py`, `notifications_scheduler.py`, `business_assets.py` | OCR y registro de facturas, almacenamiento y extracción de texto de documentos, previews PDF con LibreOffice, detección de vencimientos con IA, reconciliación de avisos, logo y hoja membretada |
-| Asistente Sia | `pipeline.py`, `intent.py`, `agent.py`, `formatter.py`, `prompts.py`, `tool_schemas.py`, `tool_executor.py`, `quick_completeness.py`, `llm_clients.py` | Orquestación de un turno de conversación, clasificación de intención, bucle de herramientas, redacción final, catálogo e implementación de las 24 herramientas, verificación de montos (versión en desarrollo), cliente HTTP común para OpenAI y DeepSeek |
+| Asistente Sia | `pipeline.py`, `intent.py`, `agent.py`, `formatter.py`, `prompts.py`, `tool_schemas.py`, `tool_executor.py`, `quick_completeness.py`, `llm_clients.py` | Orquestación de un turno de conversación, clasificación de intención, bucle de herramientas, redacción final, catálogo e implementación de las 25 herramientas, verificación de montos (versión en desarrollo), cliente HTTP común para OpenAI y DeepSeek |
+| Facturación | `preliminares_bovapp.py` y el subpaquete `preliminares/` | Preliminares de factura: núcleo puro reutilizable (cálculo, descripción y PDF con PyMuPDF) e integración con el perfil, los clientes, el calendario, el historial y la herramienta de Sia |
 | Voz | `stt.py`, `tts.py` | Sesiones de voz a texto con ElevenLabs y síntesis de voz, conversión de números a palabras |
 | Generación de contenido | `documents.py`, `slide_previews.py`, `business_docs.py`, `generated_docs.py`, `pdf_uploads.py`, `dashboard_insights.py` | Render de diapositivas con Jinja2 y Playwright, previews de presentaciones, documentos de negocio DOCX y PDF, cachés temporales, adjuntos del chat, análisis del dashboard con IA |
 | Almacenamiento | `object_storage.py` | Interfaz única `put_bytes`, `put_file`, `get_bytes`, `stream`, `delete`, `exists` y `checkout` sobre disco local o R2 |
@@ -640,7 +643,7 @@ Puntos arquitectónicos del flujo:
 - **Previsualización sin efectos.** `execute_tool(..., dry_run=True)` solo afecta a las cuatro herramientas de `_DRY_RUN_AWARE_TOOLS`: `register_expense`, `register_extra_income`, `mark_day` y `change_tarifa` ([tool_executor.py](../Backend/src/bovapp/services/tool_executor.py)). Si todas las herramientas de una ronda (normalmente la primera) son previsualizaciones válidas, el turno se cierra sin otra llamada al modelo, salvo la ronda de recuperación de la versión en desarrollo, y el texto de confirmación se arma de forma determinista.
 - **Confirmación sin modelo de lenguaje.** [api/voice.py](../Backend/src/bovapp/api/voice.py) ejecuta de verdad la herramienta con los argumentos de la tarjeta (que el usuario pudo editar) y solo acepta las cuatro herramientas anteriores. La app confirma las acciones en secuencia, se detiene en el primer error y quita de la tarjeta las ya guardadas para que un segundo "Listo" no las duplique.
 - **Escrituras no previsualizadas.** El conjunto de voz también incluye `set_day_note`, `set_month_note`, `delete_expense` y `delete_extra_income`. Como no son conscientes de `dry_run`, en modo voz se ejecutan inmediatamente, sin tarjeta ni confirmación. Es una decisión de producto pendiente (ver [Decisiones técnicas, limitaciones y trabajo futuro](14-decisiones-y-limitaciones.md)).
-- **Diferencia con el chat web.** En la web el turno pasa por tres etapas: clasificador de intención (OpenAI), agente con las 24 herramientas (DeepSeek) y redactor final (OpenAI); los saludos y la charla casual se responden solo con el clasificador. Allí las herramientas de escritura se ejecutan de inmediato, sin previsualización. El detalle de ambos modos está en [Asistente Sia](08-asistente-sia.md).
+- **Diferencia con el chat web.** En la web el turno pasa por tres etapas: clasificador de intención (OpenAI), agente con las 25 herramientas (DeepSeek) y redactor final (OpenAI); los saludos y la charla casual se responden solo con el clasificador. Allí las herramientas de escritura se ejecutan de inmediato, sin previsualización. El detalle de ambos modos está en [Asistente Sia](08-asistente-sia.md).
 
 ### 9.4 Subida de factura con OCR
 
@@ -878,8 +881,8 @@ Consecuencias de ejecutar las tareas dentro del proceso:
 
 ### 11.1 Base de datos relacional
 
-- PostgreSQL con 19 tablas. Casi todas las tablas de negocio llevan `user_id` con `ON DELETE CASCADE`, lo que implementa un aislamiento multiusuario lógico dentro de un único esquema.
-- El esquema evoluciona con Alembic: 19 migraciones en cadena lineal cuya cabeza es `a7f1c3e9d520` (enlaces compartidos). Se aplican automáticamente al arrancar el contenedor; si fallan, el backend no inicia.
+- PostgreSQL con 22 tablas. Casi todas las tablas de negocio llevan `user_id` con `ON DELETE CASCADE`, lo que implementa un aislamiento multiusuario lógico dentro de un único esquema.
+- El esquema evoluciona con Alembic: 21 migraciones en cadena lineal cuya cabeza es `e8c2f4a6b971` (agranda `business_profiles.cuenta_bancaria` a 120 caracteres). La anterior, `b6d4f2a8c913` (preliminares de factura), tampoco está aplicada en ningún entorno: las dos se despliegan juntas sobre `a7f1c3e9d520`, de enlaces compartidos. Se aplican automáticamente al arrancar el contenedor; si fallan, el backend no inicia.
 - Los tipos enumerados se crean como `ENUM` nativos de PostgreSQL con los nombres en mayúsculas; la API expone los valores en minúsculas.
 
 El diagrama entidad-relación y el detalle de cada tabla están en [Modelo de datos](05-modelo-de-datos.md).
@@ -900,7 +903,7 @@ Con el backend local, la ruta física es `STORAGE_LOCAL_BASE` (por defecto `/app
 | Uso | Directorio | Vigencia |
 |---|---|---|
 | Adjuntos del chat | `/tmp/bovapp_uploads` | 1 hora, máximo 10 MB por archivo |
-| Documentos generados por Sia | `/tmp/bovapp_generated` | 24 horas, regenerables desde la base de datos al descargarlos (`messages.tool_calls`) |
+| Documentos generados por Sia | `/tmp/bovapp_generated` | 24 horas, regenerables desde la base de datos al descargarlos (`messages.tool_calls`; las preliminares de factura, desde `preliminares_factura`) |
 | Previews de presentaciones | `/tmp/bovapp_slide_previews` | 24 horas, reconstruibles desde la base de datos |
 
 ### 11.4 Persistencia en los clientes

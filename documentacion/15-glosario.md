@@ -35,6 +35,7 @@ Cada entrada ofrece una definición breve y, cuando corresponde, indica dónde a
 | CSP | Content Security Policy | Cabecera del visor público de presentaciones |
 | CSRF | Cross-Site Request Forgery | Protección de las peticiones de escritura de la web |
 | DNI | Documento Nacional de Identidad | Campo `rep_dni` del representante legal en el perfil del negocio |
+| IGV | Impuesto General a las Ventas | 18 % del valor de venta en las preliminares de factura |
 | JWT | JSON Web Token | Tokens de sesión (access y refresh) |
 | LLM | Large Language Model (modelo de lenguaje de gran tamaño) | Modelos de OpenAI y DeepSeek usados por Sia |
 | MVVM | Model-View-ViewModel | Patrón de la capa de interfaz de la app Android |
@@ -44,8 +45,11 @@ Cada entrada ofrece una definición breve y, cuando corresponde, indica dónde a
 | PEN | Código ISO 4217 del sol peruano | Moneda por defecto de las facturas (`moneda = "PEN"`) |
 | RT | Revisión técnica | Documento vehicular con fecha de vencimiento |
 | RUC | Registro Único de Contribuyentes | Identificador tributario de 11 dígitos |
+| SEE | Sistema de Emisión Electrónica | En la forma SEE-SOL, el sistema de SUNAT con el que el negocio emite sus facturas desde el portal; el formato `factura_sunat` de las preliminares reproduce su representación impresa |
 | SOAT | Seguro Obligatorio de Accidentes de Tránsito | Documento vehicular con fecha de vencimiento; categoría de gasto `soat_seguro` |
+| SOL | SUNAT Operaciones en Línea | Portal de SUNAT donde el negocio emite sus facturas; el formato `preliminar_sunat` reproduce su pantalla de preliminar |
 | SPA | Single-Page Application | Arquitectura del frontend web |
+| SPOT | Sistema de Pago de Obligaciones Tributarias | Sistema de detracciones; el código de las preliminares lo cita en la leyenda de la detracción |
 | STT | Speech-to-Text (voz a texto) | Transcripción de la voz del usuario |
 | SUNAT | Superintendencia Nacional de Aduanas y de Administración Tributaria | Autoridad tributaria del Perú; define el formato de los comprobantes electrónicos |
 | TTS | Text-to-Speech (texto a voz) | Voz sintetizada de Sia |
@@ -110,7 +114,7 @@ Dónde aparece: [expense.py](../Backend/src/bovapp/models/expense.py), [shared.t
 
 ### Alembic
 
-*Técnico.* Herramienta de migraciones de esquema para SQLAlchemy. El proyecto tiene 19 migraciones lineales en `Backend/alembic/versions/`; el contenedor ejecuta `alembic upgrade head` al arrancar.
+*Técnico.* Herramienta de migraciones de esquema para SQLAlchemy. El proyecto tiene 21 migraciones lineales en `Backend/alembic/versions/`; el contenedor ejecuta `alembic upgrade head` al arrancar.
 
 Dónde aparece: [entrypoint.sh](../Backend/entrypoint.sh). Detalle en [Modelo de datos](05-modelo-de-datos.md) y [Despliegue y operación](12-despliegue-y-operacion.md).
 
@@ -214,6 +218,12 @@ Dónde aparece: [expense.py](../Backend/src/bovapp/models/expense.py), [tool_sch
 
 Dónde aparece: [intent.py](../Backend/src/bovapp/services/intent.py). Véase también: Intent classifier.
 
+### Cliente de facturación
+
+*Dominio y técnico.* Empresa a la que el usuario le emite preliminares y facturas (modelo `ClienteFacturacion`, tabla `facturacion_clientes`). Guarda su RUC (único por usuario), razón social y dirección, y sus condiciones por defecto: el plazo de pago (`dias_credito`; sin valor, la cuota vence el mismo día del mes siguiente), un plazo propio opcional para los viajes internos y el modo de detracción (`auto`, `si` o `no`). Sia lo crea si recibe su RUC, razón social y dirección.
+
+Dónde aparece: [preliminar.py (modelo)](../Backend/src/bovapp/models/preliminar.py), `/api/preliminares/clientes` en [preliminares.py (API)](../Backend/src/bovapp/api/preliminares.py). Véase también: Preliminar de factura, Detracción.
+
 ### Cloudflare R2
 
 *Técnico.* Servicio de almacenamiento de objetos compatible con S3. Es la implementación `r2` del almacenamiento de objetos; según los comentarios de la configuración, es la opción prevista para producción, mientras que el disco local se usa en desarrollo.
@@ -244,6 +254,12 @@ Dónde aparece: [conversation.py](../Backend/src/bovapp/models/conversation.py),
 
 Dónde aparece: [security.py](../Backend/src/bovapp/services/security.py), [auth.py (API)](../Backend/src/bovapp/api/auth.py). Véase también: CSRF, Access token, Refresh token.
 
+### Correlativo de preliminar
+
+*Técnico.* Número interno de cada preliminar de factura, consecutivo por usuario y que nunca se reutiliza (`numero` en la tabla `preliminares_factura`, mostrado como "P-0001"). No es la serie y número de la factura de SUNAT. En el formato `preliminar_sunat` no se imprime: va en los metadatos del PDF y en el nombre del archivo; en el formato `factura_sunat` se imprime como "N° P-0001".
+
+Dónde aparece: [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py). Véase también: Preliminar de factura, Serie y número.
+
 ### Corto-circuito
 
 *Técnico.* Optimización del modo rápido. Si en una ronda todas las tools solicitadas son escrituras con dry run y todos sus previews son válidos, el agente no hace otra llamada al LLM para redactar la respuesta: tras la verificación de completitud, arma un texto determinista con una frase por acción, terminado en "Toca Listo para guardar.". Si en la ronda hay una consulta o algún preview falla, el ciclo normal continúa.
@@ -269,6 +285,12 @@ Dónde aparece: `deepseek_client` en [llm_clients.py](../Backend/src/bovapp/serv
 *Técnico.* Conjunto de reglas visuales y componentes de referencia del proyecto, ubicado en `Frontend/template/`: paleta con azul petróleo (`#14525E`) como color principal, iconos Lucide, tono en segunda persona con "tú" y prohibición de emojis. La implementación web tiene sus propios tokens ([tokens.css](../Frontend/src/styles/tokens.css)), que conservan el azul petróleo pero difieren de la plantilla en otros aspectos, como la tipografía (Inter en la web, Manrope en la plantilla).
 
 Dónde aparece: [README del design system](../Frontend/template/README.md). Detalle en [Frontend web](09-frontend-web.md).
+
+### Detracción
+
+*Dominio.* Parte del importe de una factura que el cliente deposita en la cuenta del emisor en el Banco de la Nación, dentro del sistema SPOT. Para el servicio de transporte de personas (código 026) es el 10 % del importe total y aplica cuando ese importe supera S/ 700. En las preliminares de factura el código la calcula a céntimos y el modo depende del cliente: `auto` (según el umbral), `si` (siempre) o `no` (nunca). El neto pendiente de pago es el importe total menos la detracción.
+
+Dónde aparece: [calculo.py](../Backend/src/bovapp/services/preliminares/calculo.py), [modelo.py](../Backend/src/bovapp/services/preliminares/modelo.py). Véase también: Preliminar de factura, Cliente de facturación.
 
 ### Día de relleno
 
@@ -574,7 +596,7 @@ Dónde aparece: [FileSources.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/
 |---|---|---|
 | Clasificador de intención | Sí | No |
 | Modelo del agente | DeepSeek | OpenAI `gpt-5-mini` con `reasoning_effort="minimal"` |
-| Tools disponibles | 24 | 13 |
+| Tools disponibles | 25 | 13 |
 | Flota en el prompt | No | Sí |
 | Escrituras | Inmediatas | Dry run y confirmación con "Listo" (las notas y las eliminaciones, que no admiten dry run, se ejecutan de inmediato) |
 | Texto final | Formatter | Síntesis determinista o texto del modelo, ambos procesados con `humanize_for_voice` |
@@ -673,6 +695,12 @@ Dónde aparece: [documents.py (servicio)](../Backend/src/bovapp/services/documen
 ### PostgreSQL
 
 *Técnico.* Base de datos relacional del sistema, a la que el backend accede de forma asíncrona con SQLAlchemy y el controlador asyncpg. Detalle en [Modelo de datos](05-modelo-de-datos.md).
+
+### Preliminar de factura
+
+*Dominio y técnico.* Pre-factura que el negocio envía a su cliente para que la apruebe antes de emitir la factura electrónica en el portal SUNAT SOL; no tiene validez tributaria. Sia la genera con la tool `generar_preliminar_factura`, con el monto del calendario (viajes principales: días trabajados por la tarifa; viajes internos: ingresos extra) o uno dictado por el usuario. El código calcula el IGV, la detracción, el neto, el vencimiento y el monto en letras. El PDF sale por defecto con el formato de la pantalla de preliminar del portal (`preliminar_sunat`) o, si se pide, con el de la representación impresa de la factura (`factura_sunat`).
+
+Dónde aparece: [services/preliminares/](../Backend/src/bovapp/services/preliminares/), [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py), `/api/preliminares`. Detalle en [Preliminares de factura](16-preliminares-de-factura.md). Véase también: Correlativo de preliminar, Cliente de facturación, Detracción.
 
 ### Presentación
 
@@ -844,9 +872,9 @@ Dónde aparece: [bus.py](../Backend/src/bovapp/models/bus.py), [payroll.py (serv
 
 ### SUNAT
 
-*Dominio.* Autoridad tributaria del Perú. Define el formato de los comprobantes electrónicos en XML (UBL 2.1), que el sistema lee sin IA, y administra el RUC.
+*Dominio.* Autoridad tributaria del Perú. Define el formato de los comprobantes electrónicos en XML (UBL 2.1), que el sistema lee sin IA, y administra el RUC. El negocio emite sus facturas en su portal SUNAT SOL, cuya pantalla de preliminar reproducen las preliminares de factura de BovApp.
 
-Véase también: UBL 2.1, RUC.
+Véase también: UBL 2.1, RUC, Preliminar de factura.
 
 ### Superadmin
 
@@ -910,7 +938,7 @@ Dónde aparece: [invoice.py](../Backend/src/bovapp/models/invoice.py). Véase ta
 
 ### Tool
 
-*Técnico.* Función que el LLM puede invocar, descrita con un esquema JSON. Sia dispone de 24 tools (`TOOLS` en `tool_schemas.py`), implementadas en `TOOL_EXECUTORS`; por ejemplo, `register_expense`, `mark_day`, `query_calendar`, `list_documents` y `generate_slide_preview`. Todas filtran los datos por el usuario autenticado.
+*Técnico.* Función que el LLM puede invocar, descrita con un esquema JSON. Sia dispone de 25 tools (`TOOLS` en `tool_schemas.py`), implementadas en `TOOL_EXECUTORS`; por ejemplo, `register_expense`, `mark_day`, `query_calendar`, `list_documents` y `generate_slide_preview`. Todas filtran los datos por el usuario autenticado.
 
 Dónde aparece: [tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py), [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py). El catálogo completo está en [Asistente Sia](08-asistente-sia.md).
 
@@ -1033,6 +1061,7 @@ La interfaz usa nombres en español orientados al usuario, mientras que el códi
 | Informe anual | Calendario | Calendario | Sin tabla; plantilla `.xlsm` | `/api/reports` |
 | Inicio | No disponible | Pestaña "Inicio" | Sin tabla propia | `/api/home` |
 | Mis escaneos | No disponible | "Más", opción "Mis escaneos" | Sin tabla; archivos locales que se suben a Facturas o Documentos | `/api/invoices`, `/api/library` |
+| Preliminar de factura | Tarjeta de descarga en el chat | Tarjeta en el chat completo con Sia | `FacturacionEmisor`, `ClienteFacturacion`, `PreliminarFactura` (`facturacion_emisor`, `facturacion_clientes`, `preliminares_factura`) | `/api/preliminares` (sin pantalla propia; se usa a través de Sia) |
 
 La ubicación exacta de cada acción en las pantallas se describe en [Frontend web](09-frontend-web.md) y [App Android](10-app-android.md); los endpoints, en [Referencia de la API](07-referencia-api.md).
 
@@ -1051,3 +1080,4 @@ La ubicación exacta de cada acción en las pantallas se describe en [Frontend w
 - [Despliegue y operación](12-despliegue-y-operacion.md)
 - [Pruebas y aseguramiento de la calidad](13-pruebas-y-calidad.md)
 - [Decisiones técnicas, limitaciones y trabajo futuro](14-decisiones-y-limitaciones.md)
+- [Preliminares de factura](16-preliminares-de-factura.md)

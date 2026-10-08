@@ -136,6 +136,7 @@ La siguiente matriz resume dónde está disponible cada módulo. "Completo" indi
 | 5.11 Presentaciones compartibles | Completo | No disponible | Genera las presentaciones |
 | 5.12 Escáner de documentos | No disponible | Completo | No aplica |
 | 5.13 Perfil de la empresa | Completo | No disponible | Lee el perfil |
+| 5.14 Preliminares de factura | Solo a través de Sia (tarjeta de descarga del PDF) | Solo a través del chat completo de Sia | Genera la preliminar con el monto del calendario |
 
 ### 5.1 Flota (buses)
 
@@ -220,7 +221,7 @@ El informe anual de un bus se descarga como archivo `.xlsm` generado sobre la pl
 
 ### 5.10 Sia: asistente por chat y por voz
 
-Sia es un agente conversacional con llamada a funciones: interpreta el pedido del usuario y ejecuta herramientas sobre la base de datos. El backend define 24 herramientas ([tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py)), agrupadas así:
+Sia es un agente conversacional con llamada a funciones: interpreta el pedido del usuario y ejecuta herramientas sobre la base de datos. El backend define 25 herramientas ([tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py)), agrupadas así:
 
 | Grupo | Herramientas |
 |---|---|
@@ -228,6 +229,7 @@ Sia es un agente conversacional con llamada a funciones: interpreta el pedido de
 | Registro | `register_expense`, `register_extra_income`, `mark_day`, `change_tarifa`, `set_day_note`, `set_month_note` |
 | Borrado | `delete_expense`, `delete_extra_income` |
 | Documentos generados | `ask_report_format`, `generate_slide_preview`, `generate_business_document`, `get_business_profile` |
+| Preliminares de factura | `generar_preliminar_factura` |
 | Archivos y facturas | `analyze_uploaded_pdf`, `process_invoice`, `register_invoice_expense`, `register_invoice_income` |
 | Biblioteca | `list_documents`, `read_document`, `update_document_expiry`, `find_expiring_documents` |
 
@@ -267,9 +269,13 @@ La app Android integra el escáner de documentos de Google ML Kit: recorta autom
 
 Disponible en la web ("Mi empresa"): razón social, RUC, régimen tributario, dirección, representante legal, cuenta bancaria, logo y hoja membretada (PDF o DOCX). Los datos y la hoja membretada alimentan los documentos formales, el logo se inserta en las presentaciones y el RUC permite clasificar como gasto o ingreso las facturas cuyo tipo no se pudo determinar en la extracción (sección 5.5).
 
-### 5.14 Fuera del alcance actual
+### 5.14 Preliminares de factura
 
-Según lo verificado en el código, el sistema no incluye: emisión de comprobantes electrónicos (solo los lee), geolocalización o seguimiento de los buses, pagos en línea, registro público de usuarios ni una aplicación para iOS.
+Antes de emitir cada factura en el portal SUNAT SOL, el negocio envía a su cliente una preliminar (pre-factura) para que la apruebe. Sia la genera a pedido ("hazme la preliminar de la semana 29 y 30"): toma el monto del calendario (los días trabajados por la tarifa en los viajes principales, o los ingresos extra en los viajes internos), arma la descripción con las semanas, el rango de días trabajados y las placas, y el código calcula el IGV, la detracción, el neto, el vencimiento y el monto en letras. El PDF reproduce por defecto la pantalla de preliminar del portal SUNAT SOL, que es lo que el cliente ya recibe, y no tiene validez tributaria. Los clientes de facturación y el historial con su correlativo se guardan en la base de datos. La función se agregó el 7 de octubre de 2026 (sección 8.3) y es provisional, hasta que las facturas se emitan desde siresu. El detalle está en [Preliminares de factura](16-preliminares-de-factura.md).
+
+### 5.15 Fuera del alcance actual
+
+Según lo verificado en el código, el sistema no incluye: emisión de comprobantes electrónicos (solo los lee y genera preliminares sin validez tributaria), geolocalización o seguimiento de los buses, pagos en línea, registro público de usuarios ni una aplicación para iOS.
 
 ---
 
@@ -292,7 +298,7 @@ flowchart LR
 
 | Componente | Tecnología principal | Ubicación | Rol |
 |---|---|---|---|
-| Backend | Python 3.12 o superior, FastAPI, SQLAlchemy asíncrono, PostgreSQL | [Backend/](../Backend/src/bovapp/main.py) | Única fuente de verdad. Expone la API REST y los WebSocket de chat y de transcripción, ejecuta el agente Sia, el OCR, la generación de reportes, presentaciones y documentos, y las tareas periódicas. Registra 26 routers bajo `/api` más `GET /health`. |
+| Backend | Python 3.12 o superior, FastAPI, SQLAlchemy asíncrono, PostgreSQL | [Backend/](../Backend/src/bovapp/main.py) | Única fuente de verdad. Expone la API REST y los WebSocket de chat y de transcripción, ejecuta el agente Sia, el OCR, la generación de reportes, presentaciones y documentos, y las tareas periódicas. Registra 27 routers bajo `/api` más `GET /health`. |
 | Aplicación web | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query | [Frontend/](../Frontend/src/App.tsx) | Cliente de gestión completa, con diez páginas: calendario, resumen, gastos, facturas, documentos, notificaciones, buses, asistente, perfil de la empresa e inicio de sesión. |
 | App Android | Kotlin, Jetpack Compose, Hilt, Retrofit y OkHttp, ML Kit | [Bovapp/](../Bovapp/app/src/main/java/com/bova/Bovapp/MainActivity.kt) | Cliente de campo *voice-first*: arranca en Sia y ofrece las pestañas Inicio, Calendario, Hablar, Resumen y Más. `applicationId` `com.bova.Bovapp`, `minSdk` 26, `targetSdk` 36. |
 
@@ -364,6 +370,7 @@ Al cierre de este documento, el área de trabajo contiene cambios aún no confir
 - Avisos descartados que no reaparecen salvo que el documento cambie.
 - Normalización de categorías de gasto dichas de forma libre (por ejemplo, "gasolina" o "petróleo" se registran como combustible) y extensión del rechazo de montos no positivos a los ingresos extra, las tarifas y las partes de un gasto repartido en las herramientas de Sia (el rechazo de gastos de S/ 0 ya forma parte del último commit).
 - Primeras pruebas automatizadas con pytest en `Backend/tests/` (tres archivos).
+- Generador de preliminares de factura, agregado el 7 de octubre de 2026 y todavía sin confirmar en git: tres tablas nuevas con su migración (aún no aplicada en ningún entorno), el router `/api/preliminares`, la herramienta de Sia `generar_preliminar_factura` y sus pruebas ([Preliminares de factura](16-preliminares-de-factura.md)).
 
 Estas funciones se documentan como parte del código actual, pero no pertenecen todavía a una versión confirmada.
 

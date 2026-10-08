@@ -25,6 +25,7 @@ No se repite aquí lo que corresponde a otros documentos del conjunto:
 ### 1.1 Base del análisis
 
 - Se analizó el área de trabajo del repositorio al 28 de septiembre de 2026, sobre el commit `2bd46bf` de la rama `main`. Una parte relevante del asistente no está todavía en un commit: el módulo [quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py) y la carpeta `Backend/tests/` no están versionados, y varios módulos tienen cambios locales, entre ellos [agent.py](../Backend/src/bovapp/services/agent.py), [prompts.py](../Backend/src/bovapp/services/prompts.py), [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), [tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py), [pipeline.py](../Backend/src/bovapp/services/pipeline.py), [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py), [stt.py](../Backend/src/bovapp/services/stt.py) y [tts.py](../Backend/src/bovapp/services/tts.py). En particular, la verificación de completitud y la ronda de recuperación de la sección 8 corresponden a ese trabajo en desarrollo.
+- La herramienta `generar_preliminar_factura` y el bloque de prompts que la acompaña se agregaron el 7 de octubre de 2026 y tampoco están confirmados en git; las cifras de herramientas y de tamaño de los prompts de este documento ya los incluyen. Los dos van solo en el chat completo: el modo voz no tiene la herramienta y su prompt no recibe ese bloque (sección 9.1). La función completa se describe en [Preliminares de factura](16-preliminares-de-factura.md).
 - Los modelos y parámetros que se citan son los valores por defecto de [config.py](../Backend/src/bovapp/config.py) o los valores fijados en el código. Los valores efectivos en producción dependen de variables de entorno que no forman parte de este análisis.
 - Las cifras de latencia y costo provienen de comentarios y docstrings del propio código. No fueron medidas de nuevo para este documento y se presentan como estimaciones registradas durante el desarrollo.
 - La app Android vive en la carpeta `Bovapp/`, que está excluida del repositorio git (`.gitignore`). Sus enlaces funcionan solo en la copia local del proyecto.
@@ -37,7 +38,7 @@ Sia es un agente basado en un modelo de lenguaje con llamada a funciones (functi
 
 Un único backend atiende a los dos canales. Ambos entran por el mismo WebSocket (`/api/chat/ws`) y la misma función orquestadora (`run_chat_turn`); la bandera `quick_mode` que envía el cliente selecciona la variante:
 
-- **Chat web** (`quick_mode` ausente o falso): pipeline de tres etapas (clasificador de intención, agente, redactor final), 24 herramientas y escrituras inmediatas.
+- **Chat web** (`quick_mode` ausente o falso): pipeline de tres etapas (clasificador de intención, agente, redactor final), 25 herramientas y escrituras inmediatas.
 - **Voz Android** (`quick_mode = true`): una sola etapa de agente optimizada para latencia, 13 herramientas y, para los registros de gastos, ingresos, días y tarifas, previsualización con confirmación explícita del usuario con el botón "Listo" (los borrados y las notas se ejecutan directamente; ver sección 15).
 
 ```mermaid
@@ -276,7 +277,7 @@ flowchart TD
 
 En cada iteración:
 
-- Se llama al modelo con `temperature=0.2` (que en voz se descarta por usar esfuerzo de razonamiento, ver sección 10.2) y la lista de herramientas activa (24 en la web, 13 en voz). En voz, la primera llamada usa `tool_choice="required"`; el resto usa la elección automática.
+- Se llama al modelo con `temperature=0.2` (que en voz se descarta por usar esfuerzo de razonamiento, ver sección 10.2) y la lista de herramientas activa (25 en la web, 13 en voz). En voz, la primera llamada usa `tool_choice="required"`; el resto usa la elección automática.
 - Se acumulan los tokens reportados por el proveedor.
 - Si la respuesta no trae llamadas a herramientas, su texto es la respuesta final (o "Listo." si viene vacío).
 - Si trae llamadas, se ejecutan en orden. Los argumentos que no son JSON válido se reemplazan por un objeto vacío. Cada resultado se notifica al cliente mediante `on_tool_call` (las excepciones del callback se ignoran para no interrumpir el agente) y se agrega al historial como mensaje `tool`.
@@ -285,7 +286,7 @@ En cada iteración:
 
 ### 5.3 Manejo de errores
 
-- Si el proveedor falla (`LLMError`) en la web, la respuesta es "Tuve un problema técnico llamando al motor:" seguido del error.
+- Si el proveedor falla (`LLMError`) en el chat completo (web y Android), el usuario nunca ve el error crudo del proveedor (suele ser JSON en inglés); el detalle queda en el registro y `_friendly_llm_error` responde según la causa: "Sia tardó demasiado en responder. Inténtalo de nuevo en un momento." (tiempo agotado), "No pude conectarme con el motor de Sia. Revisa tu conexión e inténtalo de nuevo." (error de red), "Sia no está disponible por un problema de configuración del servidor. Avísale al administrador." (HTTP 401 o 403), "Sia está con mucha demanda. Inténtalo de nuevo en un minuto." (429), "El motor de Sia no está disponible ahora. Inténtalo de nuevo en unos minutos." (500 o más), "No pude procesar este mensaje. Intenta decirlo de otra forma." (400) y, en cualquier otro caso, "Tuve un problema técnico y no pude responder. Inténtalo de nuevo en un momento."
 - En voz nunca se lee el error crudo: si ya había previsualizaciones válidas se conservan y se agrega "Tuve un problema técnico; si falta algo, repítemelo."; si no había nada, se responde "Tuve un problema técnico. Inténtalo de nuevo en un momento."
 - Si se agotan las 12 iteraciones, se devuelve el último texto no vacío que haya producido el modelo o, en su defecto, un mensaje que pide dividir el pedido en partes más pequeñas.
 
@@ -315,16 +316,19 @@ Tipos: **L** lectura, **E** escritura en base de datos, **G** generación de arc
 | 12 | `delete_extra_income` | E | Sí | No | Borra un ingreso extra |
 | 13 | `ask_report_format` | I | No | No | Muestra en la web la tarjeta para elegir entre presentación, documento formal o ambos |
 | 14 | `generate_business_document` | G | No | No | Genera un documento de negocio en DOCX y/o PDF (ambos por defecto) a partir de Markdown |
-| 15 | `generate_slide_preview` | G | No | No | Renderiza las diapositivas pedidas (de 1 a 30 según el esquema) y guarda una previsualización |
-| 16 | `get_business_profile` | L | No | No | Devuelve los datos de la empresa del usuario |
-| 17 | `analyze_uploaded_pdf` | L | No | No | Lee un adjunto temporal del chat, con visión para imágenes y PDF escaneados |
-| 18 | `process_invoice` | L | No | No | Devuelve los datos del OCR de una factura ya subida |
-| 19 | `register_invoice_expense` | E | No | No | Registra una factura como gasto |
-| 20 | `register_invoice_income` | E | No | No | Registra una factura como ingreso |
-| 21 | `list_documents` | L | Sí | No | Lista documentos de la biblioteca con filtros |
-| 22 | `read_document` | L | No | No | Devuelve el texto extraído de un documento (20 000 caracteres por defecto, 50 000 como máximo) |
-| 23 | `update_document_expiry` | E | No | No | Guarda o borra la fecha de vencimiento de un documento |
-| 24 | `find_expiring_documents` | L | Sí | No | Documentos que vencen en los próximos N días (por defecto 45) |
+| 15 | `generar_preliminar_factura` | G y E | No | No | Genera la preliminar de una factura (pre-factura para que el cliente la apruebe) con el monto del calendario o uno dictado; guarda el historial con su correlativo y puede crear el cliente o guardar la cuenta de detracciones. Con `solo_calculo` solo calcula |
+| 16 | `generate_slide_preview` | G | No | No | Renderiza las diapositivas pedidas (de 1 a 30 según el esquema) y guarda una previsualización |
+| 17 | `get_business_profile` | L | No | No | Devuelve los datos de la empresa del usuario |
+| 18 | `analyze_uploaded_pdf` | L | No | No | Lee un adjunto temporal del chat, con visión para imágenes y PDF escaneados |
+| 19 | `process_invoice` | L | No | No | Devuelve los datos del OCR de una factura ya subida |
+| 20 | `register_invoice_expense` | E | No | No | Registra una factura como gasto |
+| 21 | `register_invoice_income` | E | No | No | Registra una factura como ingreso |
+| 22 | `list_documents` | L | Sí | No | Lista documentos de la biblioteca con filtros |
+| 23 | `read_document` | L | No | No | Devuelve el texto extraído de un documento (20 000 caracteres por defecto, 50 000 como máximo) |
+| 24 | `update_document_expiry` | E | No | No | Guarda o borra la fecha de vencimiento de un documento |
+| 25 | `find_expiring_documents` | L | Sí | No | Documentos que vencen en los próximos N días (por defecto 45) |
+
+`generar_preliminar_factura` es la única herramienta con nombre en español y la única que rechaza los parámetros que no están en su esquema (un nombre mal escrito devuelve un error en lugar de ignorarse). Su lógica no vive en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), que solo delega, sino en [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py); sus argumentos y su resultado se detallan en [Preliminares de factura](16-preliminares-de-factura.md), sección 8.
 
 La descripción de `query_dashboard` promete un ranking de buses y un desglose por categoría que la implementación no devuelve: solo entrega los totales listados.
 
@@ -471,7 +475,7 @@ La primera llamada fuerza `tool_choice="required"`. Se introdujo para corregir u
 
 ### 8.4 Herramientas disponibles en voz
 
-`_QUICK_MODE_TOOL_NAMES` contiene `register_expense`, `register_extra_income`, `mark_day`, `change_tarifa`, `set_day_note`, `set_month_note`, `delete_expense`, `delete_extra_income`, `query_calendar`, `query_dashboard`, `query_projection`, `list_documents` y `find_expiring_documents`. Se excluyen `list_buses` (la flota ya está en el prompt) y las herramientas de reportes, presentaciones, facturas y documentos extensos, cuyos esquemas son grandes y aumentan el tiempo de procesamiento de la entrada.
+`_QUICK_MODE_TOOL_NAMES` contiene `register_expense`, `register_extra_income`, `mark_day`, `change_tarifa`, `set_day_note`, `set_month_note`, `delete_expense`, `delete_extra_income`, `query_calendar`, `query_dashboard`, `query_projection`, `list_documents` y `find_expiring_documents`. Se excluyen `list_buses` (la flota ya está en el prompt) y las herramientas de reportes, presentaciones, facturas, preliminares de factura y documentos extensos, cuyos esquemas son grandes y aumentan el tiempo de procesamiento de la entrada.
 
 ### 8.5 Dry run y previsualizaciones
 
@@ -594,12 +598,13 @@ Todos los prompts del asistente están en [prompts.py](../Backend/src/bovapp/ser
 
 | Plantilla | Función que la usa | Tamaño |
 |---|---|---|
-| `_INTENT_SYSTEM_TEMPLATE` | `intent_prompt(today, user_name)` | 19 481 caracteres |
-| `_AGENT_SYSTEM_TEMPLATE` | `agent_prompt(today, user_name, slides_mode, quick_mode, fleet_context)` | 46 602 caracteres |
+| `_INTENT_SYSTEM_TEMPLATE` | `intent_prompt(today, user_name)` | 20 325 caracteres |
+| `_AGENT_SYSTEM_TEMPLATE` | `agent_prompt(today, user_name, slides_mode, quick_mode, fleet_context)` | 46 647 caracteres |
+| `_PRELIMINARES_CAPACIDAD` y `_PRELIMINARES_BLOQUE` | `agent_prompt` con `quick_mode=False` (en voz quedan vacíos) | 198 y 4 406 caracteres |
 | `_QUICK_MODE_APPENDIX` | `agent_prompt` con `quick_mode=True` | 13 691 caracteres |
 | `_FORMATTER_SYSTEM_TEMPLATE` | `formatter_prompt(user_name)` | 7 078 caracteres |
 
-Las fechas se inyectan con `date_context` de [timezone.py](../Backend/src/bovapp/services/timezone.py): `today_iso`, `today_long` (por ejemplo "lunes 28 de setiembre de 2026"), `yesterday_iso`, `month_name`, `year`, `month_start_iso` y `month_end_iso`, calculadas en la zona `America/Lima`. El prompt del agente incluye además un resumen del manifiesto de plantillas de presentaciones (`_slide_templates_summary`), que con el manifiesto actual suma unos 12 300 caracteres. En total, el prompt de sistema del agente ronda los 58 800 caracteres en la web y los 72 500 en voz, más el bloque de flota.
+Las fechas se inyectan con `date_context` de [timezone.py](../Backend/src/bovapp/services/timezone.py): `today_iso`, `today_long` (por ejemplo "lunes 28 de setiembre de 2026"), `yesterday_iso`, `month_name`, `year`, `month_start_iso` y `month_end_iso`, calculadas en la zona `America/Lima`. El prompt del agente incluye además un resumen del manifiesto de plantillas de presentaciones (`_slide_templates_summary`), que con el manifiesto actual suma unos 12 300 caracteres. En total, el prompt de sistema del agente ronda los 63 400 caracteres en el chat completo y los 72 500 en voz, más el bloque de flota. Las reglas de las preliminares de factura, agregadas en octubre de 2026, son las dos constantes `_PRELIMINARES_CAPACIDAD` y `_PRELIMINARES_BLOQUE` (unos 4 600 caracteres), que `agent_prompt` pone en sus marcadores solo en el chat completo, y unos 850 caracteres del clasificador, que la voz no usa. El prompt de voz sigue en unos 72 500 caracteres, igual que antes de las preliminares; el del chat completo medía unos 58 800.
 
 ### 9.2 Clasificador de intención
 
@@ -608,6 +613,7 @@ Las fechas se inyectan con `date_context` de [timezone.py](../Backend/src/bovapp
 - Regla de seguimientos afirmativos: si el último mensaje del asistente ofrecía algo y el usuario responde "sí", la instrucción debe reformular la oferta completa.
 - Reglas de resolución de fechas relativas y de contexto para que la instrucción sea autosuficiente, con ejemplos.
 - Reglas para adjuntos (`[adjunto_pdf:...]` implica leerlo con `analyze_uploaded_pdf`) y facturas (`[factura:N]` implica `process_invoice` y no registrar hasta que el usuario elija).
+- Excepción para las preliminares de factura: no convierte "semana 29 y 30" en fechas, para que el backend calcule el rango con los días trabajados, y copia tal cual el cliente, el tipo de viajes y lo que el usuario diga de monto, plazo, fecha de vencimiento, forma de pago, buses o formato.
 
 ### 9.3 Agente
 
@@ -621,10 +627,11 @@ Secciones en el orden en que aparecen:
 6. Capacidades y limitaciones del asistente.
 7. Adjuntos: leerlos siempre con `analyze_uploaded_pdf`.
 8. Procesamiento de facturas: flujo paso a paso, extracción de datos sin registro, continuidad del `invoice_id` en turnos posteriores y gastos "sin bus".
-9. Elección de la herramienta de generación: ante un pedido ambiguo, `ask_report_format`; presentaciones con `generate_slide_preview`; contratos o cartas con `generate_business_document`.
-10. Biblioteca de documentos y estrategia de vencimientos (si falta la fecha y hay texto, leer el documento y guardarla con `update_document_expiry`).
-11. Documentos de negocio: sin cuestionarios previos, `[FALTANTE: ...]` para los datos que falten, consulta previa de `get_business_profile`.
-12. Reportes y presentaciones: flujo único, capacidad por diapositiva, catálogo de plantillas, estructura exacta de los datos y errores frecuentes (gráficos nunca nulos, fila de totales, conclusiones).
+9. Preliminares de factura (bloque "PRELIMINARES DE FACTURA", solo en el chat completo; en voz no se envía, igual que la línea de capacidad que la menciona): cuándo usar `generar_preliminar_factura` y no confundirla con las facturas subidas ni con los documentos de negocio; el modelo solo pasa datos y nunca calcula montos, vencimientos ni la descripción; cuándo usar cada argumento opcional (`monto` solo si el usuario dicta el monto, como número con punto decimal; uno solo entre `dias_credito`, `fecha_vencimiento` y `vence_mes_siguiente`, `semanas` con `desde` solo para fijar el inicio, `formato` con `factura_sunat` solo si piden la preliminar "como la factura"); qué hacer ante un `error`; la respuesta final con los avisos; la lista de ingresos cobrados en viajes internos; y `solo_calculo` para revisar antes de generar.
+10. Elección de la herramienta de generación: ante un pedido ambiguo, `ask_report_format`; presentaciones con `generate_slide_preview`; contratos o cartas con `generate_business_document`.
+11. Biblioteca de documentos y estrategia de vencimientos (si falta la fecha y hay texto, leer el documento y guardarla con `update_document_expiry`).
+12. Documentos de negocio: sin cuestionarios previos, `[FALTANTE: ...]` para los datos que falten, consulta previa de `get_business_profile`.
+13. Reportes y presentaciones: flujo único, capacidad por diapositiva, catálogo de plantillas, estructura exacta de los datos y errores frecuentes (gráficos nunca nulos, fila de totales, conclusiones).
 
 ### 9.4 Apéndice de voz
 
@@ -648,7 +655,7 @@ Define un presentador final: tono, máximo 8 oraciones, montos con `S/`, fechas 
 - El prompt del agente (y el docstring de `run_agent`) mencionan todavía `generate_document` y `confirm_data_for_document`, que ya no son herramientas registradas. El prompt del redactor no las menciona.
 - El prompt del agente afirma que la instrucción llega con las fechas resueltas; en voz no hay clasificador y el modelo debe resolverlas con la fecha inyectada.
 - Algunas reglas piden revisar llamadas a herramientas de turnos anteriores (reutilizar un `invoice_id`, ajustar una presentación); como el historial solo reenvía texto (sección 5.1), el modelo depende de lo que haya quedado escrito en sus respuestas anteriores.
-- En voz se envía el prompt web completo y el catálogo de presentaciones aunque esas herramientas no estén disponibles.
+- En voz se envía el prompt web (sin las reglas de las preliminares) y el catálogo de presentaciones aunque esas herramientas no estén disponibles.
 - Las cuatro plantillas (clasificador, agente, apéndice de voz y redactor) contienen en algún ejemplo o regla el nombre de pila del dueño escrito de forma fija, en lugar de la variable `user_name`, y un ejemplo del prompt del agente contiene datos de identificación reales del dueño y de la empresa. Ambos puntos deberían corregirse antes de usar el sistema con otros usuarios.
 
 ---
@@ -795,7 +802,11 @@ Exportación:
 | Documentos generados (`download_id`) | `/tmp/bovapp_generated` | 24 h |
 | Previsualizaciones de presentaciones | `/tmp/bovapp_slide_previews` | 24 h, reconstruibles |
 
-Estos archivos se pierden cuando se reinicia o se vuelve a desplegar el contenedor; solo las previsualizaciones pueden reconstruirse.
+Estos archivos se pierden cuando se reinicia o se vuelve a desplegar el contenedor; solo las previsualizaciones pueden reconstruirse. Entre los documentos generados, los de negocio y las preliminares de factura también se recuperan al pedir su `download_id` original: los primeros se regeneran desde `messages.tool_calls` y las preliminares se vuelven a dibujar desde su historial.
+
+### 12.5 Preliminares de factura
+
+`generar_preliminar_factura` genera la preliminar (pre-factura) que el usuario envía a su cliente antes de emitir la factura electrónica en SUNAT. A diferencia de los documentos de negocio, el modelo no redacta el contenido: solo pasa datos (cliente, tipo de viajes, semanas o fechas y, si el usuario los dice, monto, plazo o formato) y el núcleo puro [services/preliminares/](../Backend/src/bovapp/services/preliminares/) hace todas las cuentas (IGV, detracción, neto, vencimiento y monto en letras), arma la descripción y dibuja el PDF con PyMuPDF, por defecto con el formato de la pantalla de preliminar del portal SUNAT SOL. El resultado tiene la misma forma `downloads` que `generate_business_document`, de modo que la web y Android muestran la misma tarjeta de descarga. El detalle está en [Preliminares de factura](16-preliminares-de-factura.md).
 
 ---
 
@@ -865,7 +876,7 @@ Factores que elevan el costo y la latencia: el esfuerzo de razonamiento `high` p
 9. **Dependencias de red en tiempo de ejecución.** El PPTX editable depende de un CDN con versión no fijada.
 10. **Rendimiento de la exportación.** Se lanza un navegador Chromium por diapositiva, lo que hace lenta la exportación de presentaciones grandes.
 11. **Caché de análisis sin vigencia temporal.** La clave de `forecast` depende solo de `months_lookback`, de modo que el mismo texto se sirve hasta que el usuario lo regenera.
-12. **Archivos efímeros.** Los adjuntos del chat se pierden en cada redespliegue del contenedor. Los documentos de negocio se regeneran desde `messages.tool_calls` al pedir su `download_id` original, pero los `download_id` de las exportaciones de presentaciones (`/slide-previews/{id}/export`) no pueden reconstruirse.
+12. **Archivos efímeros.** Los adjuntos del chat se pierden en cada redespliegue del contenedor. Los documentos de negocio se regeneran desde `messages.tool_calls` al pedir su `download_id` original (y las preliminares de factura, desde su historial), pero los `download_id` de las exportaciones de presentaciones (`/slide-previews/{id}/export`) no pueden reconstruirse.
 13. **Cierre del proxy de transcripción.** Al recibir `stop`, el proxy puede cerrar la sesión antes de reenviar la última transcripción confirmada (sección 7.2).
 
 ---
@@ -893,6 +904,7 @@ Factores que elevan el costo y la latencia: el esfuerzo de razonamiento `high` p
 | [services/document_expiry_extractor.py](../Backend/src/bovapp/services/document_expiry_extractor.py) | Detección de vencimientos |
 | [services/documents.py](../Backend/src/bovapp/services/documents.py) | Renderizado y exportación de presentaciones |
 | [services/business_docs.py](../Backend/src/bovapp/services/business_docs.py) | Documentos de negocio |
+| [services/preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py) y [services/preliminares/](../Backend/src/bovapp/services/preliminares/) | Herramienta `generar_preliminar_factura` y generador de preliminares de factura (sin versionar) |
 | [services/dashboard_insights.py](../Backend/src/bovapp/services/dashboard_insights.py) | Análisis del dashboard |
 | [templates/slides/](../Backend/templates/slides/) | Manifiesto y plantillas de presentaciones |
 | [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt) | Orquestación de la voz en Android |

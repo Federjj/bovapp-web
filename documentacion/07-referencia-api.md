@@ -16,11 +16,11 @@ Aquí se documentan el contrato (rutas, parámetros, respuestas y errores) y las
 - El significado de cada entidad (bus, tarifa, registro diario, gasto, factura, documento) está en [Modelo de datos](05-modelo-de-datos.md).
 - El funcionamiento del asistente Sia (agente, herramientas, modo rápido, verificación de completitud) está en [Asistente Sia: chat, voz e inteligencia artificial](08-asistente-sia.md).
 
-La fuente de verdad es el código de [Backend/src/bovapp/api/](../Backend/src/bovapp/api/) y [main.py](../Backend/src/bovapp/main.py). Todo lo que se afirma aquí se contrastó con el código del árbol de trabajo de septiembre de 2026.
+La fuente de verdad es el código de [Backend/src/bovapp/api/](../Backend/src/bovapp/api/) y [main.py](../Backend/src/bovapp/main.py). Todo lo que se afirma aquí se contrastó con el código del árbol de trabajo de septiembre de 2026; el router de preliminares de factura (sección 3.28), agregado el 7 de octubre de 2026, se contrastó con el código de esa fecha.
 
 ### 1.1 Resumen cuantitativo
 
-La aplicación FastAPI se declara con `title="BovApp API"` y `version="0.1.0"` ([main.py](../Backend/src/bovapp/main.py)). Registra 26 routers bajo el prefijo `/api` y un endpoint suelto, `GET /health`. En total hay 124 endpoints: 121 HTTP de los routers, 2 WebSocket y el de salud.
+La aplicación FastAPI se declara con `title="BovApp API"` y `version="0.1.0"` ([main.py](../Backend/src/bovapp/main.py)). Registra 27 routers bajo el prefijo `/api` y un endpoint suelto, `GET /health`. En total hay 137 endpoints: 134 HTTP de los routers, 2 WebSocket y el de salud.
 
 | Prefijo | Módulo | Endpoints | Propósito |
 |---|---|---|---|
@@ -50,6 +50,7 @@ La aplicación FastAPI se declara con `title="BovApp API"` y `version="0.1.0"` (
 | `/api/voice` | [voice.py](../Backend/src/bovapp/api/voice.py) | 1 | Confirmación de acciones del asistente por voz |
 | `/api/business` | [business.py](../Backend/src/bovapp/api/business.py) | 9 | Perfil del negocio, logo y hoja membretada |
 | `/api/home` | [home.py](../Backend/src/bovapp/api/home.py) | 1 | Pantalla de inicio de la app Android |
+| `/api/preliminares` | [preliminares.py](../Backend/src/bovapp/api/preliminares.py) | 15 | Preliminares de factura: datos del emisor, clientes, cálculo, vista previa, generación e historial |
 
 Hay dos routers con nombres parecidos. `/api/documents` sirve los archivos que genera Sia (PDF, PPTX, DOCX). `/api/library` gestiona los archivos que sube el usuario, como el SOAT o la revisión técnica.
 
@@ -192,8 +193,9 @@ Los errores siguen el formato por defecto de FastAPI:
 {"detail": "Bus no encontrado"}
 ```
 
-- Los errores de validación de Pydantic (cuerpo, query, formulario o path con tipo incorrecto) responden **422**. El campo `detail` trae una lista de objetos con `type`, `loc`, `msg` e `input`.
+- Los errores de validación de Pydantic (cuerpo, query, formulario o path con tipo incorrecto) responden **422**. El campo `detail` trae una lista de objetos con `type`, `loc`, `msg` e `input`. Excepción: las rutas de `/api/business` (sección 3.26) devuelven esos mismos errores como un texto en español en `detail`, con el nombre del campo y, si es muy largo, el máximo ([validacion.py](../Backend/src/bovapp/api/validacion.py)).
 - Algunos endpoints también devuelven **422** con `detail` de texto para validaciones semánticas, por ejemplo `"hasta debe ser >= desde"`. El cliente debe aceptar ambas formas de `detail`.
+- Un texto más largo que su columna que llegue a PostgreSQL (SQLSTATE `22001`, "value too long for type character varying(n)") responde **422** `"Uno de los datos es demasiado largo para guardarse. Acórtalo e inténtalo de nuevo."` en cualquier endpoint, en lugar de 500. Es la defensa general de [main.py](../Backend/src/bovapp/main.py) para lo que se escape de la validación de cada ruta: registra en el log la ruta, el error y la sentencia SQL sin sus valores. Lo mismo pasa con un texto que trae el carácter nulo U+0000, que PostgreSQL no guarda (SQLSTATE `22021`): responde **422** `"Uno de los datos tiene caracteres que no se pueden guardar. Revísalo e inténtalo de nuevo."`. Cualquier otro error de la base sigue respondiendo 500.
 - Tres conflictos de la biblioteca devuelven **409** con `detail` como objeto estructurado: `name_conflict`, `linked_movement` y `duplicate` (ver 3.24).
 - Los mensajes están en español.
 - Las columnas **Errores** de la sección 3 listan solo los errores que el endpoint lanza de forma explícita. Los 401 y 403 de autenticación y CSRF, y los 422 de validación, pueden ocurrir en cualquier endpoint protegido.
@@ -207,7 +209,7 @@ Los errores siguen el formato por defecto de FastAPI:
 | 409 | Unicidad (placa o alias, registro diario duplicado, email), movimiento con factura ya vinculada, carpeta no vacía, conflictos estructurados de la biblioteca |
 | 413 | Archivo o audio que supera el límite |
 | 415 | Tipo de archivo no soportado |
-| 422 | Validación de Pydantic y validaciones semánticas |
+| 422 | Validación de Pydantic y validaciones semánticas; texto más largo que su columna en la base |
 | 500 | Falla interna al generar documentos (`"Falla interna: ..."`) |
 | 502 | Fallo de un servicio externo o de una conversión: transcripción de ElevenLabs, vista previa con LibreOffice, reclasificación de archivos |
 | 503 | Síntesis de voz no disponible (`TtsError`) |
@@ -592,7 +594,7 @@ Fuente: [documents.py](../Backend/src/bovapp/api/documents.py).
 | GET | `/api/documents/manifest` | Sesión | Ninguna | Contenido de `templates/slides/manifest.json` | Ninguno | Catálogo de plantillas de slides |
 | GET | `/api/documents/{download_id}/download` | Sesión | Ninguna | Bytes `pdf`, `docx` o `pptx` como adjunto, `Cache-Control: private, max-age=300` | 404 `"Documento no encontrado. Si lo viste en un chat más viejo, puede que el mensaje fue borrado o el formato cambió."` | Descarga un documento generado por Sia |
 
-La descarga busca primero en la caché temporal (`/tmp/bovapp_generated`, 24 horas). Si el documento expiró, revisa los últimos 500 mensajes del asistente del usuario en busca de una llamada a `generate_business_document` que haya producido ese `download_id`. Si la encuentra, regenera el documento con el perfil de negocio actual y lo sirve. El resultado se guarda en la caché, pero `save_generated` le asigna un `download_id` nuevo que no se devuelve al cliente, así que cada petición posterior con el identificador original vuelve a regenerarlo. Solo los documentos de negocio se reconstruyen por esta vía; los `download_id` producidos por `POST /api/slide-previews/{id}/export` no quedan registrados en ningún mensaje y dejan de funcionar al expirar la caché. En `pptx_mode`, `editable` produce texto editable mediante LibreOffice y `visual` inserta una imagen por slide.
+La descarga busca primero en la caché temporal (`/tmp/bovapp_generated`, 24 horas). Si el documento expiró, revisa los últimos 500 mensajes del asistente del usuario en busca de una llamada a `generate_business_document` o a `generar_preliminar_factura` que haya producido ese `download_id`. Si la encuentra, regenera el documento de negocio con el perfil de negocio actual o vuelve a dibujar la preliminar desde su historial (`preliminar_id` del resultado, ver 3.28), y lo sirve. El resultado se guarda en la caché, pero `save_generated` le asigna un `download_id` nuevo que no se devuelve al cliente, así que cada petición posterior con el identificador original vuelve a regenerarlo. Solo los documentos de negocio y las preliminares se reconstruyen por esta vía; los `download_id` producidos por `POST /api/slide-previews/{id}/export` no quedan registrados en ningún mensaje y dejan de funcionar al expirar la caché. En `pptx_mode`, `editable` produce texto editable mediante LibreOffice y `visual` inserta una imagen por slide.
 
 ### 3.21 Presentaciones de Sia: `/api/slide-previews`
 
@@ -770,12 +772,20 @@ Fuente: [business.py](../Backend/src/bovapp/api/business.py).
   - Datos del negocio: `razon_social`, `ruc`, `giro_negocio`, `regimen_tributario`, `direccion`, `ciudad`, `provincia`, `telefono`, `email`, `cuenta_bancaria`, `cci`.
   - Representante: `rep_primer_nombre`, `rep_segundo_nombre`, `rep_tercer_nombre`, `rep_apellido_paterno`, `rep_apellido_materno`, `rep_dni`, `rep_cargo`, `nombre_completo_representante`.
   - Archivos: `has_logo`, `has_letterhead`, `letterhead_mime`.
-- `BusinessProfileUpdate`: los mismos campos editables, todos opcionales. `ruc` debe tener exactamente 11 caracteres, `rep_dni` 8 y `cci` 20. `regimen_tributario` admite `"NRUS"`, `"RER"`, `"MYPE"`, `"General"` u `"Otro"`.
+- `BusinessProfileUpdate`: los mismos campos editables, todos opcionales (parche parcial). Reglas:
+  - Los textos se guardan sin espacios en los extremos; vacío o solo espacios equivale a `null` y borra el valor.
+  - Cada texto admite como máximo el largo de su columna en `business_profiles` (el esquema lo toma del modelo) y, si también se imprime como emisor de las preliminares de factura, lo que entra en el PDF (`largo_maximo`): `razon_social` 200 caracteres, `direccion` 250 (en la base es `text`), `ciudad` y `provincia` 80; `giro_negocio` y `email` 255; `rep_cargo` y `cuenta_bancaria` 120; los cinco nombres y apellidos del representante 80; `telefono` 40. Son los mismos topes de `PUT /api/preliminares/emisor`, así lo que se guarda aquí siempre sirve para generar una preliminar.
+  - Ningún texto admite el carácter nulo (U+0000) ni otros caracteres de control (salvo tabulación y saltos de línea): `"Cuenta bancaria: tiene caracteres no válidos."`.
+  - `ruc`: 11 dígitos; `rep_dni`: 8 dígitos.
+  - `cci`: 20 dígitos. Acepta espacios y guiones entre los dígitos y se guarda solo con los 20 dígitos (`"002-191-123456789012-34"` se guarda como `"00219112345678901234"`). Cuenta dígitos, no caracteres: `"099-100-000123456789"` tiene 18 y se rechaza. Vacío o solo espacios borra el CCI; algo escrito sin ningún dígito (`"---"`) es un error y no borra el guardado.
+  - `regimen_tributario` admite `"NRUS"`, `"RER"`, `"MYPE"`, `"General"` u `"Otro"`.
+- **Errores 422 en español.** El router usa la clase de ruta de [validacion.py](../Backend/src/bovapp/api/validacion.py): los errores de validación salen como `{"detail": "<texto>"}` y no como la lista de Pydantic. Varios errores se unen en un solo texto. Ejemplos: `"Cuenta bancaria: máximo 120 caracteres (tiene 154)."`, `"El CCI debe tener 20 dígitos (tiene 18)."`, `"El RUC debe tener 11 dígitos (tiene 10)."`, `"El DNI solo lleva números (8 dígitos)."`, `"Régimen tributario: no es una opción válida."`, `"Los datos enviados no son un JSON válido."`.
+- **Solo se valida lo que se envía.** Es un parche: un campo que no viene en el cuerpo no se valida ni se toca. La web manda solo lo que cambió, así un RUC, DNI o CCI guardado antes con la validación anterior (por ejemplo, el CCI `"099-100-000123456789"`) no impide guardar el resto del perfil; reenviarlo tal cual sí da 422.
 
 | Método | Ruta | Acceso | Entrada | Respuesta | Errores | Descripción |
 |---|---|---|---|---|---|---|
 | GET | `/api/business/profile` | Sesión | Ninguna | `BusinessProfileRead` | Ninguno | Perfil del negocio |
-| PUT | `/api/business/profile` | Sesión + CSRF | `BusinessProfileUpdate` (aplica solo los campos enviados) | `BusinessProfileRead` | Ninguno | Edición |
+| PUT | `/api/business/profile` | Sesión + CSRF | `BusinessProfileUpdate` (aplica solo los campos enviados) | `BusinessProfileRead` | 422 con texto en español (reglas de arriba) | Edición |
 | POST | `/api/business/profile/logo` | Sesión + CSRF | Multipart `file` (PNG, JPEG, SVG o WEBP) | 201 `BusinessProfileRead` | 415 `"Tipo de logo no permitido: ... Acepto PNG, JPG, SVG o WEBP."`; 413 `"Logo demasiado grande (máximo 2048 KB)"` | Sube o reemplaza el logo |
 | GET | `/api/business/profile/logo` | Sesión | Ninguna | Imagen, `Cache-Control: private, max-age=600` | 404 `"Sin logo cargado"`; 404 `"Archivo del logo no encontrado"` | Devuelve el logo |
 | DELETE | `/api/business/profile/logo` | Sesión + CSRF | Ninguna | 204 | Ninguno | Elimina el logo |
@@ -801,6 +811,42 @@ Fuente: [home.py](../Backend/src/bovapp/api/home.py), esquemas en [home.py](../B
 - `recent_activity`: lista de `{kind, description, bus_alias?, amount?, category?, occurred_at}`. `kind` vale `expense`, `income`, `day_worked` o `day_not_worked`.
 
 La actividad reciente combina los últimos `limit` registros diarios, gastos e ingresos por fecha de creación, los ordena y conserva los `limit` más recientes.
+
+### 3.28 Preliminares de factura: `/api/preliminares`
+
+Fuente: [preliminares.py](../Backend/src/bovapp/api/preliminares.py), esquemas en [preliminar.py](../Backend/src/bovapp/schemas/preliminar.py). Las reglas de cálculo, los formatos del PDF y la herramienta de Sia equivalente se describen en [Preliminares de factura](16-preliminares-de-factura.md). La web las usa en la pantalla "Facturación" (`/facturacion`, ver [Documentación técnica del frontend web](09-frontend-web.md), sección 6.11); la app Android todavía no.
+
+**Esquemas**
+
+- `EmisorLeer`: `razon_social`, `ruc`, `direccion`, `urbanizacion`, `distrito`, `provincia`, `departamento`, `establecimiento`, `cuenta_detracciones` y `faltantes`. `razon_social`, `ruc`, `direccion`, `provincia` y `distrito` se leen y se guardan en el perfil del negocio (`distrito` es su campo `ciudad`); el resto, en `facturacion_emisor`.
+- `EmisorActualizar`: los mismos campos editables, todos opcionales (`null`, vacío o solo espacios borra el valor); `ruc` de 11 dígitos y `cuenta_detracciones` de 11 dígitos con o sin guiones. Largos máximos (los que entran en el PDF): `razon_social` 200, `direccion` 250, `urbanizacion` 120, `departamento`, `provincia` y `distrito` 80, `establecimiento` 300 y `cuenta_detracciones` 30. Ninguno pasa el largo de la columna donde se guarda, así que un dato largo da 422 de validación y nunca un error de la base; los que van al perfil del negocio admiten menos que en "Mi empresa" (3.26), porque el PDF los limita. Sus 422 conservan la lista de Pydantic, que la pantalla "Facturación" traduce campo por campo.
+- `ClienteCrear`: `ruc` (11 dígitos), `razon_social` [1..200], `direccion` [1..300], `dias_credito?` [1..365; `null` por defecto = el mismo día del mes siguiente], `dias_credito_internos?` [1..365], `detraccion` (`auto`, `si` o `no`; defecto `auto`). `ClienteActualizar` tiene los mismos campos opcionales; solo los dos plazos aceptan `null`.
+- `ClienteLeer`: `id`, los campos del cliente, `created_at` y `updated_at`.
+- Condiciones comunes de las solicitudes: `cliente_id` o `cliente` (`ClienteCrear`), `guardar_cliente` (defecto `true`), `formato` (`preliminar_sunat` o `factura_sunat`; defecto `preliminar_sunat`), `fecha_emision?` (defecto, hoy en Lima), `forma_pago` (`credito` o `contado`), `dias_credito?` [1..365; un `null` explícito = el mismo día del mes siguiente], `fecha_vencimiento?`, `cuotas?` (hasta 36; montos con 2 decimales como máximo), `observacion?` [máximo 500], `detraccion?` (`{aplica?, porcentaje?}`; el porcentaje con 2 decimales como máximo) e `igv_porcentaje?`.
+- `PreliminarSolicitud`: las condiciones más `items` (1..200 de `{cantidad?, unidad?, descripcion, valor_unitario}`).
+- `DesdeCalendarioSolicitud`: las condiciones más `tipo` (`principales` o `internos`), `desde?`, `hasta?`, `semanas?`, `anio?` [2000..2100], `bus_ids?`, `monto?` (> 0, 2 decimales), `excluir_ingresos?` (hasta 200), `descripcion?` [máximo 2000] y `solo_calculo` (defecto `false`). Exige `desde` y `hasta`, o `semanas`.
+- `CalculoRespuesta`: `entrada`, `calculo` (`PreliminarCalculado`), `faltantes` y `calendario?`.
+- `PreliminarResumen`: `id`, `numero`, `numero_texto` (`"P-0001"`), `formato`, `cliente_id?`, `cliente_ruc`, `cliente_razon_social`, `fecha_emision`, `descripcion`, `valor_venta`, `igv`, `importe_total`, `detraccion_monto?`, `neto_pendiente`, `origen`, `created_at` y `pdf_url`. `PreliminarDetalle` agrega `entrada` y `calculo`; `PreliminarGenerada` agrega además `download_id`, `download_url`, `filename`, `size_bytes` y `calendario?`.
+
+| Método | Ruta | Acceso | Entrada | Respuesta | Errores | Descripción |
+|---|---|---|---|---|---|---|
+| GET | `/api/preliminares/emisor` | Sesión | Ninguna | `EmisorLeer` | Ninguno | Datos del emisor que se imprimen y lo que falta |
+| PUT | `/api/preliminares/emisor` | Sesión + CSRF | `EmisorActualizar` (aplica solo los campos enviados) | `EmisorLeer` | 422 de validación | Parte va al perfil del negocio y parte a `facturacion_emisor` |
+| GET | `/api/preliminares/clientes` | Sesión | Ninguna | `list[ClienteLeer]` | Ninguno | Clientes de facturación del usuario |
+| POST | `/api/preliminares/clientes` | Sesión + CSRF | `ClienteCrear` | 201 `ClienteLeer` | 409 `"Ya existe un cliente con RUC ..."` | Alta de un cliente |
+| GET | `/api/preliminares/clientes/{cliente_id}` | Sesión | Ninguna | `ClienteLeer` | 404 `"Cliente no encontrado"` | Detalle |
+| PATCH | `/api/preliminares/clientes/{cliente_id}` | Sesión + CSRF | `ClienteActualizar` | `ClienteLeer` | 404; 409 por RUC repetido; 422 `"Estos campos no pueden quedar vacíos: ..."` | Edición parcial |
+| DELETE | `/api/preliminares/clientes/{cliente_id}` | Sesión + CSRF | Ninguna | 204 | 404 | Borra el cliente; sus preliminares conservan la copia del cliente |
+| POST | `/api/preliminares/calcular` | Sesión + CSRF | `PreliminarSolicitud` | `CalculoRespuesta` | 404 del cliente; 422 con el mensaje del error | Calcula sin guardar ni numerar (no crea el cliente) |
+| POST | `/api/preliminares` | Sesión + CSRF | `PreliminarSolicitud` | 201 `PreliminarGenerada` | 404; 409 si no se pudo asignar el número tras los reintentos; 422 | Asigna el correlativo, guarda el historial y deja el PDF descargable |
+| POST | `/api/preliminares/vista-previa` | Sesión + CSRF | `PreliminarSolicitud` | `application/pdf` en línea, sin número (`P-S/N` en los metadatos), `Cache-Control: no-store` | 404 del cliente; 422 con el mismo mensaje que daría la generación | PDF de la preliminar sin guardar nada ni consumir el correlativo (no crea el cliente) |
+| POST | `/api/preliminares/desde-calendario/vista-previa` | Sesión + CSRF | `DesdeCalendarioSolicitud` (se ignora `solo_calculo`) | `application/pdf` en línea, sin número, `Cache-Control: no-store` | Los mismos que `/desde-calendario` | PDF desde el calendario sin guardar nada ni consumir el correlativo |
+| POST | `/api/preliminares/desde-calendario` | Sesión + CSRF | `DesdeCalendarioSolicitud` | 201 `PreliminarGenerada` o, con `solo_calculo`, 200 `CalculoRespuesta` | 404 `"Buses no encontrados: ..."`; 409; 422 (por ejemplo `"No hay días trabajados con tarifa entre el ... y el ... para los buses elegidos."`) | Monto desde el calendario (o el indicado en `monto`); `calendario` trae `monto_calendario`, `semanas`, `unidades`, `detalle_por_bus`, `avisos` e `ingresos_incluidos` en internos |
+| GET | `/api/preliminares` | Sesión | Query `limite` [1..200, defecto 50], `desplazamiento` (defecto 0) | `list[PreliminarResumen]` por número descendente | Ninguno | Historial |
+| GET | `/api/preliminares/{preliminar_id}` | Sesión | Ninguna | `PreliminarDetalle` | 404 `"Preliminar no encontrada"` | Detalle con la entrada y el cálculo |
+| GET | `/api/preliminares/{preliminar_id}/pdf` | Sesión | Query `inline` (defecto `false`) | `application/pdf`, `Cache-Control: private, max-age=300` | 404; 422 con el motivo si la entrada guardada ya no se puede leer o dibujar | Vuelve a dibujar el PDF desde la entrada guardada, en su formato; no expira |
+
+Los errores de datos (faltan datos del emisor o la cuenta de detracciones, las cuotas no cuadran, el rango no corresponde a las semanas pedidas, el contenido no entra en el formato) responden 422 con un mensaje en español y no consumen un número. La vista previa hace las mismas revisiones que la generación antes de dibujar, así que falla igual que fallaría la generación; las pruebas están en [test_api_preliminares_vista_previa.py](../Backend/tests/integration/test_api_preliminares_vista_previa.py).
 
 ---
 
@@ -971,9 +1017,9 @@ Esta clasificación se obtuvo buscando las rutas en el código de los clientes (
 | Grupo | Endpoints |
 |---|---|
 | Solo app Android | `POST /api/auth/login-mobile` y `/refresh-mobile`; `GET /api/home/snapshot`; `GET /api/records` y `DELETE /api/records/{id}`; `POST /api/voice/confirm`; `POST /api/stt/transcribe`; `POST /api/tts`; `GET /api/library/locate` |
-| Solo web | `POST /api/auth/login`, `/refresh`, `/logout` y `/register`; `GET /api/monthly-rates`; `GET /api/dashboard/trend`, `/projection`, `/year-over-year` e `/insights/*`; `POST /api/conversations`, `GET` y `DELETE /api/conversations/{id}`; `/api/business/*`; `/api/slide-previews/*`; `/api/share*`; `DELETE /api/uploads/{id}`; `POST`, `PATCH` y `DELETE` de `/api/library/folders`, `GET /api/library/folders/{id}/summary`, `/documents/{id}/text` y `/documents/{id}/preview.pdf`; `POST /api/notifications/{id}/seen` |
+| Solo web | `POST /api/auth/login`, `/refresh`, `/logout` y `/register`; `GET /api/monthly-rates`; `GET /api/dashboard/trend`, `/projection`, `/year-over-year` e `/insights/*`; `POST /api/conversations`, `GET` y `DELETE /api/conversations/{id}`; `/api/business/*`; `/api/slide-previews/*`; `/api/share*`; `DELETE /api/uploads/{id}`; `POST`, `PATCH` y `DELETE` de `/api/library/folders`, `GET /api/library/folders/{id}/summary`, `/documents/{id}/text` y `/documents/{id}/preview.pdf`; `POST /api/notifications/{id}/seen`; todos los endpoints de `/api/preliminares` salvo `GET /api/preliminares/clientes/{id}` (pantalla "Facturación") |
 | Ambos clientes | `GET /api/auth/me`; `GET`, `POST`, `PATCH` y `DELETE` de buses (sin `GET /api/buses/{id}`); `POST /api/tarifas/change`; `POST` y `PATCH` de registros; los cinco endpoints de gastos; `POST /api/extra-incomes` y `GET`, `PATCH` y `DELETE /api/extra-incomes/{id}`; calendario; `PUT /api/monthly-notes`; `PUT` y `DELETE /api/monthly-rates`; sueldo; `GET /api/dashboard` y `/caja-chica`; informes; `GET /api/conversations`; los quince endpoints de facturas; `GET /api/library/folders` y todos los endpoints de documentos de la biblioteca salvo los indicados en las otras filas; `GET /api/notifications`, `/counts`, `POST /mark-all-seen`, `POST /reconcile` y `DELETE /api/notifications/{id}`; `POST /api/uploads/pdf`; `GET /api/documents/{id}/download`; `WS /api/chat/ws` y `WS /api/stt/ws` |
-| Sin uso en los clientes | `GET /api/buses/{id}`; `GET`, `POST`, `GET {id}`, `PATCH` y `DELETE` de `/api/tarifas` (todo salvo `/change`); `GET /api/records/{id}`; `GET /api/extra-incomes` (listado); `GET /api/monthly-notes`; `GET /api/uploads/{id}`, `/text` y `/file`; `POST /api/documents/generate`; `GET /api/documents/manifest`; `GET /api/chat/_ping` y `GET /api/stt/_ping` |
+| Sin uso en los clientes | `GET /api/buses/{id}`; `GET`, `POST`, `GET {id}`, `PATCH` y `DELETE` de `/api/tarifas` (todo salvo `/change`); `GET /api/records/{id}`; `GET /api/extra-incomes` (listado); `GET /api/monthly-notes`; `GET /api/uploads/{id}`, `/text` y `/file`; `POST /api/documents/generate`; `GET /api/documents/manifest`; `GET /api/chat/_ping` y `GET /api/stt/_ping`; `GET /api/preliminares/clientes/{id}` |
 
 La carpeta `Bovapp/` de la app Android no está versionada en el repositorio principal, así que sus referencias solo se pueden comprobar en la copia local del proyecto.
 
