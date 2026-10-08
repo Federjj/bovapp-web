@@ -21,6 +21,13 @@ from bovapp.models.notification import (
     NotificationKind,
     NotificationSeverity,
 )
+from bovapp.models.preliminar import (
+    DETRACCION_MODOS,
+    PRELIMINAR_ORIGENES,
+    ClienteFacturacion,
+    FacturacionEmisor,
+    PreliminarFactura,
+)
 from bovapp.models.shared_link import SHARE_RESOURCE_TYPES, SharedLink
 from bovapp.models.tarifa import Tarifa
 from bovapp.models.user import User
@@ -29,6 +36,11 @@ __all__ = [
     "Base",
     "Bus",
     "BusinessProfile",
+    "ClienteFacturacion",
+    "DETRACCION_MODOS",
+    "FacturacionEmisor",
+    "PRELIMINAR_ORIGENES",
+    "PreliminarFactura",
     "REGIMENES_TRIBUTARIOS",
     "Tarifa",
     "DailyRecord",

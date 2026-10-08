@@ -6,7 +6,7 @@
 
 ---
 
-Pruebas automatizadas del backend con pytest: 1 203 pruebas, 971 unitarias y 232 de integración de la API. Ninguna necesita PostgreSQL, Redis, Docker, archivo `.env`, claves de API ni conexión a internet; las de integración pueden correr además contra PostgreSQL real (ver más abajo). El detalle de qué cubre cada archivo, el último resultado y los defectos detectados está en [Pruebas y aseguramiento de la calidad](../../documentacion/13-pruebas-y-calidad.md).
+Pruebas automatizadas del backend con pytest: 1 837 pruebas al 7 de octubre de 2026, 1 435 unitarias y 402 de integración de la API. Ninguna necesita PostgreSQL, Redis, Docker, archivo `.env`, claves de API ni conexión a internet; las de integración pueden correr además contra PostgreSQL real (ver más abajo), y 3 de ellas solo corren en ese modo (con SQLite salen como omitidas). El detalle de qué cubre cada archivo, el último resultado y los defectos detectados está en [Pruebas y aseguramiento de la calidad](../../documentacion/13-pruebas-y-calidad.md).
 
 ## Estructura
 
@@ -31,7 +31,14 @@ tests/
 │   ├── test_prompts.py                  Armado de los prompts y ausencia de voseo (services/prompts.py)
 │   ├── test_llm_clients.py              Cliente HTTP de los modelos con httpx.MockTransport (services/llm_clients.py)
 │   ├── test_quick_completeness.py       Montos dichos frente a montos registrados (services/quick_completeness.py)
-│   └── test_quick_mode_recovery.py      Cierre del turno de voz con un modelo guionado (services/agent.py)
+│   ├── test_quick_mode_recovery.py      Cierre del turno de voz con un modelo guionado (services/agent.py)
+│   ├── test_preliminares_letras.py      Montos en letras de las preliminares (services/preliminares/letras.py)
+│   ├── test_preliminares_calculo.py     IGV, detracción, neto y cuotas de las preliminares (services/preliminares/calculo.py)
+│   ├── test_preliminares_descripcion.py Semanas ISO y descripción del servicio (services/preliminares/descripcion.py)
+│   ├── test_preliminares_pdf.py         PDF en formato factura_sunat, elección del formato, texto_pdf y línea de comandos (services/preliminares/render_pdf.py, render_comun.py, cli.py)
+│   ├── test_preliminares_pdf_sunat.py   PDF en formato preliminar_sunat (el de por defecto): estilo del portal ajustado a A4 (márgenes, escala según el contenido, columnas medidas), cuotas, páginas y textos largos (services/preliminares/render_preliminar_sunat.py)
+│   ├── test_preliminares_bovapp.py      Rango por semanas, monto a mano, plazo y argumentos de Sia, sin base de datos (services/preliminares_bovapp.py)
+│   └── test_largos_perfil_negocio.py    Largos de Mi empresa (columna y PDF), CCI, carácter nulo, 422 en español, errores de la base que dan 422 y cabeza de las migraciones (api/business.py, api/validacion.py, main.py)
 └── integration/                         App FastAPI real contra SQLite en memoria (o PostgreSQL)
     ├── conftest.py                      Motor SQLite, get_db sustituido, usuarios y sesiones
     ├── ayudas_api_integracion.py        SesionWeb (CSRF) y atajos: crear bus, tarifa, día, gasto, ingreso
@@ -41,7 +48,11 @@ tests/
     ├── test_api_gastos_ingresos.py      Gastos (propios, extracurriculares y compartidos), ingresos, calendario y dashboard
     ├── test_api_sueldo.py               Liquidación semanal del chofer
     ├── test_api_reclasificacion.py      Mover archivos entre Documentos y Facturas (ida y vuelta, duplicados)
-    └── test_notificaciones_servicio.py  Reconciliación de avisos de vencimiento
+    ├── test_notificaciones_servicio.py  Reconciliación de avisos de vencimiento
+    ├── test_api_preliminares.py         Preliminares de factura: API, calendario, aislamiento, herramienta de Sia y re-descarga
+    ├── test_api_preliminares_vista_previa.py  Vista previa del PDF de las preliminares, a mano y desde el calendario
+    ├── test_api_mi_empresa.py           PUT /api/business/profile: largos, CCI, RUC, DNI, carácter nulo, 422 en español y la defensa ante textos largos o con nulo
+    └── test_migracion_cuenta_bancaria.py  Migración e8c2f4a6b971: el downgrade no trunca cuentas largas
 ```
 
 ## Cómo ejecutar
@@ -80,6 +91,10 @@ BOVAPP_TEST_DATABASE_URL="postgresql+asyncpg://bovapp_pruebas:prueba-local@local
 ```
 
 Resultado del 5 de octubre de 2026 (PostgreSQL 16): las 19 migraciones se aplican desde cero sin errores y la suite de integración da el mismo resultado que con SQLite (todas aprobadas salvo los `xfail` de defectos conocidos).
+
+Resultado del 7 de octubre de 2026 (PostgreSQL 16, base desechable): las 20 migraciones se aplican desde cero, la de preliminares (`b6d4f2a8c913`) también se revierte y se vuelve a aplicar, y la suite de integración da 310 aprobadas y 15 `xfail`.
+
+Resultado del 7 de octubre de 2026, con el arreglo de "Mi empresa" (PostgreSQL 16, contenedor temporal aparte): las 21 migraciones se aplican; el `downgrade` de `e8c2f4a6b971` se detiene con un mensaje claro si alguna cuenta bancaria pasa de 40 caracteres y, sin ellas, vuelve a `varchar(40)` y se puede subir otra vez; la suite de integración da 373 aprobadas y 15 `xfail`, sin omitidas (corren también las 2 pruebas que solo existen para PostgreSQL). Con las correcciones finales (otra base desechable), `test_api_mi_empresa.py`, `test_migracion_cuenta_bancaria.py`, `test_api_preliminares.py` y `test_api_buses_tarifas_calendario.py` dan 195 aprobadas y 7 `xfail`, sin omitidas (incluida la nueva prueba del carácter nulo, que solo corre contra PostgreSQL).
 
 ## Salvaguarda de `conftest.py`
 

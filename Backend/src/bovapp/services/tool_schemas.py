@@ -446,6 +446,220 @@ TOOLS: list[dict] = [
             },
         },
     },
+    # ─────────── Preliminares de factura (pre-factura para el cliente) ───────────
+    {
+        "type": "function",
+        "function": {
+            "name": "generar_preliminar_factura",
+            "description": (
+                "Genera la PRELIMINAR de una factura (pre-factura con el formato de la "
+                "preliminar del portal SUNAT SOL, la que el cliente ya recibe) para que el "
+                "cliente la revise y apruebe antes de emitir la factura electrónica. NO "
+                "emite ninguna factura en SUNAT. El monto sale del calendario: "
+                "'principales' = suma de la tarifa de cada día trabajado en el rango; "
+                "'internos' = suma de los ingresos extra del rango (devuelve cada uno en "
+                "`ingresos_incluidos`); el usuario puede fijar otro monto con `monto`. "
+                "El backend calcula TODO (IGV 18 %, total, detracción del 10 % según el "
+                "cliente, neto, cuota, vencimiento y monto en letras) y arma la "
+                "descripción estándar con las semanas y las placas: tú NO calculas "
+                "montos ni escribes la descripción salvo que el usuario la dicte. "
+                "Devuelve los montos y el PDF en `downloads` (la tarjeta para abrirlo "
+                "aparece sola). Solo acepta los parámetros de abajo: uno desconocido es "
+                "un error. Si devuelve `error`, explícaselo al usuario con tus palabras "
+                "y pídele solo lo que falta; `instruccion` es solo para ti (no se la "
+                "leas al usuario)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "cliente": {
+                        "type": "string",
+                        "description": (
+                            "Cliente guardado: su RUC (11 dígitos) o parte de su razón "
+                            "social (ej. 'agricola del valle'). Si el usuario no lo dice, omítelo: "
+                            "con un solo cliente guardado se usa ese."
+                        ),
+                    },
+                    "tipo": {
+                        "type": "string",
+                        "enum": ["principales", "internos"],
+                        "description": (
+                            "'principales' = viajes principales (días trabajados x tarifa); "
+                            "'internos' = viajes internos (ingresos extra)."
+                        ),
+                    },
+                    "desde": {
+                        "type": "string",
+                        "format": "date",
+                        "description": (
+                            "Inicio del rango (AAAA-MM-DD), tal cual. Con `semanas`, solo si "
+                            "el usuario fija esa fecha (p. ej. un domingo que el cliente "
+                            "cobra con la semana siguiente: 'semana 52 desde el domingo 21')."
+                        ),
+                    },
+                    "hasta": {
+                        "type": "string",
+                        "format": "date",
+                        "description": (
+                            "Fin del rango (AAAA-MM-DD), tal cual. Con `semanas`, solo si el "
+                            "usuario fija esa fecha."
+                        ),
+                    },
+                    "semanas": {
+                        "type": "array",
+                        "items": {"type": "integer", "minimum": 1, "maximum": 53},
+                        "description": (
+                            "Números de semana ISO tal como los dijo el usuario ('semana 29 "
+                            "y 30' -> [29, 30]); la descripción usa esos números. El "
+                            "backend calcula el rango: del primer al último día trabajado "
+                            "de los buses en esas semanas (lunes a domingo; lunes a sábado "
+                            "si no hay ninguno). Deben ser seguidas (máximo 6) y pueden "
+                            "cruzar el año ([53, 1] o [52, 1]). No los conviertas tú a "
+                            "fechas."
+                        ),
+                    },
+                    "anio": {
+                        "type": "integer",
+                        "description": (
+                            "Año de la PRIMERA semana (en [53, 1] es el año de la 53). "
+                            "Omítelo si el usuario no lo dice: se toma la semana más "
+                            "reciente con ese número."
+                        ),
+                    },
+                    "buses": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Opcional: alias o placas de los buses a incluir (ej. ['k1r', "
+                            "'p2r']). Por defecto, todos los que trabajaron en el rango. "
+                            "Las placas se imprimen en el orden de la flota."
+                        ),
+                    },
+                    "monto": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": (
+                            "Opcional, SOLO si el usuario dicta el monto a cobrar: valor de "
+                            "venta SIN IGV en soles, como número con punto decimal (ej. 8640 "
+                            "o 8640.50; nunca '8.640'). Reemplaza al del calendario; la "
+                            "respuesta trae `monto_calendario` y un aviso con la diferencia."
+                        ),
+                    },
+                    "excluir_ingresos": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": (
+                            "Solo 'internos': ids de `ingresos_incluidos` que el usuario "
+                            "dice que NO son de este cliente (ej. un viaje privado)."
+                        ),
+                    },
+                    "fecha_emision": {
+                        "type": "string",
+                        "format": "date",
+                        "description": "Opcional (AAAA-MM-DD). Por defecto, hoy.",
+                    },
+                    "forma_pago": {
+                        "type": "string",
+                        "enum": ["credito", "contado"],
+                        "description": "Opcional. Por defecto 'credito' (una cuota por el neto).",
+                    },
+                    "dias_credito": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 365,
+                        "description": (
+                            "Opcional, solo si el usuario dice un plazo en días ('a 10 "
+                            "días'): la cuota vence a esos días de la emisión. Por defecto, "
+                            "el plazo del cliente (normalmente el mismo día del mes "
+                            "siguiente; o su plazo de viajes internos si lo tiene)."
+                        ),
+                    },
+                    "fecha_vencimiento": {
+                        "type": "string",
+                        "format": "date",
+                        "description": (
+                            "Opcional (AAAA-MM-DD), solo si el usuario dice la fecha exacta "
+                            "en que vence ('que venza el 9 de octubre'). Debe ser posterior "
+                            "a la emisión. No la combines con `dias_credito`."
+                        ),
+                    },
+                    "vence_mes_siguiente": {
+                        "type": "boolean",
+                        "description": (
+                            "Opcional: true solo si el usuario pide que venza el mismo día "
+                            "del mes siguiente a la emisión ('que venza el mes que viene', "
+                            "'a un mes') y el cliente tiene otro plazo guardado (p. ej. +10 "
+                            "días). No lo combines con `dias_credito` ni con "
+                            "`fecha_vencimiento`."
+                        ),
+                    },
+                    "formato": {
+                        "type": "string",
+                        "enum": ["preliminar_sunat", "factura_sunat"],
+                        "description": (
+                            "Opcional. Por defecto 'preliminar_sunat' (la preliminar del "
+                            "portal SUNAT, la que el cliente ya recibe). 'factura_sunat' solo "
+                            "si el usuario la pide 'como la factura' (representación impresa "
+                            "de la factura, marcada como preliminar)."
+                        ),
+                    },
+                    "detraccion": {
+                        "type": "string",
+                        "enum": ["auto", "si", "no"],
+                        "description": (
+                            "Opcional, solo si el usuario lo pide. Por defecto, la del "
+                            "cliente ('auto' = solo si el total supera S/ 700; 'si' = "
+                            "siempre; 'no' = nunca)."
+                        ),
+                    },
+                    "observacion": {
+                        "type": "string",
+                        "description": "Opcional: texto de 'Observación' que dicta el usuario.",
+                    },
+                    "descripcion": {
+                        "type": "string",
+                        "description": (
+                            "Opcional: SOLO si el usuario dicta una descripción distinta a "
+                            "la estándar."
+                        ),
+                    },
+                    "solo_calculo": {
+                        "type": "boolean",
+                        "description": (
+                            "true = solo calcula y devuelve los montos (y los ingresos "
+                            "incluidos) sin generar el PDF ni usar un número. Úsalo si el "
+                            "usuario solo quiere saber cuánto sale o revisar antes."
+                        ),
+                    },
+                    "cliente_ruc": {
+                        "type": "string",
+                        "description": (
+                            "RUC (11 dígitos) de un cliente que no está guardado. Para "
+                            "crearlo pasa también `cliente_razon_social` y "
+                            "`cliente_direccion`."
+                        ),
+                    },
+                    "cliente_razon_social": {
+                        "type": "string",
+                        "description": "Solo para crear un cliente nuevo: razón social.",
+                    },
+                    "cliente_direccion": {
+                        "type": "string",
+                        "description": "Solo para crear un cliente nuevo: dirección completa.",
+                    },
+                    "cuenta_detracciones": {
+                        "type": "string",
+                        "description": (
+                            "Solo si la herramienta pidió la cuenta de detracciones del Banco "
+                            "de la Nación y el usuario te la dictó (11 dígitos; no es el "
+                            "CCI): se guarda en los datos del emisor."
+                        ),
+                    },
+                },
+                "required": ["tipo"],
+            },
+        },
+    },
     # ─────────── Generación de reportes (preview inline → descarga) ───────────
     {
         "type": "function",

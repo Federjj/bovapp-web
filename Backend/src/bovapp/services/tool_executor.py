@@ -1424,6 +1424,20 @@ async def _exec_generate_slide_preview(
     }
 
 
+async def _exec_generar_preliminar_factura(
+    args: dict, db: AsyncSession, user_id: UUID
+) -> dict:
+    """Genera la PRELIMINAR de una factura con el monto del calendario.
+
+    La lógica vive en `services/preliminares_bovapp.py` (integración) y en el
+    núcleo `services/preliminares/` (cálculo y PDF). Devuelve `downloads` con
+    la misma forma que `generate_business_document`.
+    """
+    from bovapp.services.preliminares_bovapp import herramienta_generar_preliminar
+
+    return await herramienta_generar_preliminar(args, db, user_id)
+
+
 async def _exec_confirm_data_for_document(
     args: dict, db: AsyncSession, user_id: UUID
 ) -> dict:
@@ -2417,6 +2431,8 @@ TOOL_EXECUTORS: dict[str, ToolFn] = {
     # porque la usa internamente el endpoint POST /api/slide-previews/{id}/export.
     "generate_slide_preview": _exec_generate_slide_preview,
     "generate_business_document": _exec_generate_business_document,
+    # Preliminares de factura (solo chat completo; no está en el modo voz)
+    "generar_preliminar_factura": _exec_generar_preliminar_factura,
     "ask_report_format": _exec_ask_report_format,
     "analyze_uploaded_pdf": _exec_analyze_uploaded_pdf,
     "get_business_profile": _exec_get_business_profile,

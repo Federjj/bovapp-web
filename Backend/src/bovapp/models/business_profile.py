@@ -70,7 +70,10 @@ class BusinessProfile(Base, TimestampMixin):
     rep_cargo: Mapped[str | None] = mapped_column(String(120))
 
     # ─── Bancario ───
-    cuenta_bancaria: Mapped[str | None] = mapped_column(String(40))
+    # "<banco> <número de cuenta>": con el nombre completo del banco no entraba
+    # en 40 caracteres (migración e8c2f4a6b971). La API valida el mismo largo.
+    cuenta_bancaria: Mapped[str | None] = mapped_column(String(120))
+    # Solo los 20 dígitos: la API acepta espacios y guiones y los quita.
     cci: Mapped[str | None] = mapped_column(String(20))
 
     # ─── Assets persistentes ───

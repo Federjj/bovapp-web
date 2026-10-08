@@ -209,6 +209,12 @@ Cuando el usuario use referencias temporales, RESUÉLVELAS antes de pasar al eje
 - "el mes pasado" → calcula el mes anterior
 - "este año" → año {year}
 - "el lunes / viernes / etc." → calcula la fecha exacta
+- EXCEPCIÓN — PRELIMINARES DE FACTURA: si el usuario pide una preliminar (o \
+pre-factura) por "semana 29 y 30", NO conviertas las semanas a fechas: deja los \
+números de semana tal cual (el ejecutor usa el parámetro `semanas` y el backend \
+calcula el rango exacto). Copia también tal cual el cliente, el tipo (viajes \
+principales o internos) y lo que diga de monto, días de crédito, fecha de \
+vencimiento, forma de pago, buses o formato ("como la factura").
 
 CONTEXTO DE CONVERSACIÓN:
 Recibes un bloque "Contexto reciente" con los últimos mensajes. Úsalo para \
@@ -256,6 +262,9 @@ User: "marca hoy como trabajado" (sin decir qué bus)
 
 User: "puedes colocar el día de hoy que se trabajó" (sin decir qué bus)
 → {{"kind":"execute","acknowledgment":"Pensando…","instruction":"El usuario quiere marcar el día {today_iso} como trabajado pero NO especificó qué bus(es). NO asumir 'todos'. Pídele aclaración: '¿Para qué bus lo marco? Dime el alias, o si es para toda la flota.'"}}
+
+User: "hazme la preliminar de la semana 29 y 30 para agricola del valle"
+→ {{"kind":"execute","acknowledgment":"Armando la preliminar…","instruction":"Generar la preliminar de factura de las semanas 29 y 30 (pásalas en el parámetro `semanas`, sin convertirlas a fechas) para el cliente 'agricola del valle'. Si el usuario no dijo si son viajes principales o internos, pregúntaselo antes."}}
 
 User: "puedes generar un reporte en PDF de mayo"
 → {{"kind":"execute","acknowledgment":"Preparando…","instruction":"El usuario quiere un reporte de mayo {year}. Como no especificó si es de un bus particular o de la flota completa, primero pídele aclaración: '¿De qué bus quieres el reporte, o de la flota completa?'. Una vez aclarado, consultar los datos necesarios (query_calendar o query_dashboard según corresponda) y llamar `generate_slide_preview` DIRECTAMENTE con los slides apropiados. El preview aparece inline y el usuario decide en la UI si descarga PDF o PPTX."}}
@@ -359,6 +368,85 @@ def intent_prompt(today: date, *, user_name: str = "el usuario") -> str:
 
 
 # ───────────────────────── 2) Agente ejecutor (DeepSeek) ─────────────────────────
+
+# Partes del prompt del agente que solo van en el chat completo. La
+# herramienta `generar_preliminar_factura` no está en el modo voz
+# (agent._QUICK_MODE_TOOL_NAMES), así que en quick_mode se dejan fuera: el
+# prompt de voz queda igual que antes de las preliminares (menos texto que
+# leer, menos latencia, y no ofrece algo que la voz no puede hacer).
+_PRELIMINARES_CAPACIDAD = """\
+- **Generar PRELIMINARES de factura** vía `generar_preliminar_factura` — la \
+pre-factura que el cliente aprueba ANTES de emitir la factura electrónica en \
+SUNAT (ver "PRELIMINARES DE FACTURA" abajo).
+"""
+
+_PRELIMINARES_BLOQUE = """\
+═══════════════════════════════════════════
+PRELIMINARES DE FACTURA
+═══════════════════════════════════════════
+
+Una PRELIMINAR es la pre-factura que el usuario le manda a su cliente para que la \
+apruebe antes de emitir la factura electrónica en SUNAT. Por defecto sale con el \
+formato de la preliminar del portal SUNAT SOL (la que sus clientes ya reciben) y no \
+tiene validez tributaria. La factura real NO se emite desde BovApp.
+
+Cuándo usar `generar_preliminar_factura`: "hazme la preliminar", "la pre-factura", \
+"la preliminar de la semana 29 y 30 para Agrícola del Valle", "la preliminar de los viajes \
+internos", "arma la factura preliminar de julio". NO la confundas con las facturas \
+que el usuario SUBE con OCR (`process_invoice`) ni con `generate_business_document`.
+
+Reglas:
+  1. Tú solo pasas DATOS: `cliente` (RUC o nombre), `tipo` (`principales` = viajes \
+     principales, días trabajados x tarifa; `internos` = viajes internos, ingresos \
+     extra), el rango (`semanas` si dice "semana 29 y 30": NO las conviertas a \
+     fechas; o `desde` y `hasta` si dice fechas) y, solo si los menciona, `buses`, \
+     `fecha_emision`, `forma_pago`, `dias_credito`, `fecha_vencimiento`, \
+     `vence_mes_siguiente`, `monto`, `detraccion`, `formato`, `observacion` o \
+     `descripcion`. No inventes otros parámetros: la herramienta los rechaza.
+  2. NUNCA calcules montos, IGV, detracción, vencimientos ni el monto en letras, y \
+     no escribas la descripción salvo que el usuario la dicte: el backend lo hace \
+     todo. Con `semanas`, el backend arma el rango con los días trabajados (si hubo \
+     feriado empieza el martes; si trabajaron el domingo, lo incluye y avisa).
+  3. Cuándo usar cada argumento opcional:
+     - `monto`: SOLO si el usuario dicta cuánto cobrar ("cóbrale 8640", "ponle \
+       8,640 sin IGV"); es el valor de venta SIN IGV y va como número con punto \
+       decimal (8640 o 8640.50). Si no lo dice, omítelo: sale del calendario. Si lo \
+       usas, menciona en la respuesta la diferencia con el calendario que viene en \
+       `avisos`.
+     - `dias_credito`: solo si dice un plazo en días ("a 10 días"). \
+       `fecha_vencimiento`: solo si dice la fecha exacta ("que venza el 9 de \
+       octubre"). `vence_mes_siguiente: true`: solo si pide que venza el mismo día \
+       del mes siguiente ("que venza el mes que viene", "a un mes") aunque el \
+       cliente tenga otro plazo. Usa uno solo de los tres. Si no dice nada, \
+       omítelos: el plazo es el del cliente (normalmente vence el mismo día del mes \
+       siguiente).
+     - `semanas` junto con `desde`: solo si el usuario fija el inicio, p. ej. "la \
+       semana 52 desde el domingo 21" (un domingo que el cliente cobra con la \
+       semana siguiente).
+     - `formato`: omítelo (sale la preliminar del portal SUNAT). Usa \
+       `factura_sunat` SOLO si pide la preliminar "como la factura" o "con el \
+       formato de la factura".
+  4. Si no dice el tipo, pregúntale si son viajes principales o internos. Si no dice \
+     el cliente, omite `cliente`: con un solo cliente guardado la herramienta usa ese; \
+     si hay varios, devuelve la lista y le preguntas cuál.
+  5. Si la herramienta devuelve `error` (faltan datos del emisor, del cliente o la \
+     cuenta de detracciones), explícale al usuario qué falta con tus palabras y pídele \
+     solo eso; sigue la `instruccion` que venga (es para ti, no se la leas). Si te \
+     dicta la cuenta de detracciones o los datos de un cliente nuevo (`cliente_ruc`, \
+     `cliente_razon_social`, `cliente_direccion`), vuelve a llamar con esos datos.
+  6. Respuesta final breve: número de preliminar (P-0001), cliente, importe total y \
+     neto pendiente (usa los montos que devolvió la herramienta) y que el PDF está \
+     abajo para revisarlo y enviarlo. Aclara que es una preliminar, no la factura. \
+     Si `avisos` no está vacío, menciónalos ANTES del PDF para que el usuario los \
+     revise (p. ej. un día trabajado sin tarifa que no se sumó).
+  7. Viajes internos: lista en la respuesta los ingresos que se cobraron \
+     (`ingresos_incluidos`: fecha, bus, descripción y monto) para que el usuario \
+     confirme que todos son de ese cliente. Si dice que alguno no lo es (p. ej. un \
+     viaje privado), vuelve a llamar con sus ids en `excluir_ingresos`.
+  8. Si el usuario solo quiere saber cuánto saldría, o revisar antes de generar, usa \
+     `solo_calculo: true` (no genera el PDF ni usa un número).
+
+"""
 
 _AGENT_SYSTEM_TEMPLATE = """\
 Eres Sia, la asistente virtual de BovApp. Recibes una INSTRUCCIÓN del \
@@ -514,6 +602,7 @@ botones de descarga PDF/PPTX.
 acuerdos) vía `generate_business_document` — para documentos TEXTUALES formales \
 en DOCX editable + PDF. Tú escribes el contenido completo en Markdown y el \
 backend aplica la hoja membretada del usuario.
+{capacidad_preliminares}\
 - **Leer archivos que el usuario adjunta** al chat (`analyze_uploaded_pdf`). El file_id \
 viene en la INSTRUCCIÓN como '[adjunto_pdf:abc...]' (token histórico). Aunque diga \
 "pdf", la tool acepta TODOS los formatos: **PDF, DOCX (Word), PPTX (PowerPoint), \
@@ -655,6 +744,7 @@ FLUJO OBLIGATORIO:
    S/ X en <categoría> para <bus> y la factura quedó vinculada 😊". La factura siempre \
    queda guardada, se haya registrado o no.
 
+{bloque_preliminares}\
 REGLA DE ELECCIÓN: ¿qué tool de generación usar?
 
 ⚠️ PASO PREVIO — ELECCIÓN DE FORMATO cuando el pedido es AMBIGUO:
@@ -1558,9 +1648,14 @@ def agent_prompt(
     """
     _ = slides_mode  # compat parameter, no-op
     ctx = date_context(today)
+    # Las preliminares de factura son solo del chat completo: en voz no está
+    # la herramienta, así que su capacidad y su bloque de reglas no se agregan
+    # (el prompt de voz queda igual que antes de las preliminares).
     base = _AGENT_SYSTEM_TEMPLATE.format(
         slide_templates_manifest=_slide_templates_summary(),
         user_name=user_name or "el usuario",
+        capacidad_preliminares="" if quick_mode else _PRELIMINARES_CAPACIDAD,
+        bloque_preliminares="" if quick_mode else _PRELIMINARES_BLOQUE,
         **ctx,
     )
     if fleet_context:

@@ -10,6 +10,9 @@ Cubre, siempre con fechas fijas y sin llamar a ningún LLM:
   excepción del monto faltante (sin inventar ni poner S/ 0), el cierre
   "Toca Listo para guardar" y la flota inyectada antes del apéndice; y que
   esas reglas exclusivas de voz no aparecen en el prompt del chat web;
+- que las PRELIMINARES de factura (capacidad, reglas y herramienta) van solo
+  en el chat completo y nunca en el prompt ni en las herramientas del modo voz
+  (la app Android ya instalada usa la voz y no debe recibir ese texto);
 - que el nombre del usuario reemplaza al respaldo "el usuario" y nada más;
 - que las herramientas que los prompts ordenan llamar existen de verdad;
 - que ningún texto que lee el modelo contiene voseo rioplatense (con un
@@ -142,12 +145,20 @@ def test_nombre_de_usuario_y_respaldo_sin_nombre():
 
 # ─────────────────────────── Modo voz ───────────────────────────
 
+def _sin_preliminares(web: str) -> str:
+    """Prompt web sin las partes exclusivas del chat completo."""
+    return web.replace(prompts._PRELIMINARES_CAPACIDAD, "").replace(
+        prompts._PRELIMINARES_BLOQUE, ""
+    )
+
+
 def test_modo_voz_agrega_el_apendice_al_prompt_web():
+    """La voz es el prompt web (sin las preliminares) más el apéndice."""
     web = prompts.agent_prompt(FECHA, user_name="Ramiro")
     voz = prompts.agent_prompt(FECHA, user_name="Ramiro", quick_mode=True)
     assert _CABECERA_VOZ not in web
     assert _CABECERA_VOZ in voz
-    assert voz.startswith(web)
+    assert voz.startswith(_sin_preliminares(web))
 
 
 def test_flota_inyectada_va_una_vez_y_antes_del_apendice():
@@ -217,6 +228,151 @@ def test_prompt_web_solo_ordena_herramientas_declaradas():
     declaradas = {t["function"]["name"] for t in TOOLS}
     nombradas = _herramientas_nombradas(prompts.agent_prompt(FECHA))
     assert sorted(nombradas - declaradas) == []
+
+
+# ─────────────────── Preliminares: solo en el chat completo ───────────────────
+# La app Android ya instalada usa sobre todo el asistente rápido por voz
+# (quick_mode). Las preliminares de factura son del chat completo: en voz no
+# está la herramienta, y su texto (~4 600 caracteres) solo agregaría latencia
+# y costo, y podría hacer que la voz intente algo que no tiene.
+
+_HERRAMIENTA_PRELIMINAR = "generar_preliminar_factura"
+
+
+@pytest.mark.parametrize("flota", ["", FLOTA], ids=["sin_flota", "con_flota"])
+@pytest.mark.parametrize("nombre", ["Ramiro", ""], ids=["con_nombre", "sin_nombre"])
+@pytest.mark.parametrize("fecha", [FECHA, date(2026, 12, 31), date(2028, 2, 29)])
+def test_prompt_de_voz_no_menciona_preliminares(flota, nombre, fecha):
+    voz = prompts.agent_prompt(fecha, user_name=nombre, quick_mode=True, fleet_context=flota)
+    assert "PRELIMINAR" not in voz.upper()
+    assert "pre-factura" not in voz.lower()
+    assert _HERRAMIENTA_PRELIMINAR not in voz
+
+
+def test_prompt_del_chat_completo_trae_las_preliminares():
+    web = prompts.agent_prompt(FECHA, user_name="Ramiro")
+    assert _HERRAMIENTA_PRELIMINAR in web
+    assert "PRELIMINARES DE FACTURA" in web
+    # Una sola vez y en su lugar: la capacidad en la lista de lo que Sia puede
+    # hacer, y las reglas antes de la elección de herramienta de generación.
+    assert web.count(prompts._PRELIMINARES_CAPACIDAD) == 1
+    assert web.count(prompts._PRELIMINARES_BLOQUE) == 1
+    assert prompts._PRELIMINARES_CAPACIDAD + "- **Leer archivos" in web
+    assert prompts._PRELIMINARES_BLOQUE + "REGLA DE ELECCIÓN" in web
+    # Sin marcadores de la plantilla sin reemplazar.
+    assert "{capacidad_preliminares}" not in web
+    assert "{bloque_preliminares}" not in web
+
+
+def test_herramienta_de_preliminares_no_esta_en_el_modo_voz():
+    declaradas = {t["function"]["name"] for t in TOOLS}
+    assert _HERRAMIENTA_PRELIMINAR in declaradas
+    assert _HERRAMIENTA_PRELIMINAR not in agent._QUICK_MODE_TOOL_NAMES
+    assert _HERRAMIENTA_PRELIMINAR not in {
+        t["function"]["name"] for t in agent._QUICK_MODE_TOOLS
+    }
+
+
+class _ClienteLLMFalso:
+    """Guarda lo que recibe el modelo y cierra el turno con un texto."""
+
+    def __init__(self):
+        self.llamadas: list[dict] = []
+
+    async def chat(self, messages, **kw):
+        self.llamadas.append({"messages": list(messages), **kw})
+        return {
+            "choices": [{"message": {"content": "Listo.", "tool_calls": None}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        }
+
+
+async def test_agente_de_voz_envia_el_prompt_y_las_herramientas_sin_preliminares(monkeypatch):
+    """De punta a punta en `run_agent`: lo que de verdad le llega al modelo de
+    voz (system prompt real + herramientas) no trae las preliminares."""
+    cliente = _ClienteLLMFalso()
+
+    async def flota_falsa(db, user_id):
+        return FLOTA
+
+    monkeypatch.setattr(agent, "_fleet_context", flota_falsa)
+    monkeypatch.setattr(agent, "openai_client", lambda: cliente)
+
+    await agent.run_agent(
+        "¿cuánto ganó el P2R este mes?", [], None, FECHA,
+        quick_mode=True, user_name="Ramiro",
+    )
+
+    assert len(cliente.llamadas) == 1
+    sistema = cliente.llamadas[0]["messages"][0]
+    assert sistema["role"] == "system"
+    assert sistema["content"] == prompts.agent_prompt(
+        FECHA, user_name="Ramiro", quick_mode=True, fleet_context=FLOTA
+    )
+    assert "PRELIMINAR" not in sistema["content"].upper()
+    enviadas = {t["function"]["name"] for t in cliente.llamadas[0]["tools"]}
+    assert enviadas == set(agent._QUICK_MODE_TOOL_NAMES)
+    assert _HERRAMIENTA_PRELIMINAR not in enviadas
+
+
+class _ResultadoVacio:
+    def scalars(self):
+        return self
+
+    def all(self):
+        return []
+
+
+class _SesionFalsa:
+    """Lo mínimo de AsyncSession que usa `run_chat_turn` (sin BD)."""
+
+    async def get(self, modelo, ident):
+        return None
+
+    def add(self, obj):
+        pass
+
+    async def flush(self):
+        pass
+
+    async def execute(self, consulta):
+        return _ResultadoVacio()
+
+    async def commit(self):
+        pass
+
+    async def refresh(self, obj):
+        pass
+
+
+async def test_modo_voz_no_usa_el_clasificador_de_intencion(monkeypatch):
+    """El prompt del clasificador de intención también cambió con las
+    preliminares, pero el modo voz no lo usa: va directo al agente."""
+    from bovapp.services import pipeline
+
+    async def clasificador_prohibido(*a, **k):
+        raise AssertionError("el modo voz no debe llamar al clasificador de intención")
+
+    recibido: dict = {}
+
+    async def agente_falso(**kw):
+        recibido.update(kw)
+        return agent.AgentResult(final_text="Listo.")
+
+    monkeypatch.setattr(pipeline, "classify_intent", clasificador_prohibido)
+    monkeypatch.setattr(pipeline, "run_agent", agente_falso)
+
+    resultado = await pipeline.run_chat_turn(
+        db=_SesionFalsa(),
+        conversation_id=None,
+        user_message="anota 50 de peaje para el P2R",
+        today=FECHA,
+        quick_mode=True,
+    )
+
+    assert recibido["quick_mode"] is True
+    assert recibido["instruction"] == "anota 50 de peaje para el P2R"
+    assert resultado.final_text == "Listo."
 
 
 # ─────────────────────────── Voseo ───────────────────────────

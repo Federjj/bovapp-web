@@ -61,6 +61,14 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bovapp"]
+# Archivos que no son .py y que el paquete necesita en tiempo de ejecución:
+# las fuentes Bitstream Vera (con su licencia) del PDF de preliminares. Se
+# declaran como artifacts para que entren aunque un .gitignore las excluya.
+artifacts = [
+    "src/bovapp/services/preliminares/fuentes/*.ttf",
+    "src/bovapp/services/preliminares/fuentes/*.txt",
+    "src/bovapp/services/preliminares/ejemplo_entrada.json",
+]
 
 [tool.ruff]
 line-length = 100

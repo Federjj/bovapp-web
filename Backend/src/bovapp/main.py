@@ -2,9 +2,12 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from asyncpg.exceptions import CharacterNotInRepertoireError, StringDataRightTruncationError
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 
 from bovapp.api import (
     auth,
@@ -24,6 +27,7 @@ from bovapp.api import (
     monthly_rates,
     notifications,
     payroll,
+    preliminares,
     records,
     reports,
     share,
@@ -210,6 +214,98 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+# ─── Dato del usuario que la base no puede guardar: 422 en vez de 500 ───
+
+# SQLSTATE de PostgreSQL "string_data_right_truncation" (value too long for
+# type character varying(n)).
+SQLSTATE_TEXTO_DEMASIADO_LARGO = "22001"
+# SQLSTATE "character_not_in_repertoire": un texto con el carácter nulo
+# (U+0000), que PostgreSQL no guarda en una columna de texto.
+SQLSTATE_CARACTER_NO_VALIDO = "22021"
+MENSAJE_TEXTO_DEMASIADO_LARGO = (
+    "Uno de los datos es demasiado largo para guardarse. Acórtalo e inténtalo de nuevo."
+)
+MENSAJE_CARACTER_NO_VALIDO = (
+    "Uno de los datos tiene caracteres que no se pueden guardar. Revísalo e inténtalo de nuevo."
+)
+
+
+def _cadena_del_driver(exc: DBAPIError) -> list[BaseException]:
+    """`exc.orig` y sus `__cause__`, sin repetir.
+
+    Con asyncpg, SQLAlchemy envuelve el error así: `DBAPIError.orig` es la
+    excepción adaptada del driver (con `sqlstate`) y su `__cause__` es la
+    excepción original de asyncpg. Se revisa la cadena completa para no
+    depender del envoltorio.
+    """
+    cadena: list[BaseException] = []
+    actual: BaseException | None = exc.orig
+    while actual is not None and all(actual is not e for e in cadena):
+        cadena.append(actual)
+        actual = actual.__cause__
+    return cadena
+
+
+def _tiene_sqlstate(exc: DBAPIError, clase: type[BaseException], sqlstate: str) -> bool:
+    return any(
+        isinstance(e, clase)
+        or getattr(e, "sqlstate", None) == sqlstate
+        or getattr(e, "pgcode", None) == sqlstate
+        for e in _cadena_del_driver(exc)
+    )
+
+
+def es_texto_demasiado_largo(exc: DBAPIError) -> bool:
+    """¿El error de la base es un texto que no entra en su columna VARCHAR(n)?"""
+    return _tiene_sqlstate(exc, StringDataRightTruncationError, SQLSTATE_TEXTO_DEMASIADO_LARGO)
+
+
+def es_caracter_no_valido(exc: DBAPIError) -> bool:
+    """¿El error de la base es un texto con un carácter que no puede guardar (U+0000)?"""
+    return _tiene_sqlstate(exc, CharacterNotInRepertoireError, SQLSTATE_CARACTER_NO_VALIDO)
+
+
+def mensaje_dato_no_guardable(exc: DBAPIError) -> str | None:
+    """Mensaje del 422 si el error se debe a un dato del usuario; None si no."""
+    if es_texto_demasiado_largo(exc):
+        return MENSAJE_TEXTO_DEMASIADO_LARGO
+    if es_caracter_no_valido(exc):
+        return MENSAJE_CARACTER_NO_VALIDO
+    return None
+
+
+@app.exception_handler(DBAPIError)
+async def dato_no_guardable(request: Request, exc: DBAPIError) -> JSONResponse:
+    """Defensa general: un dato que la base no puede guardar responde 422, no 500.
+
+    Cubre dos casos que solo dependen de lo que escribió el usuario: un texto
+    más largo que su columna (22001) y un texto con el carácter nulo (22021).
+    Las rutas ya validan los campos antes de guardar; esto cubre lo que se
+    escape (un campo nuevo sin `max_length`, otra ruta). La sesión de `get_db`
+    ya se cerró al salir la excepción de la ruta, y cerrarla deshace
+    (rollback) la transacción a medias: no queda nada guardado a medias ni una
+    conexión en mal estado.
+
+    Cualquier otro error de la base se vuelve a lanzar tal cual y sigue
+    respondiendo 500 (y registrándose como hasta ahora); en un WebSocket
+    también se relanza, porque ahí no hay respuesta HTTP que mandar. En el log
+    se anota la sentencia y el error de PostgreSQL, sin los valores (pueden ser
+    datos personales o bancarios).
+    """
+    mensaje = mensaje_dato_no_guardable(exc)
+    if request.scope.get("type") != "http" or mensaje is None:
+        raise exc
+    sentencia = " ".join((exc.statement or "").split())[:300]
+    logger.warning(
+        "Dato que no se puede guardar en %s %s: %s | SQL: %s",
+        request.method, request.url.path, exc.orig, sentencia,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": mensaje},
+    )
+
+
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(buses.router, prefix="/api/buses", tags=["buses"])
 app.include_router(tarifas.router, prefix="/api/tarifas", tags=["tarifas"])
@@ -236,3 +332,4 @@ app.include_router(invoices.router, prefix="/api/invoices", tags=["invoices"])
 app.include_router(voice.router, prefix="/api/voice", tags=["voice"])
 app.include_router(business.router, prefix="/api/business", tags=["business"])
 app.include_router(home.router, prefix="/api/home", tags=["home"])
+app.include_router(preliminares.router, prefix="/api/preliminares", tags=["preliminares"])

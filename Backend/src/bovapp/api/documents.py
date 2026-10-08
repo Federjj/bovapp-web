@@ -174,6 +174,8 @@ async def _rebuild_from_tool_call(
 
     Soporta:
       - `generate_business_document`: regenera DOCX/PDF desde content_markdown.
+      - `generar_preliminar_factura`: vuelve a dibujar el PDF desde el historial
+        de preliminares (`result.preliminar_id`).
       - `generate_slide_preview` (exports): regenera desde slides[].
         NOTE: en la práctica los exports de slides van por POST a
         /slide-previews/{id}/export que generan un download_id NUEVO cada vez,
@@ -196,7 +198,8 @@ async def _rebuild_from_tool_call(
 
     for msg in rows:
         for tc in msg.tool_calls or []:
-            if tc.get("name") != "generate_business_document":
+            nombre = tc.get("name")
+            if nombre not in ("generate_business_document", "generar_preliminar_factura"):
                 continue
             result = tc.get("result") or {}
             if not result.get("ok"):
@@ -209,6 +212,11 @@ async def _rebuild_from_tool_call(
             if matching is None:
                 continue
 
+            if nombre == "generar_preliminar_factura":
+                # La preliminar se vuelve a dibujar desde su historial (no desde los
+                # args: el calendario pudo cambiar y el PDF debe ser el mismo).
+                return await _regenerate_preliminar(result, user, db, matching.get("filename"))
+
             # ¡Encontrado! Regeneramos desde los args originales del tool_call
             args = tc.get("args") or {}
             wanted_format = matching.get("format") or "docx"
@@ -216,6 +224,34 @@ async def _rebuild_from_tool_call(
                 args, wanted_format, user, db, matching.get("filename"),
             )
     return None
+
+
+async def _regenerate_preliminar(
+    result: dict[str, Any],
+    user: User,
+    db: AsyncSession,
+    original_filename: str | None = None,
+) -> tuple[bytes, str, str] | None:
+    """Vuelve a dibujar el PDF de una preliminar desde `preliminares_factura`."""
+    from bovapp.services.preliminares_bovapp import (
+        ErrorPreliminar,
+        nombre_archivo,
+        obtener_preliminar,
+        pdf_de_registro,
+    )
+
+    try:
+        reg = await obtener_preliminar(db, user.id, int(result.get("preliminar_id")))
+    except (ErrorPreliminar, TypeError, ValueError):
+        return None
+    try:
+        pdf = await pdf_de_registro(reg)
+    except ErrorPreliminar as exc:
+        # La preliminar guardada ya no se puede dibujar: se responde 404, como
+        # cuando falla regenerar un business_document.
+        logger.warning("No se pudo volver a dibujar la preliminar %s: %s", reg.id, exc)
+        return None
+    return pdf, original_filename or nombre_archivo(reg), "pdf"
 
 
 async def _regenerate_business_doc(

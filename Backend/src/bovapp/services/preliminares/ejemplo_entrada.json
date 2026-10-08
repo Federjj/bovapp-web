@@ -1,0 +1,34 @@
+{
+  "numero_preliminar": 1,
+  "formato": "preliminar_sunat",
+  "emisor": {
+    "razon_social": "TRANSPORTES EJEMPLO E.I.R.L.",
+    "ruc": "20999999991",
+    "direccion": "AV. LOS PINOS 123 URB. LAS FLORES",
+    "urbanizacion": "SECTOR CENTRAL",
+    "departamento": "LA LIBERTAD",
+    "provincia": "TRUJILLO",
+    "distrito": "TRUJILLO"
+  },
+  "cliente": {
+    "ruc": "20888888882",
+    "razon_social": "AGRICOLA DE PRUEBA S.A.C.",
+    "direccion": "CAR. PANAMERICANA NORTE KM. 500 FUNDO EL EJEMPLO LA LIBERTAD TRUJILLO LAREDO"
+  },
+  "fecha_emision": "2026-09-12",
+  "items": [
+    {
+      "cantidad": 1,
+      "unidad": "UNIDAD",
+      "descripcion": "POR LA PRESTACIÓN DEL SERVICIO DE TRANSPORTE DE TRABAJADORES EN LA SEMANA 29 Y 30 (DESDE EL 13/07/2026 HASTA EL 25/07/2026), EN LAS UNIDADES ABC-123/DEF-456/GHI-789 CORRESPONDIENTE AL SERVICIO PRINCIPAL POR S/16,380.00",
+      "valor_unitario": "16380.00"
+    }
+  ],
+  "detraccion": {
+    "aplica": "auto",
+    "cuenta_banco_nacion": "00000000000"
+  },
+  "forma_pago": "credito",
+  "dias_credito": null,
+  "observacion": null
+}
