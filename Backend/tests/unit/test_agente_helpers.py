@@ -521,3 +521,26 @@ def test_ronda_solo_con_previews_ok_es_confirmable():
 )
 def test_ronda_con_un_registro_no_confirmable(intruso):
     assert agent._is_confirmable_round([_gasto(500.0), intruso]) is False
+
+
+# ─── Errores del motor de IA en el chat completo ───
+
+@pytest.mark.parametrize(
+    ("error", "esperado"),
+    [
+        ("Error de red llamando a deepseek: timeout tras 120s", "tardó demasiado"),
+        ("Error de red llamando a deepseek: All connection attempts failed", "No pude conectarme"),
+        ('deepseek respondió HTTP 401: {"error":{"message":"Authentication Fails"}}', "configuración del servidor"),
+        ("openai respondió HTTP 429: rate limit", "mucha demanda"),
+        ("deepseek respondió HTTP 503: <html>", "no está disponible ahora"),
+        ("openai respondió HTTP 400: bad request", "decirlo de otra forma"),
+        ("algo raro", "problema técnico"),
+    ],
+)
+def test_error_del_motor_se_muestra_en_espanol_sin_detalle_tecnico(error, esperado):
+    from bovapp.services.agent import _friendly_llm_error
+
+    texto = _friendly_llm_error(Exception(error))
+    assert esperado in texto
+    for crudo in ("HTTP", "{", "deepseek", "openai", "Authentication"):
+        assert crudo not in texto

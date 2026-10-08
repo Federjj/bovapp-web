@@ -215,7 +215,9 @@ async def run_agent(
                     else "Tuve un problema técnico. Inténtalo de nuevo en un momento."
                 )
                 return out
-            out.final_text = f"Tuve un problema técnico llamando al motor: {exc}"
+            # Nunca el error crudo del proveedor (JSON en inglés, ids): lo ve el
+            # usuario en el chat (web y Android). El detalle queda en el log.
+            out.final_text = _friendly_llm_error(exc)
             return out
 
         usage = response.get("usage") or {}
@@ -519,6 +521,29 @@ def _find_missing(
             [str(m.value) for m in missing],
         )
     return missing
+
+
+_HTTP_STATUS_RE = re.compile(r"respondió HTTP (\d{3})")
+
+
+def _friendly_llm_error(exc: Exception) -> str:
+    """Mensaje claro para el usuario cuando falla el motor de IA."""
+    msg = str(exc)
+    if "timeout" in msg.lower():
+        return "Sia tardó demasiado en responder. Inténtalo de nuevo en un momento."
+    if msg.startswith("Error de red"):
+        return "No pude conectarme con el motor de Sia. Revisa tu conexión e inténtalo de nuevo."
+    m = _HTTP_STATUS_RE.search(msg)
+    code = int(m.group(1)) if m else 0
+    if code in (401, 403):
+        return "Sia no está disponible por un problema de configuración del servidor. Avísale al administrador."
+    if code == 429:
+        return "Sia está con mucha demanda. Inténtalo de nuevo en un minuto."
+    if code >= 500:
+        return "El motor de Sia no está disponible ahora. Inténtalo de nuevo en unos minutos."
+    if code == 400:
+        return "No pude procesar este mensaje. Intenta decirlo de otra forma."
+    return "Tuve un problema técnico y no pude responder. Inténtalo de nuevo en un momento."
 
 
 def _missing_note(missing: list[MoneyMention]) -> str:
