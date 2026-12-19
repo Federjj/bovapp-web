@@ -27,6 +27,17 @@ class Settings(BaseSettings):
     # soportan (gpt-4o, gpt-4o-mini, etc.). Para activar reasoning pon uno de:
     # "minimal" | "low" | "medium" | "high" | "xhigh".
     openai_reasoning_effort: str = "high"
+    # Asistente rápido por voz (quick_mode). OpenAI retira modelos cada cierto
+    # tiempo: el 11/12/2026 dejó de existir `gpt-5-mini` (estaba fijo en el
+    # código) y la voz quedó respondiendo "Tuve un problema técnico". Por eso
+    # el modelo se configura aquí (OPENAI_VOICE_MODEL) y hay un respaldo en
+    # otro proveedor. gpt-5.4-mini con tools en /v1/chat/completions solo
+    # admite reasoning_effort "none" ("minimal" ya no existe en la serie 5.4).
+    openai_voice_model: str = "gpt-5.4-mini"
+    openai_voice_reasoning_effort: str = "none"
+    # Respaldo de la voz en DeepSeek si el modelo de OpenAI falla (retirado,
+    # parámetro no admitido, sin saldo, caída). Vacío = sin respaldo.
+    voice_fallback_model: str = "deepseek-flash"
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-v4-pro"
     elevenlabs_api_key: str = ""

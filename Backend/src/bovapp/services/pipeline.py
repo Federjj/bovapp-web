@@ -221,7 +221,7 @@ async def run_chat_turn(
             agent_tokens_c = agent_result.tokens_completion
             formatter_tokens_p = 0
             formatter_tokens_c = 0
-            model_label = "gpt-5-mini-quick"
+            model_label = f"{getattr(agent_result, 'model_used', '') or 'voz'}-quick"
         else:
             tools_summary = _summarize_tool_calls(agent_result.tool_calls)
             formatted = await humanize_response(

@@ -23,6 +23,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bovapp.config import get_settings
 from bovapp.models import Bus, Message, MessageRole
 from bovapp.services.llm_clients import LLMError, deepseek_client, openai_client
 from bovapp.services.prompts import agent_prompt
@@ -94,6 +95,71 @@ class AgentResult:
     raw_assistant_messages: list[dict[str, Any]] = field(default_factory=list)
     tokens_prompt: int = 0
     tokens_completion: int = 0
+    # Modelo que respondió (solo voz): el configurado o el de respaldo.
+    model_used: str = ""
+
+
+# ─────────── LLM de la voz con respaldo ───────────
+# Tras un error DEFINITIVO del modelo principal (modelo retirado, parámetro no
+# admitido, clave o saldo), la voz lo salta durante este tiempo y va directo al
+# respaldo: así no suma ~1 s de llamada fallida a cada turno mientras dure.
+_PAUSA_PRINCIPAL_S = 600.0
+_principal_en_pausa_hasta = 0.0
+_HTTP_4XX_RE = re.compile(r"respondió HTTP 4\d\d")
+
+
+def _es_error_definitivo(exc: Exception) -> bool:
+    """Un 4xx que sobrevivió a los reintentos del cliente: repetir no sirve."""
+    return bool(_HTTP_4XX_RE.search(str(exc)))
+
+
+class _ClienteVoz:
+    """LLM del asistente rápido por voz, con respaldo en otro proveedor.
+
+    Llama al modelo de voz configurado (`openai_voice_model`). Si falla, repite
+    la MISMA llamada con el respaldo (`voice_fallback_model`, en DeepSeek) y lo
+    registra como ERROR para que se note en los logs. Ignora `model` y
+    `reasoning_effort` del llamador: los decide la configuración.
+    """
+
+    def __init__(self, out: AgentResult) -> None:
+        s = get_settings()
+        self._out = out
+        self.modelo = s.openai_voice_model
+        self.esfuerzo = s.openai_voice_reasoning_effort
+        self.respaldo = s.voice_fallback_model
+
+    async def chat(
+        self,
+        *,
+        model: str | None = None,
+        reasoning_effort: str | None = None,
+        **kw: Any,
+    ) -> dict[str, Any]:
+        global _principal_en_pausa_hasta
+        if not self.respaldo or time.monotonic() >= _principal_en_pausa_hasta:
+            try:
+                response = await openai_client().chat(
+                    model=self.modelo, reasoning_effort=self.esfuerzo, **kw
+                )
+                self._out.model_used = self.modelo
+                return response
+            except LLMError as exc:
+                if not self.respaldo:
+                    raise
+                if _es_error_definitivo(exc):
+                    _principal_en_pausa_hasta = time.monotonic() + _PAUSA_PRINCIPAL_S
+                logger.error(
+                    "voz: falló el modelo %s (%s); respondo con el respaldo %s. "
+                    "Si el error dice que el modelo no existe o fue retirado, "
+                    "cambia OPENAI_VOICE_MODEL.",
+                    self.modelo, exc, self.respaldo,
+                )
+        response = await deepseek_client().chat(
+            model=self.respaldo, reasoning_effort="", **kw
+        )
+        self._out.model_used = self.respaldo
+        return response
 
 
 # Callback que el WS handler puede pasar para notificar cada tool call al cliente
@@ -119,9 +185,10 @@ async def run_agent(
     `confirm_data_for_document` + `generate_document`) cuando el pedido es
     de armar slides/reportes. Es el toggle "Slides" del frontend.
     `user_name`: display_name del usuario para que Sia se dirija por nombre.
-    `quick_mode`: si True, usa **gpt-4o-mini** (rápido, ~500ms) en lugar de
-    DeepSeek (más lento, ~1-2s). Pensado para el asistente rápido por voz
-    de la app móvil. La web sigue usando DeepSeek.
+    `quick_mode`: si True, usa el modelo de voz configurado
+    (`openai_voice_model`, con respaldo en DeepSeek) en lugar de DeepSeek
+    con razonamiento. Pensado para el asistente rápido por voz de la app
+    móvil. La web sigue usando DeepSeek.
     """
     # En quick_mode (voz) inyectamos la FLOTA REAL en el prompt para que el
     # modelo resuelva el bus sin gastar un round-trip llamando `list_buses`
@@ -149,25 +216,17 @@ async def run_agent(
 
     out = AgentResult(final_text="")
 
-    # En quick_mode usamos OpenAI gpt-5-mini con reasoning_effort="minimal"
-    # — la combinación más rápida del catálogo de OpenAI para tool calling.
-    # GPT-5-mini con minimal-reasoning responde en ~400-700ms y mantiene la
-    # calidad de tool selection. Ideal para el asistente rápido por voz.
-    # La web sigue con DeepSeek (más barato, suficiente para chat largo).
+    # En quick_mode usamos un modelo rápido de OpenAI SIN razonamiento: las
+    # escrituras ya no usan la prosa del LLM (la confirmación se sintetiza de
+    # forma determinista) y la flota va inyectada en el prompt, así que
+    # "pensar" solo agregaba latencia (con reasoning bajo el modelo tardaba
+    # ~9 s). El modelo y el respaldo salen de la configuración (_ClienteVoz):
+    # antes estaba fijo `gpt-5-mini` y, cuando OpenAI lo retiró (11/12/2026),
+    # la voz quedó caída. La web sigue con DeepSeek.
     if quick_mode:
-        client = openai_client()
-        agent_model = "gpt-5-mini"
-        # reasoning_effort en quick_mode = "minimal" (la config MÁS rápida).
-        # Medido en prod: con "low"/"medium" gpt-5-mini "piensa" ~9s antes de
-        # responder (el 98% de la latencia del asistente por voz). Con
-        # "minimal" responde en ~0.4-1s. Antes se usaba "medium"/"low" para
-        # que el modelo REDACTARA prosa natural, pero desde el corto-circuito
-        # del Paso 2 las ESCRITURAS ya NO usan la prosa del LLM (sintetizamos
-        # la confirmación de forma determinista) y las LECTURAS pasan por
-        # `humanize_for_voice` que limpia el markdown. Sin esa necesidad, el
-        # reasoning solo agregaba latencia. La flota va inyectada (Paso 1) así
-        # que el tool-calling sigue acertando sin necesidad de "pensar".
-        agent_reasoning: str | None = "minimal"
+        client: Any = _ClienteVoz(out)
+        agent_model = None  # lo decide _ClienteVoz
+        agent_reasoning: str | None = None
     else:
         client = deepseek_client()
         agent_model = None  # usa el default del cliente DeepSeek
