@@ -28,8 +28,8 @@ El nivel de detalle es deliberadamente arquitectónico. El detalle de implementa
 
 ### 1.1 Base del análisis
 
-- La descripción corresponde al código del repositorio al 28 de septiembre de 2026: rama `main`, último commit `2bd46bf` (13 de septiembre de 2026) más cambios locales todavía no confirmados en git.
-- Dos capacidades existen solo en esa versión local, que en este documento se denomina **versión en desarrollo**: la reclasificación de archivos entre Facturas y Documentos ([reclassify.py](../Backend/src/bovapp/services/reclassify.py), endpoints nuevos en [api/invoices.py](../Backend/src/bovapp/api/invoices.py) y [api/library.py](../Backend/src/bovapp/api/library.py)) y la verificación de completitud de montos en el asistente de voz ([quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py) y la ronda de recuperación de [agent.py](../Backend/src/bovapp/services/agent.py)). Ninguna de las dos aparece en el commit `2bd46bf`.
+- La descripción corresponde al código del repositorio al 28 de septiembre de 2026: rama `main`, último commit `389b466` (13 de septiembre de 2026) más cambios locales todavía no confirmados en git.
+- Dos capacidades existen solo en esa versión local, que en este documento se denomina **versión en desarrollo**: la reclasificación de archivos entre Facturas y Documentos ([reclassify.py](../Backend/src/bovapp/services/reclassify.py), endpoints nuevos en [api/invoices.py](../Backend/src/bovapp/api/invoices.py) y [api/library.py](../Backend/src/bovapp/api/library.py)) y la verificación de completitud de montos en el asistente de voz ([quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py) y la ronda de recuperación de [agent.py](../Backend/src/bovapp/services/agent.py)). Ninguna de las dos aparece en el commit `389b466`.
 - El generador de preliminares de factura (router `/api/preliminares`, tres tablas, la herramienta `generar_preliminar_factura` y el subpaquete `services/preliminares/`) se agregó el 7 de octubre de 2026 y tampoco está confirmado en git; las cifras de este documento ya lo incluyen. Se describe en [Preliminares de factura](16-preliminares-de-factura.md).
 - El código de la app Android vive en la carpeta `Bovapp/`, que está excluida del repositorio git (`.gitignore`, entrada `/Bovapp/`). Los enlaces a archivos Android de este documento solo funcionan en la copia local del proyecto.
 
@@ -48,7 +48,7 @@ La siguiente tabla resume los impulsores que explican la forma de la arquitectur
 
 | Impulsor | Consecuencia arquitectónica |
 |---|---|
-| El usuario principal es una persona mayor, no técnica, que prefiere hablar a escribir | La app Android arranca en el asistente de voz (`startDestination = Routes.VOICE` en [MainActivity.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/MainActivity.kt)); existe un modo de voz optimizado para latencia |
+| El usuario principal es una persona mayor, no técnica, que prefiere hablar a escribir | La app Android arranca en el asistente de voz (`startDestination = Routes.VOICE` en MainActivity.kt); existe un modo de voz optimizado para latencia |
 | Una frase mal interpretada no debe escribir datos erróneos | Los registros por voz (gastos, ingresos, días trabajados y tarifas) se previsualizan sin tocar la base de datos y se confirman explícitamente con el botón "Listo" |
 | El proyecto lo desarrolla y opera una sola persona | Un solo backend para ambos clientes, hosting gestionado, sin colas de mensajes ni microservicios |
 | Los servicios de IA tienen costo por uso | Modelo elegido según la tarea, síntesis de voz opcional (`tts_enabled` falso por defecto), caché persistente de los análisis del dashboard |
@@ -104,7 +104,7 @@ flowchart LR
 | DeepSeek (`https://api.deepseek.com/v1`) | Agente con herramientas del chat web; detección de fechas de vencimiento en documentos | Backend | [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py), [document_expiry_extractor.py](../Backend/src/bovapp/services/document_expiry_extractor.py) |
 | ElevenLabs | Voz a texto en tiempo real (`scribe_v2_realtime`) y por lotes (`scribe_v2`); texto a voz (`eleven_turbo_v2_5`) | Backend (los clientes nunca hablan con ElevenLabs) | [stt.py](../Backend/src/bovapp/services/stt.py), [tts.py](../Backend/src/bovapp/services/tts.py) |
 | Cloudflare R2 | Almacenamiento de objetos compatible con S3 cuando `STORAGE_BACKEND=r2` | Backend | [object_storage.py](../Backend/src/bovapp/services/object_storage.py) |
-| Google Play Services (ML Kit Document Scanner) | Escaneo de documentos con recorte automático y salida PDF | App Android, en el dispositivo | [AndroidManifest.xml](../Bovapp/app/src/main/AndroidManifest.xml) (meta-data `docscanner`), [VoiceScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/VoiceScreen.kt), [FileSources.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/FileSources.kt) |
+| Google Play Services (ML Kit Document Scanner) | Escaneo de documentos con recorte automático y salida PDF | App Android, en el dispositivo | AndroidManifest.xml (meta-data `docscanner`), VoiceScreen.kt, FileSources.kt |
 | jsDelivr CDN | Carga de la librería `dom-to-pptx` dentro de Chromium headless al exportar presentaciones a PPTX editable | Backend | [documents.py](../Backend/src/bovapp/services/documents.py) |
 | Google Fonts | Tipografías que enlazan las plantillas de diapositivas (`Backend/templates/slides`) | Navegador del usuario o del visitante al mostrar las diapositivas; también el Chromium headless del backend, que carga el HTML de las plantillas al exportar | CSP de cada diapositiva del visor público (`fonts.googleapis.com` y `fonts.gstatic.com`) en [share.py](../Backend/src/bovapp/api/share.py) |
 
@@ -391,8 +391,8 @@ flowchart TB
 
 Rasgos principales:
 
-- **Capas.** Pantallas Compose que observan `StateFlow` de ViewModels (`@HiltViewModel`), que a su vez usan repositorios `@Singleton` construidos sobre la interfaz Retrofit [BovApi.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApi.kt). Los repositorios devuelven `Result<T>` y traducen los errores a mensajes en español. No existe una capa explícita de casos de uso.
-- **Red.** [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt) configura OkHttp con `AuthInterceptor` (agrega `Authorization: Bearer`) y `TokenAuthenticator` (renueva el token ante un 401). La URL base es la constante `BASE_URL = "https://api.example.com/"` de [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt); no hay variantes de build por entorno.
+- **Capas.** Pantallas Compose que observan `StateFlow` de ViewModels (`@HiltViewModel`), que a su vez usan repositorios `@Singleton` construidos sobre la interfaz Retrofit BovApi.kt. Los repositorios devuelven `Result<T>` y traducen los errores a mensajes en español. No existe una capa explícita de casos de uso.
+- **Red.** NetworkModule.kt configura OkHttp con `AuthInterceptor` (agrega `Authorization: Bearer`) y `TokenAuthenticator` (renueva el token ante un 401). La URL base es la constante `BASE_URL = "https://api.example.com/"` de BovApiConfig.kt; no hay variantes de build por entorno.
 - **Navegación.** Un único `NavHost` con rutas de texto y `startDestination` en la pantalla de voz; barra inferior con Inicio, Calendario, Hablar, Resumen y Más.
 - **Persistencia local sin base de datos.** No se usa Room. Los tokens se guardan cifrados con `EncryptedSharedPreferences` (archivo `bovapp_secure_prefs`); la biblioteca de documentos tiene una copia offline en `library_offline.json`; los escaneos se guardan como PDF en `filesDir/scans` con un índice JSON; los archivos descargados de facturas y documentos se guardan en caché (los de documentos, con invalidación por `updated_at`).
 - **Voz.** `VoiceRecorderViewModel` orquesta la grabación, la transcripción, el turno con Sia, la reproducción del audio y la confirmación de acciones. Las escrituras de confirmación corren en un ámbito de corrutinas que sobrevive al cierre de la pantalla (`writeScope`).
@@ -577,7 +577,7 @@ sequenceDiagram
 | Duración del refresh | 7 o 30 días según "mantener sesión" | Siempre 30 días (`remember_me` fijo en verdadero) |
 | Sin señal | No aplica | Entra con el último usuario validado |
 
-Piezas Android: [AuthRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthRepository.kt), [TokenStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenStore.kt), [AuthInterceptor.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthInterceptor.kt), [TokenAuthenticator.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenAuthenticator.kt), [SessionRefresher.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/SessionRefresher.kt).
+Piezas Android: AuthRepository.kt, TokenStore.kt, AuthInterceptor.kt, TokenAuthenticator.kt, SessionRefresher.kt.
 
 ### 9.3 Registro por voz con previsualización y confirmación
 
@@ -743,7 +743,7 @@ sequenceDiagram
 
 Complementos:
 
-- `GET /api/library/locate?sha256=` indica dónde vive hoy un archivo. Lo usa Android para que un reintento tras un corte de red no duplique el archivo: el `ScanUploader` consulta el hash antes de volver a subir o mover ([ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt)).
+- `GET /api/library/locate?sha256=` indica dónde vive hoy un archivo. Lo usa Android para que un reintento tras un corte de red no duplique el archivo: el `ScanUploader` consulta el hash antes de volver a subir o mover (ScanUploader.kt).
 - Las reglas puras de nombres (nombre de archivo de la factura a partir del documento y nombre del documento a partir de la factura) están en [reclassify.py](../Backend/src/bovapp/services/reclassify.py) y tienen pruebas unitarias.
 
 ### 9.6 Avisos de vencimiento por tarea periódica
@@ -871,8 +871,8 @@ Consecuencias de ejecutar las tareas dentro del proceso:
 | Web | Contador de notificaciones | Consulta `GET /api/notifications/counts` cada 60 s ([Sidebar.tsx](../Frontend/src/components/Sidebar.tsx)) |
 | Web | Lista de conversaciones | Consulta `GET /api/conversations` cada 5 s mientras la página del asistente está abierta |
 | Web | Reconexión del chat | Reintenta cada 1,5 s sin límite, salvo cierre 1008 |
-| Android | Contador de avisos | Cada 60 s solo mientras alguna vista lo observa ([MoreViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/more/MoreViewModel.kt)) |
-| Android | Subida de escaneos | Cola local con estados; reintenta al recuperar la red (`NetworkCallback`) y aplica una espera de 15 min a los errores que no son de red ([ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt)) |
+| Android | Contador de avisos | Cada 60 s solo mientras alguna vista lo observa (MoreViewModel.kt) |
+| Android | Subida de escaneos | Cola local con estados; reintenta al recuperar la red (`NetworkCallback`) y aplica una espera de 15 min a los errores que no son de red (ScanUploader.kt) |
 | Android | Confirmaciones de voz y archivado de facturas | Corren en `writeScope`, un ámbito que sobrevive al cierre de la pantalla de Sia |
 
 ---
@@ -933,7 +933,7 @@ Las decisiones se reconstruyeron a partir del código, sus comentarios y el hist
 | AD-12 | Previews de presentaciones reconstruibles desde `messages.tool_calls`; `/tmp` actúa solo como caché de 24 h | Guardar los renders en almacenamiento persistente | El preview no expira mientras exista la conversación, con un costo de latencia solo en el primer acceso tras vencer la caché (docstring de [api/slide_previews.py](../Backend/src/bovapp/api/slide_previews.py)) | Borrar una conversación invalida sus enlaces públicos en cuanto el preview sale de la caché de `/tmp` |
 | AD-13 | Lectura de facturas en tres caminos (XML sin IA, PDF con texto, visión) con deduplicación por hash antes del OCR | Un solo camino basado en visión | El XML de SUNAT se procesa sin IA, de forma más rápida y precisa; el PDF con texto se envía como texto por ser más económico (comentarios de [services/invoices.py](../Backend/src/bovapp/services/invoices.py)) | Los borradores requieren una tarea de limpieza |
 | AD-14 | Web en Vercel con rewrite de `/api` y WebSocket directo al backend | Servidor propio con proxy inverso (VPS con Docker y nginx en la documentación anterior) | El rewrite deja la API en el mismo origen que la web para HTTP; Vercel no reenvía WebSockets (comentario de [apiBase.ts](../Frontend/src/lib/apiBase.ts)) | La cookie del WebSocket de producción depende de la configuración de dominio |
-| AD-15 | Android con funcionamiento parcial sin señal: sesión optimista, copia local de la biblioteca y escaneos que se guardan primero en el teléfono, con idempotencia por hash | Aplicación que exige conexión permanente | Uso del teléfono sin señal o con señal débil, caso que prevén los comentarios de [AuthRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthRepository.kt) y [ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt); no consta como requisito formal | Estados de sincronización más complejos en el cliente |
+| AD-15 | Android con funcionamiento parcial sin señal: sesión optimista, copia local de la biblioteca y escaneos que se guardan primero en el teléfono, con idempotencia por hash | Aplicación que exige conexión permanente | Uso del teléfono sin señal o con señal débil, caso que prevén los comentarios de AuthRepository.kt y ScanUploader.kt; no consta como requisito formal | Estados de sincronización más complejos en el cliente |
 
 ---
 

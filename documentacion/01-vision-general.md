@@ -10,7 +10,7 @@
 
 Este documento presenta BovApp a nivel de producto y de sistema: el problema que resuelve, el contexto en el que nace, las personas que lo usan y sus restricciones, los objetivos, el alcance funcional de cada módulo, los tres componentes de software que lo forman y el estado actual del proyecto. Está dirigido a dos lectores: el jurado que evalúa el proyecto como trabajo de tesis y el desarrollador que se incorpora al código y necesita un mapa antes de entrar al detalle.
 
-La descripción corresponde al código del repositorio al 28 de septiembre de 2026: el último commit de la rama `main` (`2bd46bf`, del 13 de septiembre de 2026) más un conjunto de cambios presentes en el área de trabajo que todavía no forman parte de un commit. Esas funciones se señalan como "en desarrollo" (sección 8.3).
+La descripción corresponde al código del repositorio al 28 de septiembre de 2026: el último commit de la rama `main` (`389b466`, del 13 de septiembre de 2026) más un conjunto de cambios presentes en el área de trabajo que todavía no forman parte de un commit. Esas funciones se señalan como "en desarrollo" (sección 8.3).
 
 Los detalles técnicos se desarrollan en el resto del conjunto documental:
 
@@ -263,7 +263,7 @@ Una presentación puede compartirse mediante un enlace público de solo lectura 
 
 ### 5.12 Escáner de documentos (Android)
 
-La app Android integra el escáner de documentos de Google ML Kit: recorta automáticamente, admite varias páginas e importar desde la galería, y produce un PDF. El escaneo se guarda primero en el teléfono, en el gestor local "Mis escaneos", y el usuario indica si es una factura o un documento (con fecha de vencimiento opcional). La subida se encola y se reintenta cuando vuelve la señal; para no duplicar archivos, la app busca el archivo en el servidor por su huella SHA-256 ([ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt)) mediante `GET /api/library/locate`, endpoint que forma parte de los cambios en desarrollo (sección 8.3). Desde el detalle de un escaneo se pueden agregar o quitar páginas y reemplazar la copia subida.
+La app Android integra el escáner de documentos de Google ML Kit: recorta automáticamente, admite varias páginas e importar desde la galería, y produce un PDF. El escaneo se guarda primero en el teléfono, en el gestor local "Mis escaneos", y el usuario indica si es una factura o un documento (con fecha de vencimiento opcional). La subida se encola y se reintenta cuando vuelve la señal; para no duplicar archivos, la app busca el archivo en el servidor por su huella SHA-256 (ScanUploader.kt) mediante `GET /api/library/locate`, endpoint que forma parte de los cambios en desarrollo (sección 8.3). Desde el detalle de un escaneo se pueden agregar o quitar páginas y reemplazar la copia subida.
 
 ### 5.13 Perfil de la empresa
 
@@ -300,7 +300,7 @@ flowchart LR
 |---|---|---|---|
 | Backend | Python 3.12 o superior, FastAPI, SQLAlchemy asíncrono, PostgreSQL | [Backend/](../Backend/src/bovapp/main.py) | Única fuente de verdad. Expone la API REST y los WebSocket de chat y de transcripción, ejecuta el agente Sia, el OCR, la generación de reportes, presentaciones y documentos, y las tareas periódicas. Registra 27 routers bajo `/api` más `GET /health`. |
 | Aplicación web | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query | [Frontend/](../Frontend/src/App.tsx) | Cliente de gestión completa, con diez páginas: calendario, resumen, gastos, facturas, documentos, notificaciones, buses, asistente, perfil de la empresa e inicio de sesión. |
-| App Android | Kotlin, Jetpack Compose, Hilt, Retrofit y OkHttp, ML Kit | [Bovapp/](../Bovapp/app/src/main/java/com/bova/Bovapp/MainActivity.kt) | Cliente de campo *voice-first*: arranca en Sia y ofrece las pestañas Inicio, Calendario, Hablar, Resumen y Más. `applicationId` `com.bova.Bovapp`, `minSdk` 26, `targetSdk` 36. |
+| App Android | Kotlin, Jetpack Compose, Hilt, Retrofit y OkHttp, ML Kit | Bovapp/ | Cliente de campo *voice-first*: arranca en Sia y ofrece las pestañas Inicio, Calendario, Hablar, Resumen y Más. `applicationId` `com.bova.Bovapp`, `minSdk` 26, `targetSdk` 36. |
 
 La carpeta `Bovapp/` de la app Android no está versionada en este repositorio (el archivo `.gitignore` la excluye con la regla `/Bovapp/`); los enlaces a ella funcionan solo en una copia local que la incluya. Las versiones y dependencias se detallan en [Stack tecnológico](02-stack-tecnologico.md) y la comunicación entre componentes en [Arquitectura del sistema](03-arquitectura.md).
 

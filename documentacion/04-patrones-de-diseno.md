@@ -111,7 +111,7 @@ flowchart TD
 
 **Problema.** La app móvil debe mantener un estado de interfaz coherente ante rotaciones, cambios de pantalla, pérdida de señal y respuestas que llegan tarde, sin que las pantallas de Compose conozcan detalles de red.
 
-**Dónde.** Las pantallas principales de `ui/` tienen un `@HiltViewModel` (18 clases) que publica un `StateFlow` de estado inmutable; los ViewModel dependen de repositorios `@Singleton` de `data/<dominio>/`, que a su vez usan la interfaz Retrofit `BovApi` o almacenamiento local. Ejemplo completo: [BusesScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/buses/BusesScreen.kt), [BusesViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/buses/BusesViewModel.kt) y [BusRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/bus/BusRepository.kt).
+**Dónde.** Las pantallas principales de `ui/` tienen un `@HiltViewModel` (18 clases) que publica un `StateFlow` de estado inmutable; los ViewModel dependen de repositorios `@Singleton` de `data/<dominio>/`, que a su vez usan la interfaz Retrofit `BovApi` o almacenamiento local. Ejemplo completo: BusesScreen.kt, BusesViewModel.kt y BusRepository.kt.
 
 ```mermaid
 flowchart TD
@@ -127,8 +127,8 @@ flowchart TD
 **Consecuencias.**
 
 - La interfaz es una función del estado; las acciones fluyen hacia el ViewModel como llamadas a métodos públicos y el estado fluye de vuelta como `StateFlow`. Los patrones concretos se detallan en las secciones 5.1 a 5.4.
-- No existe una capa de casos de uso (use cases): los ViewModel invocan directamente a los repositorios. Es una simplificación razonable para el tamaño actual, pero concentra coordinación en ViewModel grandes. El caso extremo es [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt), el único ViewModel que recibe `BovApi` directamente (por ejemplo, para `confirmVoiceAction`) sin pasar por un repositorio.
-- Hay dependencias invertidas puntuales: repositorios de `data/` importan la utilidad `com.bova.Bovapp.ui.util.Money`, y el componente de datos `LibraryOfflineCache` está declarado dentro de [DocumentsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsViewModel.kt).
+- No existe una capa de casos de uso (use cases): los ViewModel invocan directamente a los repositorios. Es una simplificación razonable para el tamaño actual, pero concentra coordinación en ViewModel grandes. El caso extremo es VoiceRecorderViewModel.kt, el único ViewModel que recibe `BovApi` directamente (por ejemplo, para `confirmVoiceAction`) sin pasar por un repositorio.
+- Hay dependencias invertidas puntuales: repositorios de `data/` importan la utilidad `com.bova.Bovapp.ui.util.Money`, y el componente de datos `LibraryOfflineCache` está declarado dentro de DocumentsViewModel.kt.
 
 ### 3.3 SPA con caché de estado del servidor (web)
 
@@ -407,7 +407,7 @@ flowchart TD
 
 - Backend: el conjunto `_DRY_RUN_AWARE_TOOLS` de [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py) (`register_expense`, `register_extra_income`, `mark_day`, `change_tarifa`); cada uno de esos ejecutores valida todo y, si `dry_run=True`, devuelve un resultado con `preview: True` y sin `id` (por ejemplo, `_expense_preview`). El agente pasa `dry_run=quick_mode` a `execute_tool`.
 - Endpoint de confirmación: `POST /api/voice/confirm` en [voice.py](../Backend/src/bovapp/api/voice.py), que ejecuta la misma herramienta con `dry_run=False` y los argumentos que envía el cliente (los de la vista previa, con las ediciones que el usuario haya hecho en la tarjeta), sin volver a pasar por el LLM.
-- Android: `acceptAnswer` y `confirmAll` de [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt), con la lista `MUTATING_TOOLS` equivalente.
+- Android: `acceptAnswer` y `confirmAll` de VoiceRecorderViewModel.kt, con la lista `MUTATING_TOOLS` equivalente.
 
 ```python
 # api/voice.py
@@ -472,7 +472,7 @@ sequenceDiagram
 **Dónde.**
 
 - Backend: `run_chat_turn` acepta los callbacks opcionales `on_ack` y `on_tool_call` (tipos `OnAck` y `OnToolCall` en [pipeline.py](../Backend/src/bovapp/services/pipeline.py)) y pasa `on_tool_call` a `run_agent`. [chat_ws.py](../Backend/src/bovapp/api/chat_ws.py) los implementa enviando frames JSON (`assistant_ack`, `tool_call`) y, al final, `assistant_message` y el audio TTS como frame binario.
-- Android: [ChatWsClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/ChatWsClient.kt) publica cada frame como un `ChatEvent` sellado (`Ack`, `AssistantAck`, `ToolCall`, `AssistantMessage`, entre otros) en un `MutableSharedFlow<ChatEvent>(extraBufferCapacity = 32)`.
+- Android: ChatWsClient.kt publica cada frame como un `ChatEvent` sellado (`Ack`, `AssistantAck`, `ToolCall`, `AssistantMessage`, entre otros) en un `MutableSharedFlow<ChatEvent>(extraBufferCapacity = 32)`.
 - Web: [useChat.ts](../Frontend/src/lib/useChat.ts) procesa los mismos frames y actualiza el estado de React.
 
 ```python
@@ -519,7 +519,7 @@ if invoice is None or invoice.user_id != current_user.id:
 - Las tablas `invoices` y `documents` guardan `file_sha256` (`String(64)`, indexado) en [models/invoice.py](../Backend/src/bovapp/models/invoice.py) y [models/document.py](../Backend/src/bovapp/models/document.py).
 - La subida de facturas en [api/invoices.py](../Backend/src/bovapp/api/invoices.py) calcula el hash antes del OCR y, salvo `force=true`, devuelve `duplicate_of` si ya existe una factura archivada con el mismo hash.
 - `GET /api/library/locate?sha256=...` en [api/library.py](../Backend/src/bovapp/api/library.py) responde dónde vive hoy un archivo (`kind` igual a `"factura"`, `"documento"` o nulo).
-- En Android, [ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt) calcula el hash con `LocalFiles.sha256Hex` y consulta `locate` para reconciliar escaneos subidos o movidos.
+- En Android, ScanUploader.kt calcula el hash con `LocalFiles.sha256Hex` y consulta `locate` para reconciliar escaneos subidos o movidos.
 
 ```python
 # api/invoices.py
@@ -617,8 +617,8 @@ _env.filters["as_list"] = _as_list
 
 **Dónde.**
 
-- [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt): `@Module @InstallIn(SingletonComponent::class)` con métodos fábrica `@Provides @Singleton` para `Json`, `HttpLoggingInterceptor`, `OkHttpClient`, `Retrofit` y `BovApi`.
-- [AuthBindingModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/AuthBindingModule.kt): `@Binds` asocia la interfaz `TokenProvider` con su implementación `TokenStore` (inversión de dependencias).
+- NetworkModule.kt: `@Module @InstallIn(SingletonComponent::class)` con métodos fábrica `@Provides @Singleton` para `Json`, `HttpLoggingInterceptor`, `OkHttpClient`, `Retrofit` y `BovApi`.
+- AuthBindingModule.kt: `@Binds` asocia la interfaz `TokenProvider` con su implementación `TokenStore` (inversión de dependencias).
 - 30 clases anotadas con `@Singleton` (repositorios, cargadores, clientes de voz, almacenes), todas con `@Inject constructor`.
 - ViewModel de pantalla con `@HiltViewModel`, obtenidos en Compose con `hiltViewModel()`.
 
@@ -639,7 +639,7 @@ abstract fun bindTokenProvider(impl: TokenStore): TokenProvider
 
 **Problema.** Cada pantalla necesita mensajes de error comprensibles en español para un usuario no técnico, sin repetir el manejo de códigos HTTP y excepciones de red.
 
-**Dónde.** [ApiResult.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/ApiResult.kt) define `apiCall` y `apiCallUnit`, las excepciones tipadas `ApiException`, `NetworkException` y `UserFacingException`, la función `errorMessageFor(code, detail)` y la extensión `Throwable.userMessage()`. Los repositorios de dominio (por ejemplo, [BusRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/bus/BusRepository.kt)) devuelven `Result<T>`.
+**Dónde.** ApiResult.kt define `apiCall` y `apiCallUnit`, las excepciones tipadas `ApiException`, `NetworkException` y `UserFacingException`, la función `errorMessageFor(code, detail)` y la extensión `Throwable.userMessage()`. Los repositorios de dominio (por ejemplo, BusRepository.kt) devuelven `Result<T>`.
 
 ```kotlin
 suspend fun <T> apiCall(block: suspend () -> Response<T>): Result<T> {
@@ -670,7 +670,7 @@ suspend fun list(): Result<List<BusSummary>> =
 
 **Problema.** El backend usa nombres en `snake_case`, fechas como texto y montos como números o cadenas; la interfaz necesita tipos de Kotlin idiomáticos (`LocalDate`, enumeraciones, `camelCase`).
 
-**Dónde.** `data/api/dto/` contiene clases `@Serializable` que reflejan el formato de transporte; los repositorios las convierten con funciones de extensión `toDomain()` o `toBusSummary()` (por ejemplo, en [CalendarRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/calendar/CalendarRepository.kt)). El `Json` compartido se configura con `ignoreUnknownKeys = true` y `explicitNulls = false`.
+**Dónde.** `data/api/dto/` contiene clases `@Serializable` que reflejan el formato de transporte; los repositorios las convierten con funciones de extensión `toDomain()` o `toBusSummary()` (por ejemplo, en CalendarRepository.kt). El `Json` compartido se configura con `ignoreUnknownKeys = true` y `explicitNulls = false`.
 
 ```kotlin
 private fun CalendarDayDto.toDomain(): CalendarDay = CalendarDay(
@@ -689,7 +689,7 @@ private fun CalendarDayDto.toDomain(): CalendarDay = CalendarDay(
 
 **Problema.** El estado de pantalla debe sobrevivir a recomposiciones y rotaciones, y los mensajes transitorios (snackbar, navegación) no deben repetirse al volver a suscribirse.
 
-**Dónde.** Patrón común en los ViewModel de `ui/`. Ejemplo: [BusesViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/buses/BusesViewModel.kt).
+**Dónde.** Patrón común en los ViewModel de `ui/`. Ejemplo: BusesViewModel.kt.
 
 ```kotlin
 private val _state = MutableStateFlow(BusesUiState())
@@ -721,7 +721,7 @@ LaunchedEffect(viewModel) {
 
 **Problema.** Cada solicitud necesita el token de acceso y, cuando este vence (8 h según el valor por defecto de `auth_access_token_minutes` en [config.py](../Backend/src/bovapp/config.py)), debe renovarse de forma transparente. Si varias solicitudes vencen a la vez, no deben lanzar varias renovaciones concurrentes.
 
-**Dónde.** [AuthInterceptor.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthInterceptor.kt) añade `Authorization: Bearer` excepto en `login-mobile` y `refresh-mobile`. [TokenAuthenticator.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenAuthenticator.kt) implementa `okhttp3.Authenticator`, que OkHttp invoca ante un 401. Ambos se encadenan en el `OkHttpClient` de `NetworkModule` (cadena de responsabilidad de OkHttp).
+**Dónde.** AuthInterceptor.kt añade `Authorization: Bearer` excepto en `login-mobile` y `refresh-mobile`. TokenAuthenticator.kt implementa `okhttp3.Authenticator`, que OkHttp invoca ante un 401. Ambos se encadenan en el `OkHttpClient` de `NetworkModule` (cadena de responsabilidad de OkHttp).
 
 ```kotlin
 synchronized(refreshLock) {
@@ -746,7 +746,7 @@ synchronized(refreshLock) {
 - Una sola renovación atiende a todas las solicitudes que esperaban; la renovación usa un `OkHttpClient` separado, sin interceptores, para evitar un bucle 401-renovación-401. Además, `responseCount(response) >= 2` corta los reintentos repetidos.
 - Se distingue un rechazo real (401 o 403 del endpoint de renovación, que cierra la sesión) de un fallo transitorio (sin señal, tiempo agotado, cualquier otro código de error o una respuesta sin cuerpo, que conserva los tokens). Tras un fallo transitorio, durante 3 s (`TRANSIENT_BACKOFF_NANOS`) no se repite la renovación con el mismo token.
 - Los WebSocket no pasan por el autenticador: `SessionRefresher` renueva el token antes de abrirlos, y el token viaja en la URL (`?token=`).
-- Arranque optimista: [AuthRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthRepository.kt) entra con el usuario en caché si `/me` tarda más de `BOOTSTRAP_WAIT_MS = 3_000` y usa `compareAndSet` sobre el `StateFlow<AuthState>` para evitar carreras entre la verificación tardía y otros cambios de estado.
+- Arranque optimista: AuthRepository.kt entra con el usuario en caché si `/me` tarda más de `BOOTSTRAP_WAIT_MS = 3_000` y usa `compareAndSet` sobre el `StateFlow<AuthState>` para evitar carreras entre la verificación tardía y otros cambios de estado.
 
 ### 5.6 Ámbitos de corrutinas que sobreviven a la pantalla
 
@@ -754,9 +754,9 @@ synchronized(refreshLock) {
 
 **Dónde.**
 
-- Singletons con ámbito propio `CoroutineScope(SupervisorJob() + Dispatchers.IO)`: `AuthRepository`, [ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt) (con un `CoroutineExceptionHandler`) y [ChatWsClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/ChatWsClient.kt).
-- `writeScope` en el `companion object` de [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt), usado por `runSurvivingClose`.
-- `withContext(NonCancellable)` en [NotificationsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/notifications/NotificationsViewModel.kt) y [ScanDetailViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/scans/ScanDetailViewModel.kt).
+- Singletons con ámbito propio `CoroutineScope(SupervisorJob() + Dispatchers.IO)`: `AuthRepository`, ScanUploader.kt (con un `CoroutineExceptionHandler`) y ChatWsClient.kt.
+- `writeScope` en el `companion object` de VoiceRecorderViewModel.kt, usado por `runSurvivingClose`.
+- `withContext(NonCancellable)` en NotificationsViewModel.kt y ScanDetailViewModel.kt.
 
 ```kotlin
 private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -774,9 +774,9 @@ private suspend fun <T> runSurvivingClose(block: suspend () -> T): T =
 **Dónde.**
 
 - **Escaneos**: `ScanUploader.saveAndUpload` guarda primero el PDF en el dispositivo y luego lo sube. `ScanDoc` tiene el estado `ScanSyncState { LOCAL, PENDING, UPLOADING, SYNCED, ERROR }`. `retryPending()` se dispara con un `ConnectivityManager.NetworkCallback` cuando una red pasa a tener internet validado (`NET_CAPABILITY_VALIDATED`); los errores que no son de red esperan `ERROR_RETRY_BACKOFF_MS = 15 * 60 * 1000L` antes de reintentarse automáticamente.
-- **Archivos remotos**: [RemoteFiles.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/files/RemoteFiles.kt) guarda en `cacheDir/remote_files/` con nombres `inv_{id}.{ext}` y `doc_{id}_{hash de updatedAt}.{ext}`: un cambio en `updatedAt` invalida la copia y, sin señal, se devuelve la última copia guardada.
-- **Biblioteca**: `LibraryOfflineCache` en [DocumentsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsViewModel.kt) conserva los datos de carpetas y documentos ya vistos (no los archivos). La copia pertenece a una sola cuenta: si entra otra cuenta en el dispositivo, se borra.
-- **Escrituras atómicas**: [ScanStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanStore.kt) escribe `index.json.tmp` y lo renombra a `index.json`; `RemoteFiles` descarga a un temporal y lo renombra al terminar.
+- **Archivos remotos**: RemoteFiles.kt guarda en `cacheDir/remote_files/` con nombres `inv_{id}.{ext}` y `doc_{id}_{hash de updatedAt}.{ext}`: un cambio en `updatedAt` invalida la copia y, sin señal, se devuelve la última copia guardada.
+- **Biblioteca**: `LibraryOfflineCache` en DocumentsViewModel.kt conserva los datos de carpetas y documentos ya vistos (no los archivos). La copia pertenece a una sola cuenta: si entra otra cuenta en el dispositivo, se borra.
+- **Escrituras atómicas**: ScanStore.kt escribe `index.json.tmp` y lo renombra a `index.json`; `RemoteFiles` descarga a un temporal y lo renombra al terminar.
 
 ```kotlin
 // ScanUploader.retryPending
@@ -809,7 +809,7 @@ private fun lockFor(id: String): Mutex = synchronized(locks) {
 
 **Problema.** Con señal débil, el servidor puede guardar un gasto pero la respuesta no llegar. Reintentar a ciegas lo duplicaría.
 
-**Dónde.** `uncertainCreates` y `mutate(...)` en [DayDetailViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/calendar/day/DayDetailViewModel.kt): si una alta falla con `NetworkException`, se registra como dudosa junto con un predicado que reconoce el movimiento nuevo; antes de reenviarla, se recarga el día para comprobar si ya existe. En escaneos, el hash SHA-256 y `GET /api/library/locate` cumplen la misma función (sección 4.16).
+**Dónde.** `uncertainCreates` y `mutate(...)` en DayDetailViewModel.kt: si una alta falla con `NetworkException`, se registra como dudosa junto con un predicado que reconoce el movimiento nuevo; antes de reenviarla, se recarga el día para comprobar si ya existe. En escaneos, el hash SHA-256 y `GET /api/library/locate` cumplen la misma función (sección 4.16).
 
 **Consecuencias.** Se evita el duplicado sin requerir claves de idempotencia en el servidor. Si no se puede comprobar (sigue sin señal), no se reenvía y se pide al usuario que revise su conexión. El mecanismo es específico de cada flujo, no una solución general.
 
@@ -817,7 +817,7 @@ private fun lockFor(id: String): Mutex = synchronized(locks) {
 
 **Problema.** Si el usuario cambia de día o de bus mientras una carga está en curso, la respuesta antigua podría sobrescribir el estado de la nueva selección.
 
-**Dónde.** Contadores `monthGeneration` y `payrollGeneration` en [DayDetailViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/calendar/day/DayDetailViewModel.kt) y `loadGeneration` en [DocumentsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsViewModel.kt); otros ViewModel cancelan el `Job` anterior.
+**Dónde.** Contadores `monthGeneration` y `payrollGeneration` en DayDetailViewModel.kt y `loadGeneration` en DocumentsViewModel.kt; otros ViewModel cancelan el `Job` anterior.
 
 ```kotlin
 val gen = ++monthGeneration
@@ -832,7 +832,7 @@ if (gen != monthGeneration || bus != busId || f != fecha) return false
 
 **Problema.** El contador de avisos no leídos debe actualizarse periódicamente, pero solo mientras alguna pantalla lo muestre.
 
-**Dónde.** [MoreViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/more/MoreViewModel.kt).
+**Dónde.** MoreViewModel.kt.
 
 ```kotlin
 private val pollTicks: Flow<Unit> = _unreadCount.subscriptionCount

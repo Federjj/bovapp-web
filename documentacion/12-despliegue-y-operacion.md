@@ -71,13 +71,13 @@ flowchart LR
 | Componente | Plataforma | Evidencia en el repositorio |
 |---|---|---|
 | API FastAPI | Railway | Comentario del [Dockerfile](../Backend/Dockerfile) sobre el plan "Railway Hobby"; comentario de [entrypoint.sh](../Backend/entrypoint.sh); sección "Notas para deploy en Railway" de [.env.example](../Backend/.env.example); URL de ejemplo `*.up.railway.app` en [apiBase.ts](../Frontend/src/lib/apiBase.ts) |
-| Dominio de la API | `api.example.com` | Destino del rewrite en [vercel.json](../Frontend/vercel.json) y constante `BASE_URL` en [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt) |
+| Dominio de la API | `api.example.com` | Destino del rewrite en [vercel.json](../Frontend/vercel.json) y constante `BASE_URL` en BovApiConfig.kt |
 | PostgreSQL | Postgres de Railway | [.env.example](../Backend/.env.example) indica mapear `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` y `PGPORT` a las variables `POSTGRES_*`; [scripts/.env.backup.example](../scripts/.env.backup.example) indica obtener la URL de conexión desde el panel de Postgres de Railway |
 | Archivos de usuario | Cloudflare R2 (recomendado) o volumen montado en `/app/data` | Sección "Fase 16" de [config.py](../Backend/src/bovapp/config.py), [object_storage.py](../Backend/src/bovapp/services/object_storage.py) y las notas de despliegue de `.env.example` |
 | Web | Vercel | [vercel.json](../Frontend/vercel.json) y comentarios de [apiBase.ts](../Frontend/src/lib/apiBase.ts) |
-| App Android | Instalación directa del APK | [build.gradle.kts](../Bovapp/app/build.gradle.kts) no define configuración de firma de release; en las salidas de build solo existe la variante debug |
+| App Android | Instalación directa del APK | build.gradle.kts no define configuración de firma de release; en las salidas de build solo existe la variante debug |
 
-El repositorio no contiene archivos de configuración de Railway (`railway.json`, `railway.toml`), `Procfile`, `nixpacks.toml` ni archivos de otras plataformas, y tampoco flujos de integración continua (no existe `.github/`). La elección de Railway se deduce de los comentarios del código y de la URL de ejemplo; la configuración del servicio (directorio raíz, uso del Dockerfile, puerto, comprobación de salud, variables, plan) reside en el panel de la plataforma. El historial de git muestra que `vercel.json` apuntó primero a la URL pública de Railway (commit `368e6fe`, 2026-06-05) y ese mismo día se cambió al dominio propio (commit `1cbf6fa`).
+El repositorio no contiene archivos de configuración de Railway (`railway.json`, `railway.toml`), `Procfile`, `nixpacks.toml` ni archivos de otras plataformas, y tampoco flujos de integración continua (no existe `.github/`). La elección de Railway se deduce de los comentarios del código y de la URL de ejemplo; la configuración del servicio (directorio raíz, uso del Dockerfile, puerto, comprobación de salud, variables, plan) reside en el panel de la plataforma. El historial de git muestra que `vercel.json` apuntó primero a la URL pública de Railway (commit `3a85271`, 2026-06-05) y ese mismo día se cambió al dominio propio (commit `74d5c71`).
 
 La documentación anterior (`ARCHITECTURE.md`, sección "13. Deployment") describe un despliegue en un servidor privado virtual con Docker y nginx; esa descripción no corresponde a la configuración actual.
 
@@ -89,7 +89,7 @@ La documentación anterior (`ARCHITECTURE.md`, sección "13. Deployment") descri
 
 El backend autentica el WebSocket aceptando, en este orden, la cabecera `Authorization: Bearer`, el parámetro `?token=` y la cookie `bov_access` ([auth.py](../Backend/src/bovapp/services/auth.py)). La web depende de la cookie. De ello se deduce un requisito de configuración que no puede verificarse desde el repositorio: para que la cookie creada a través del dominio de la web llegue a `api.example.com`, ambos dominios deben compartir el dominio padre y `AUTH_COOKIE_DOMAIN` debe apuntar a él.
 
-**Android.** Retrofit usa `BovApiConfig.BASE_URL`, fijo en el código. Las URL de WebSocket se derivan de la misma constante reemplazando `https://` por `wss://` (o `http://` por `ws://`) y agregan `?token=<jwt>` ([ChatWsClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/ChatWsClient.kt), [SttClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/SttClient.kt)). La renovación de sesión usa `api/auth/refresh-mobile`. El cliente HTTP compartido de [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt) usa 30 s de conexión y 60 s de lectura y escritura (constantes de `BovApiConfig`).
+**Android.** Retrofit usa `BovApiConfig.BASE_URL`, fijo en el código. Las URL de WebSocket se derivan de la misma constante reemplazando `https://` por `wss://` (o `http://` por `ws://`) y agregan `?token=<jwt>` (ChatWsClient.kt, SttClient.kt). La renovación de sesión usa `api/auth/refresh-mobile`. El cliente HTTP compartido de NetworkModule.kt usa 30 s de conexión y 60 s de lectura y escritura (constantes de `BovApiConfig`).
 
 **Enlaces públicos de presentaciones.** El backend devuelve `share_path = "/api/share/<token>"` ([share.py](../Backend/src/bovapp/api/share.py)) y la web compone el enlace con `window.location.origin`. El enlace público usa, por tanto, el dominio de la web y llega al backend a través del mismo rewrite.
 
@@ -197,7 +197,7 @@ Excluye de la imagen los artefactos de Python y cachés, los secretos (`.env` y 
 | Backend y base de datos | Docker con Docker Compose | [docker-compose.yml](../docker-compose.yml) |
 | Web | Node.js 18 o 20 y posteriores (requisito de Vite 5.4.21 instalado); npm | `engines` de Vite en `node_modules`; el proyecto no fija versión (no hay `.nvmrc` ni `engines` en [package.json](../Frontend/package.json)) |
 | Backend sin Docker | Python 3.12 o superior; LibreOffice con `soffice` en el `PATH`; Chromium de Playwright | `requires-python` de [pyproject.toml](../Backend/pyproject.toml); llamadas a `soffice` en los servicios de documentos |
-| Android | Android Studio o un JDK compatible; SDK de Android con API 36 | [build.gradle.kts](../Bovapp/app/build.gradle.kts), `gradle/gradle-daemon-jvm.properties` |
+| Android | Android Studio o un JDK compatible; SDK de Android con API 36 | build.gradle.kts, `gradle/gradle-daemon-jvm.properties` |
 | Funciones de IA | Claves de OpenAI, DeepSeek y ElevenLabs | [config.py](../Backend/src/bovapp/config.py) |
 
 Sin claves de IA el sistema arranca y la gestión manual (calendario, gastos, facturas sin OCR, documentos) funciona; el chat, la voz, el OCR y los insights fallarán al invocar al proveedor.
@@ -287,8 +287,8 @@ Scripts disponibles en [package.json](../Frontend/package.json): `dev` (Vite), `
 
 El proyecto Android está en `Bovapp/`. Esta carpeta está excluida del repositorio git (`/Bovapp/` en [.gitignore](../.gitignore)) y no tiene un repositorio propio, por lo que los enlaces a sus archivos solo funcionan en la copia local del autor.
 
-1. En [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt), cambiar `BASE_URL` a `"http://10.0.2.2:8000/"` (10.0.2.2 es la IP del host vista desde el emulador) y agregar temporalmente `android:usesCleartextTraffic="true"` al manifiesto, tal como indica el comentario del archivo. Las URL de WebSocket se derivan solas y también convierten `http://` en `ws://`.
-2. Para un emulador x86_64, agregar `"x86_64"` a `ndk.abiFilters` en [build.gradle.kts](../Bovapp/app/build.gradle.kts); por defecto solo se incluyen `arm64-v8a` y `armeabi-v7a`.
+1. En BovApiConfig.kt, cambiar `BASE_URL` a `"http://10.0.2.2:8000/"` (10.0.2.2 es la IP del host vista desde el emulador) y agregar temporalmente `android:usesCleartextTraffic="true"` al manifiesto, tal como indica el comentario del archivo. Las URL de WebSocket se derivan solas y también convierten `http://` en `ws://`.
+2. Para un emulador x86_64, agregar `"x86_64"` a `ndk.abiFilters` en build.gradle.kts; por defecto solo se incluyen `arm64-v8a` y `armeabi-v7a`.
 3. Para un teléfono físico en la misma red, se usa la IP local de la computadora en lugar de 10.0.2.2; el compose publica el puerto 8000 en el host.
 4. Iniciar sesión con el superadministrador creado en el paso 1 de la sección 5.2.
 5. Antes de construir un APK para producción, revertir `BASE_URL`, el atributo de tráfico en claro y, si se cambió, el filtro de ABI.
@@ -481,7 +481,7 @@ No es necesario aprovisionar Redis: aunque el compose lo levanta y `pyproject.to
 
 ### 8.3 Disparo del despliegue
 
-No existe configuración en el repositorio que describa cómo se dispara el despliegue. El remoto `origin` es un repositorio de GitHub. Lo habitual en esta combinación de plataformas es la integración con ese repositorio, de modo que un push a `main` provoca la reconstrucción del backend y de la web; hay commits que corrigen errores de `tsc -b` y uno de ellos lo indica en su mensaje (`7056f80`, "build Vercel"; `40c5f57` elimina imports sin uso), lo que es consistente con ese flujo. Esta descripción es una inferencia.
+No existe configuración en el repositorio que describa cómo se dispara el despliegue. El remoto `origin` es un repositorio de GitHub. Lo habitual en esta combinación de plataformas es la integración con ese repositorio, de modo que un push a `main` provoca la reconstrucción del backend y de la web; hay commits que corrigen errores de `tsc -b` y uno de ellos lo indica en su mensaje (`93c01ef`, "build Vercel"; `9c53361` elimina imports sin uso), lo que es consistente con ese flujo. Esta descripción es una inferencia.
 
 Una consecuencia práctica: la plataforma construye a partir de lo que está en el repositorio remoto, no del árbol de trabajo local. Todo módulo nuevo importado por código versionado debe incluirse en el mismo commit. Al redactar este documento, por ejemplo, [agent.py](../Backend/src/bovapp/services/agent.py) (modificado) importa `services/quick_completeness.py`, y los routers de facturas y biblioteca importan `services/reclassify.py`; ambos archivos aún no están versionados. Confirmar los primeros sin los segundos haría que el backend fallara al importar los módulos, después de aplicar las migraciones.
 
@@ -533,9 +533,9 @@ La exclusión de `worklets/` es necesaria porque `public/worklets/pcm-recorder-p
 | Elemento | Valor | Fuente |
 |---|---|---|
 | Gradle (wrapper) | 8.12 | `gradle/wrapper/gradle-wrapper.properties` |
-| JDK del daemon de Gradle | 21 (toolchain resuelto con foojay) | `gradle/gradle-daemon-jvm.properties`, [settings.gradle.kts](../Bovapp/settings.gradle.kts) |
-| Android Gradle Plugin / Kotlin / KSP | 8.9.1 / 2.1.20 / 2.1.20-1.0.32 | [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) |
-| `compileSdk` / `targetSdk` / `minSdk` | 36 / 36 / 26 | [build.gradle.kts](../Bovapp/app/build.gradle.kts) |
+| JDK del daemon de Gradle | 21 (toolchain resuelto con foojay) | `gradle/gradle-daemon-jvm.properties`, settings.gradle.kts |
+| Android Gradle Plugin / Kotlin / KSP | 8.9.1 / 2.1.20 / 2.1.20-1.0.32 | libs.versions.toml |
+| `compileSdk` / `targetSdk` / `minSdk` | 36 / 36 / 26 | build.gradle.kts |
 | Destino de bytecode | Java 17 | Mismo archivo |
 | `applicationId` | `com.bova.Bovapp` | Mismo archivo |
 | `versionCode` / `versionName` | 1 / "1.0" | Mismo archivo |
@@ -561,13 +561,13 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 
 No conviene ejecutar dos procesos de Gradle a la vez sobre el mismo proyecto.
 
-**Primer build con red.** Además de descargar dependencias, el script [download-tflite.gradle.kts](../Bovapp/app/download-tflite.gradle.kts), enganchado a `preBuild`, descarga el modelo `fairscan-segmentation-model.tflite` (v1.2.0) desde las releases de GitHub y lo empaqueta como asset. Ningún archivo de `app/src/main` hace referencia a ese modelo: es un resto del escáner propio que fue reemplazado por Google ML Kit Document Scanner. Lo mismo ocurre con el repositorio JitPack declarado en `settings.gradle.kts` para OpenCV. Ambos añaden peso al APK y una dependencia de red en el build sin aportar funcionalidad; su retiro se registra en [Decisiones técnicas, limitaciones y trabajo futuro](14-decisiones-y-limitaciones.md).
+**Primer build con red.** Además de descargar dependencias, el script download-tflite.gradle.kts, enganchado a `preBuild`, descarga el modelo `fairscan-segmentation-model.tflite` (v1.2.0) desde las releases de GitHub y lo empaqueta como asset. Ningún archivo de `app/src/main` hace referencia a ese modelo: es un resto del escáner propio que fue reemplazado por Google ML Kit Document Scanner. Lo mismo ocurre con el repositorio JitPack declarado en `settings.gradle.kts` para OpenCV. Ambos añaden peso al APK y una dependencia de red en el build sin aportar funcionalidad; su retiro se registra en [Decisiones técnicas, limitaciones y trabajo futuro](14-decisiones-y-limitaciones.md).
 
 ### 10.3 Firma y variantes
 
 - La variante `release` no define `signingConfig` y tiene `isMinifyEnabled = false`. Un `assembleRelease` produciría un APK sin firmar que no puede instalarse.
 - La variante que se construye e instala es `debug`, firmada con la clave de depuración que las herramientas de Android generan en cada equipo (`~/.android/debug.keystore`). En las salidas de build solo existe `app-debug.apk`.
-- Un APK debug es depurable y [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt) activa en ese caso el registro HTTP detallado en Logcat.
+- Un APK debug es depurable y NetworkModule.kt activa en ese caso el registro HTTP detallado en Logcat.
 - No se encontró configuración de publicación en Google Play.
 
 ### 10.4 Instalación
@@ -704,7 +704,7 @@ Ambas tareas capturan sus excepciones, las registran como advertencia y continú
 | Adjunto del chat | 10 MB | `services/pdf_uploads.py` |
 | Logo / hoja membretada | 2 MB / 5 MB | `api/business.py` |
 | Texto por petición de síntesis de voz | 2000 caracteres | `api/tts.py` |
-| Tiempos del cliente Android (conexión / lectura) | 30 s / 60 s | [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt) |
+| Tiempos del cliente Android (conexión / lectura) | 30 s / 60 s | BovApiConfig.kt |
 
 ### 12.5 Registros de los clientes
 
@@ -728,7 +728,7 @@ El backend es único para la web y para Android, y cada cliente se actualiza de 
 
 De ahí se desprenden dos reglas:
 
-1. **El backend se despliega antes que el APK.** Una app nueva que llama a un endpoint aún inexistente recibe el 404 genérico de FastAPI (`"Not Found"`), que la app traduce al mensaje "Esta función necesita la última versión del servidor." (`MSG_OLD_SERVER` en [ApiResult.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/ApiResult.kt)).
+1. **El backend se despliega antes que el APK.** Una app nueva que llama a un endpoint aún inexistente recibe el 404 genérico de FastAPI (`"Not Found"`), que la app traduce al mensaje "Esta función necesita la última versión del servidor." (`MSG_OLD_SERVER` en ApiResult.kt).
 2. **El backend nuevo debe seguir sirviendo al APK ya instalado.** Los cambios en la API y en el esquema deben ser aditivos: endpoints y campos nuevos sí; eliminar o renombrar campos que la app instalada usa, no, hasta que todos los teléfonos tengan la versión nueva.
 
 Para la web la regla es análoga: como es previsible que el build de la web termine antes que la imagen del backend (que instala LibreOffice y Chromium), un frontend que depende de endpoints nuevos puede quedar publicado unos minutos antes que ellos. Si el cambio lo exige, se sube primero el commit del backend, se espera a que esté en servicio y luego se sube el de la web.

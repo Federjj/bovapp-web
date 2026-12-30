@@ -14,7 +14,7 @@ Criterios aplicados:
 
 - Las versiones se tomaron de los archivos de manifiesto de cada proyecto. Cada tecnología enlaza al archivo donde se declara.
 - Las justificaciones provienen de comentarios del código, docstrings o mensajes de commit. Cuando el repositorio no documenta el motivo de una elección, solo se describe el uso observado.
-- La descripción corresponde al estado del código al 28 de septiembre de 2026 (rama `main`, último commit `2bd46bf` del 13 de septiembre de 2026, más cambios aún no confirmados en el árbol de trabajo). Ninguno de esos cambios pendientes modifica versiones de dependencias.
+- La descripción corresponde al estado del código al 28 de septiembre de 2026 (rama `main`, último commit `389b466` del 13 de septiembre de 2026, más cambios aún no confirmados en el árbol de trabajo). Ninguno de esos cambios pendientes modifica versiones de dependencias.
 - El detalle funcional de cada capa se trata en otros documentos: [Arquitectura del sistema](03-arquitectura.md), [Backend](06-backend.md), [Asistente Sia](08-asistente-sia.md), [Frontend web](09-frontend-web.md), [App Android](10-app-android.md) y [Despliegue y operación](12-despliegue-y-operacion.md).
 
 Sobre la precisión de las versiones:
@@ -23,7 +23,7 @@ Sobre la precisión de las versiones:
 |---|---|---|
 | Backend | [pyproject.toml](../Backend/pyproject.toml) declara versiones mínimas (`>=`). No existe archivo de bloqueo (`uv.lock`, `requirements.txt` ni similar). | La versión exacta instalada depende del momento en que se construye la imagen Docker. |
 | Frontend web | [package.json](../Frontend/package.json) declara rangos (`^`); [package-lock.json](../Frontend/package-lock.json) fija la versión resuelta. | Las instalaciones son reproducibles. En este documento se indican ambos valores. |
-| App Android | Catálogo [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) con versiones exactas, más CameraX fijada directamente en [app/build.gradle.kts](../Bovapp/app/build.gradle.kts). | Las versiones de las dependencias quedan fijadas; las librerías de Compose sin versión propia las resuelve el BOM. |
+| App Android | Catálogo libs.versions.toml con versiones exactas, más CameraX fijada directamente en app/build.gradle.kts. | Las versiones de las dependencias quedan fijadas; las librerías de Compose sin versión propia las resuelve el BOM. |
 
 ---
 
@@ -35,7 +35,7 @@ Sobre la precisión de las versiones:
 | Base de datos | PostgreSQL | `postgres:16-alpine` en desarrollo; la versión de producción no figura en el repositorio | [docker-compose.yml](../docker-compose.yml) |
 | Almacenamiento de archivos | Cloudflare R2 (API compatible con S3) o disco local | aioboto3 >= 13.2.0 | [object_storage.py](../Backend/src/bovapp/services/object_storage.py) |
 | Frontend web | React, TypeScript y Vite | React 18.3.1, TypeScript 5.9.3, Vite 5.4.21 (versiones resueltas) | [package.json](../Frontend/package.json), [package-lock.json](../Frontend/package-lock.json) |
-| App Android | Kotlin con Jetpack Compose | Kotlin 2.1.20, Compose BOM 2024.12.01 | [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) |
+| App Android | Kotlin con Jetpack Compose | Kotlin 2.1.20, Compose BOM 2024.12.01 | libs.versions.toml |
 | IA conversacional | OpenAI y DeepSeek | Ver sección 4 | [config.py](../Backend/src/bovapp/config.py), [agent.py](../Backend/src/bovapp/services/agent.py) |
 | Voz | ElevenLabs (STT Scribe y TTS) | `scribe_v2_realtime`, `scribe_v2`, `eleven_turbo_v2_5` | [stt.py](../Backend/src/bovapp/services/stt.py), [tts.py](../Backend/src/bovapp/services/tts.py) |
 | Hosting | Railway (backend, según comentarios del código) y Vercel (web) | No aplica | [Dockerfile](../Backend/Dockerfile), [vercel.json](../Frontend/vercel.json) |
@@ -221,7 +221,7 @@ Nota sobre `reasoning_effort`: el cliente de OpenAI aplica el valor de `OPENAI_R
 ### 4.3 Criterios de selección documentados en el código
 
 - **DeepSeek para el chat web.** El comentario de [agent.py](../Backend/src/bovapp/services/agent.py) indica: "La web sigue con DeepSeek (más barato, suficiente para chat largo)". El chat web es la vía donde se generan conversaciones extensas, reportes y presentaciones.
-- **Un modelo de OpenAI de baja latencia para la voz.** El asistente de voz de Android pasó de `gpt-4o-mini` a `gpt-5-mini` (commits `badacf3` y `1761715`, 9 de junio de 2026). El esfuerzo de razonamiento empezó en `minimal`, pasó después por `low` y `medium` para mejorar la redacción, y el commit `48c435a` (1 de septiembre de 2026) lo devolvió a `minimal`, porque con `low` o `medium` el modelo tardaba alrededor de 9 s en responder. El comentario del código registra respuestas de 0.4 a 1 s con `minimal`.
+- **Un modelo de OpenAI de baja latencia para la voz.** El asistente de voz de Android pasó de `gpt-4o-mini` a `gpt-5-mini` (commits `9d8d189` y `64931f2`, 9 de junio de 2026). El esfuerzo de razonamiento empezó en `minimal`, pasó después por `low` y `medium` para mejorar la redacción, y el commit `c4f935a` (1 de septiembre de 2026) lo devolvió a `minimal`, porque con `low` o `medium` el modelo tardaba alrededor de 9 s en responder. El comentario del código registra respuestas de 0.4 a 1 s con `minimal`.
 - **Clasificador y redactor en la web.** El clasificador produce un acuse inmediato (frame `assistant_ack`) antes de que termine el agente, y el redactor reescribe la salida técnica en lenguaje natural. En la voz ambos pasos se omiten: el comentario de [pipeline.py](../Backend/src/bovapp/services/pipeline.py) estima que saltar el clasificador ahorra una llamada de 500 a 800 ms.
 - **Visión solo cuando es necesaria.** Los XML de SUNAT se leen sin IA, y los PDF con texto usan el modelo de texto. Solo las imágenes y los PDF escaneados pasan por `gpt-4o`.
 - **ElevenLabs para voz.** Según el comentario de [config.py](../Backend/src/bovapp/config.py), `eleven_turbo_v2_5` ofrece una latencia cercana a 150 ms, buena calidad y soporte multilingüe. El mismo proveedor cubre STT y TTS.
@@ -267,7 +267,7 @@ Scripts de `package.json`: `dev` (`vite`), `build` (`tsc -b && vite build`) y `p
 | Tipografía | Inter (texto) y JetBrains Mono (montos), cargadas desde Google Fonts | Importadas en `tokens.css`. |
 | Iconos | Lucide | Mediante `lucide-react`. |
 
-La guía de diseño original (`Frontend/template/`) especifica Manrope como fuente principal. La implementación actual usa Inter, adoptada en el rediseño de la interfaz del 4 de junio de 2026 (commit `461fa5f`). Ver [Frontend web](09-frontend-web.md).
+La guía de diseño original (`Frontend/template/`) especifica Manrope como fuente principal. La implementación actual usa Inter, adoptada en el rediseño de la interfaz del 4 de junio de 2026 (commit `47276f6`). Ver [Frontend web](09-frontend-web.md).
 
 ### 5.4 APIs nativas del navegador
 
@@ -293,16 +293,16 @@ El proyecto Android está en la carpeta `Bovapp/` de la copia local del reposito
 
 | Elemento | Versión | Fuente |
 |---|---|---|
-| Kotlin (con los plugins `kotlin.android`, `kotlin.plugin.compose` y `kotlin.plugin.serialization`) | 2.1.20 | [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) |
-| Android Gradle Plugin | 8.9.1 | [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) |
-| KSP | 2.1.20-1.0.32 | [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) |
-| Gradle (wrapper) | 8.12 | [gradle-wrapper.properties](../Bovapp/gradle/wrapper/gradle-wrapper.properties) |
+| Kotlin (con los plugins `kotlin.android`, `kotlin.plugin.compose` y `kotlin.plugin.serialization`) | 2.1.20 | libs.versions.toml |
+| Android Gradle Plugin | 8.9.1 | libs.versions.toml |
+| KSP | 2.1.20-1.0.32 | libs.versions.toml |
+| Gradle (wrapper) | 8.12 | gradle-wrapper.properties |
 | JVM del daemon de Gradle | toolchain 21 | `gradle/gradle-daemon-jvm.properties` |
-| Nivel de bytecode | Java y Kotlin 17 | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
-| `compileSdk` y `targetSdk` | 36 | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
-| `minSdk` | 26 (Android 8.0) | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
-| Identificador y versión | `com.bova.Bovapp`, `versionCode 1`, `versionName "1.0"` | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
-| ABI empaquetadas | `arm64-v8a` y `armeabi-v7a` | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
+| Nivel de bytecode | Java y Kotlin 17 | app/build.gradle.kts |
+| `compileSdk` y `targetSdk` | 36 | app/build.gradle.kts |
+| `minSdk` | 26 (Android 8.0) | app/build.gradle.kts |
+| Identificador y versión | `com.bova.Bovapp`, `versionCode 1`, `versionName "1.0"` | app/build.gradle.kts |
+| ABI empaquetadas | `arm64-v8a` y `armeabi-v7a` | app/build.gradle.kts |
 
 Justificación: según el comentario de `app/build.gradle.kts`, Hilt usa KSP por ser "procesador de anotaciones moderno, sucesor de kapt". El `minSdk` se subió de 24 a 26 porque LiteRT 1.4.1 fallaba en versiones anteriores a Android 8. LiteRT ya no se usa, pero el valor se mantuvo.
 
@@ -314,7 +314,7 @@ Justificación: según el comentario de `app/build.gradle.kts`, Hilt usa KSP por
 | androidx.activity:activity-compose | 1.13.0 | `setContent` en la actividad única `MainActivity`. |
 | androidx.core:core-ktx | 1.18.0 | Extensiones de Kotlin. |
 | androidx.navigation:navigation-compose | 2.8.5 | Un `NavHost` con rutas de texto. La pantalla de inicio es el asistente de voz (`Routes.VOICE`). |
-| Hilt (`hilt-android`, `hilt-compiler` vía KSP) | 2.52 | Inyección de dependencias ([NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt), 18 ViewModels `@HiltViewModel`). |
+| Hilt (`hilt-android`, `hilt-compiler` vía KSP) | 2.52 | Inyección de dependencias (NetworkModule.kt, 18 ViewModels `@HiltViewModel`). |
 | androidx.hilt:hilt-navigation-compose | 1.2.0 | `hiltViewModel()` en los composables. |
 | Retrofit | 2.11.0 | Interfaz declarativa `BovApi` para la API REST. |
 | retrofit2-kotlinx-serialization-converter | 1.0.0 | Conversión JSON con kotlinx.serialization. |
@@ -322,7 +322,7 @@ Justificación: según el comentario de `app/build.gradle.kts`, Hilt usa KSP por
 | kotlinx-serialization-json | 1.7.3 | DTO `@Serializable`. |
 | kotlinx-coroutines-android | 1.9.0 | Concurrencia. |
 | androidx.lifecycle (viewmodel-compose, runtime-compose) | 2.8.7 | ViewModels y recolección de `StateFlow` con conciencia de ciclo de vida. |
-| androidx.security:security-crypto | 1.1.0-alpha06 | `EncryptedSharedPreferences` para los tokens JWT ([TokenStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenStore.kt)). |
+| androidx.security:security-crypto | 1.1.0-alpha06 | `EncryptedSharedPreferences` para los tokens JWT (TokenStore.kt). |
 | CameraX (core, camera2, lifecycle, view) | 1.4.0 | Cámara propia del modo Foto. |
 | Google ML Kit Document Scanner (`play-services-mlkit-document-scanner`) | 16.0.0-beta1 | Escaneo de documentos a PDF (bordes, recorte, filtros y varias páginas). |
 | Haze (`dev.chrisbanes.haze:haze`) | 1.5.4 | Vidrio esmerilado (desenfoque del fondo) en la barra de pestañas y las cabeceras flotantes; en Android 11 o anterior usa un velo casi opaco. |
@@ -335,7 +335,7 @@ Justificaciones documentadas en el código:
 - **EncryptedSharedPreferences frente a DataStore.** El comentario de `TokenStore.kt` compara las alternativas. DataStore Preferences es una API moderna, pero sin cifrado integrado (habría que combinarla con Tink o EncryptedFile). EncryptedSharedPreferences ofrece "cifrado built-in, API estable", suficiente para tokens JWT de unos 500 bytes. La clave maestra vive en el Android Keystore.
 - **ML Kit Document Scanner.** Reemplaza al escáner propio anterior (FairScan, OpenCV y LiteRT). Según el comentario del catálogo, "se baja on-demand por Play Services, así que casi no pesa en el APK".
 
-Tipografía: la app usa Plus Jakarta Sans para títulos e Inter para texto, ambas descargadas mediante Google Fonts de Play Services. Los montos usan la fuente monoespaciada del sistema, porque JetBrains Mono requeriría un archivo local ([Type.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Type.kt)). Los iconos usan Material Icons, con una tabla que traduce nombres de Lucide ([BovComponents.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/BovComponents.kt)).
+Tipografía: la app usa Plus Jakarta Sans para títulos e Inter para texto, ambas descargadas mediante Google Fonts de Play Services. Los montos usan la fuente monoespaciada del sistema, porque JetBrains Mono requeriría un archivo local (Type.kt). Los iconos usan Material Icons, con una tabla que traduce nombres de Lucide (BovComponents.kt).
 
 ### 6.4 APIs de la plataforma
 
@@ -347,7 +347,7 @@ Tipografía: la app usa Plus Jakarta Sans para títulos e Inter para texto, amba
 
 No se usan Room, WorkManager, Firebase ni librerías de carga de imágenes. La persistencia local se hace con SharedPreferences y archivos JSON.
 
-La URL del backend es una constante (`BASE_URL = "https://api.example.com/"` en [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt)), sin variantes de compilación por entorno. Los WebSocket se derivan de ella reemplazando `https://` por `wss://`.
+La URL del backend es una constante (`BASE_URL = "https://api.example.com/"` en BovApiConfig.kt), sin variantes de compilación por entorno. Los WebSocket se derivan de ella reemplazando `https://` por `wss://`.
 
 ### 6.5 Restos de etapas anteriores
 
@@ -355,8 +355,8 @@ La URL del backend es una constante (`BASE_URL = "https://api.example.com/"` en 
 |---|---|
 | `androidx.datastore:datastore-preferences` 1.1.1 | Se incluye en las dependencias, pero ningún archivo Kotlin lo importa. |
 | `androidx.appcompat` 1.6.1 | Figura en el catálogo, pero no en las dependencias. |
-| [download-tflite.gradle.kts](../Bovapp/app/download-tflite.gradle.kts) | Sigue aplicado: antes de cada construcción (`preBuild`) descarga `fairscan-segmentation-model.tflite` v1.2.0 desde GitHub si no está ya en `build/downloads/`, y lo empaqueta en el APK, aunque ningún código lo usa. |
-| Repositorio JitPack en [settings.gradle.kts](../Bovapp/settings.gradle.kts) | Justificado en su comentario por OpenCV, que ya no se usa. |
+| download-tflite.gradle.kts | Sigue aplicado: antes de cada construcción (`preBuild`) descarga `fairscan-segmentation-model.tflite` v1.2.0 desde GitHub si no está ya en `build/downloads/`, y lo empaqueta en el APK, aunque ningún código lo usa. |
+| Repositorio JitPack en settings.gradle.kts | Justificado en su comentario por OpenCV, que ya no se usa. |
 | `org.gradle.jvmargs=-Xmx4096m` en `gradle.properties` | Según su comentario, se subió de 2 GB a 4 GB por las librerías nativas de ONNX Runtime, OpenCV y LiteRT, hoy eliminadas. |
 
 Estos puntos se registran como deuda técnica en [Decisiones y limitaciones](14-decisiones-y-limitaciones.md).
@@ -373,7 +373,7 @@ Estos puntos se registran como deuda técnica en [Decisiones y limitaciones](14-
 | Caché | No hay caché externa | Redis está declarado pero no se usa (sección 3.8). |
 | Datos locales en Android | EncryptedSharedPreferences (tokens), SharedPreferences (preferencias de voz y conversación activa), JSON en `filesDir` (escaneos y copia sin conexión de la biblioteca) y `cacheDir` (archivos descargados) | No hay base de datos local. |
 
-Justificación de R2: el mensaje del commit `1a9241a` (5 de junio de 2026) indica que se eligió "porque nos da 10 gb gratis", y el docstring de [object_storage.py](../Backend/src/bovapp/services/object_storage.py) añade que no cobra tráfico de salida. El backend local se conserva para el desarrollo, que así no requiere una cuenta de Cloudflare.
+Justificación de R2: el mensaje del commit `0412be8` (5 de junio de 2026) indica que se eligió "porque nos da 10 gb gratis", y el docstring de [object_storage.py](../Backend/src/bovapp/services/object_storage.py) añade que no cobra tráfico de salida. El backend local se conserva para el desarrollo, que así no requiere una cuenta de Cloudflare.
 
 ---
 
@@ -392,7 +392,7 @@ Justificación de R2: el mensaje del commit `1a9241a` (5 de junio de 2026) indic
 | Pieza | Plataforma | Evidencia en el repositorio |
 |---|---|---|
 | Backend | Railway, contenedor construido desde `Backend/Dockerfile` | Comentarios del `Dockerfile` ("Railway Hobby"), sección "Notas para deploy en Railway" de `.env.example`, comentario de [apiBase.ts](../Frontend/src/lib/apiBase.ts) y docstring de [backup_db.ps1](../scripts/backup_db.ps1) ("Railway Postgres"). No existe archivo de configuración de Railway en el repositorio. |
-| Dominio de la API | `https://api.example.com` | [vercel.json](../Frontend/vercel.json) y [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt). |
+| Dominio de la API | `https://api.example.com` | [vercel.json](../Frontend/vercel.json) y BovApiConfig.kt. |
 | Frontend web | Vercel (build estático de Vite) | [vercel.json](../Frontend/vercel.json): rewrite de `/api/:path*` a `https://api.example.com/api/:path*` y fallback a `index.html` para las rutas de la SPA. |
 | Archivos | Cloudflare R2 (backend previsto para producción; el valor real de `STORAGE_BACKEND` no figura en el repositorio) | [object_storage.py](../Backend/src/bovapp/services/object_storage.py); `.env.example` recomienda `STORAGE_BACKEND=r2` en producción. |
 | App Android | No se encontró configuración de publicación en tienda; se infiere la instalación manual del APK | No hay configuración de firma de release (`signingConfig`) y la salida local de Gradle contiene `app-debug.apk`. |
@@ -416,7 +416,7 @@ El contenedor del backend necesita salida a Internet hacia:
 |---|---|---|
 | Backend: análisis estático | Ruff >= 0.8.0 | 100 columnas, objetivo `py312`, reglas `E`, `F`, `I`, `B`, `UP` y `SIM`. |
 | Backend: pruebas | pytest >= 8.3.0 y pytest-asyncio >= 0.24.0 | Tres archivos de prueba en `Backend/tests/`. A la fecha de redacción no están confirmados en git. |
-| Frontend: verificación | `tsc -b` en modo estricto | Se ejecuta dentro de `npm run build`. Cualquier error de tipos, incluido un import sin usar (`noUnusedLocals`), hace fallar el build; el historial registra correcciones por esa causa (commit `40c5f57`, imports sin usar, y `7056f80`, rotulado "build Vercel"). |
+| Frontend: verificación | `tsc -b` en modo estricto | Se ejecuta dentro de `npm run build`. Cualquier error de tipos, incluido un import sin usar (`noUnusedLocals`), hace fallar el build; el historial registra correcciones por esa causa (commit `9c53361`, imports sin usar, y `93c01ef`, rotulado "build Vercel"). |
 | Android: pruebas | JUnit 4.13.2 | `FoundationUtilsTest` (utilidades de montos, fechas, JSON y errores); estilo `kotlin.code.style=official`. |
 | Integración continua | Ninguna | No existe `.github/` ni otro pipeline. Los únicos controles automáticos son los fallos de construcción al desplegar: en Vercel y en el hosting del backend (Railway, según los comentarios del código). |
 | Respaldo de base de datos | `pg_dump` manual | [backup_db.ps1](../scripts/backup_db.ps1). |

@@ -154,7 +154,7 @@ Dónde aparece: [security.py](../Backend/src/bovapp/services/security.py).
 
 *Técnico.* Esquema de autorización en el que el cliente envía el token en la cabecera `Authorization: Bearer <jwt>`. Es el mecanismo de la app Android. Las peticiones autenticadas con Bearer no requieren token CSRF, porque el navegador no las adjunta de forma automática como a las cookies.
 
-Dónde aparece: [auth.py (servicio)](../Backend/src/bovapp/services/auth.py); en Android, `AuthInterceptor` y [TokenAuthenticator.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenAuthenticator.kt). Véase también: CSRF, Cookie de sesión.
+Dónde aparece: [auth.py (servicio)](../Backend/src/bovapp/services/auth.py); en Android, `AuthInterceptor` y TokenAuthenticator.kt. Véase también: CSRF, Cookie de sesión.
 
 ### Biblioteca de documentos
 
@@ -240,13 +240,13 @@ Dónde aparece: [invoice.py](../Backend/src/bovapp/models/invoice.py). Véase ta
 
 *Técnico.* Paso en el que una escritura propuesta por voz se ejecuta de verdad. Cuando el usuario toca "Listo", la app Android envía a `POST /api/voice/confirm` el nombre de la tool y los mismos argumentos del preview (posiblemente editados por el usuario); el backend acepta solo las tools que admiten dry run y las ejecuta sin pasar por el LLM.
 
-Dónde aparece: [voice.py](../Backend/src/bovapp/api/voice.py), [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt). Véase también: Dry run, Listo, Preview.
+Dónde aparece: [voice.py](../Backend/src/bovapp/api/voice.py), VoiceRecorderViewModel.kt. Véase también: Dry run, Listo, Preview.
 
 ### Conversación
 
 *Técnico.* Hilo de mensajes entre el usuario y Sia (tablas `conversations` y `messages`). El chat web y la voz de Android comparten el mismo modelo. Cada mensaje del asistente guarda en `tool_calls` las tools ejecutadas con sus argumentos y resultados. La app Android reutiliza la misma conversación de voz y la reinicia tras 6 horas sin uso.
 
-Dónde aparece: [conversation.py](../Backend/src/bovapp/models/conversation.py), [conversations.py](../Backend/src/bovapp/api/conversations.py), [VoiceConversationStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/VoiceConversationStore.kt).
+Dónde aparece: [conversation.py](../Backend/src/bovapp/models/conversation.py), [conversations.py](../Backend/src/bovapp/api/conversations.py), VoiceConversationStore.kt.
 
 ### Cookie de sesión
 
@@ -362,7 +362,7 @@ Dónde aparece: `_resolve_invoice_kind` en [invoices.py (API)](../Backend/src/bo
 
 *Técnico.* Almacenamiento cifrado de Android (biblioteca AndroidX Security). La app guarda allí los tokens y los datos del último usuario, en el archivo `bovapp_secure_prefs`, con una clave maestra protegida por el Android Keystore. Ese archivo se excluye de las copias de seguridad.
 
-Dónde aparece: [TokenStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenStore.kt). Detalle en [App Android](10-app-android.md).
+Dónde aparece: TokenStore.kt. Detalle en [App Android](10-app-android.md).
 
 ### Extracción automática de vencimiento
 
@@ -412,7 +412,7 @@ Dónde aparece: `humanize_response` en [formatter.py](../Backend/src/bovapp/serv
 
 *Técnico.* Conjunto de comportamientos de la app Android para operar con conectividad deficiente: si la validación de la sesión (`/api/auth/me`) no responde en 3 segundos, la app entra con el último usuario guardado; conserva una copia local de los metadatos de la biblioteca (`library_offline.json`) y de los archivos ya abiertos; y deja en cola los escaneos para subirlos cuando vuelva la conexión.
 
-Dónde aparece: [AuthRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthRepository.kt), `LibraryOfflineCache` en [DocumentsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsViewModel.kt), [RemoteFiles.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/files/RemoteFiles.kt) (copia en `cacheDir/remote_files/`), [ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt). Véase también: Mis escaneos.
+Dónde aparece: AuthRepository.kt, `LibraryOfflineCache` en DocumentsViewModel.kt, RemoteFiles.kt (copia en `cacheDir/remote_files/`), ScanUploader.kt. Véase también: Mis escaneos.
 
 ## G
 
@@ -452,7 +452,7 @@ Dónde aparece: [dashboard.py](../Backend/src/bovapp/api/dashboard.py). Véase t
 
 *Técnico.* Framework de inyección de dependencias de Android, basado en Dagger. La app lo usa para proveer los repositorios, los clientes de red y los ViewModel (`@HiltAndroidApp`, `@HiltViewModel`, módulo `NetworkModule`).
 
-Dónde aparece: [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt). Detalle en [App Android](10-app-android.md).
+Dónde aparece: NetworkModule.kt. Detalle en [App Android](10-app-android.md).
 
 ### Hoja membretada
 
@@ -504,7 +504,7 @@ Dónde aparece: `classify_intent` en [intent.py](../Backend/src/bovapp/services/
 
 *Técnico.* Kit declarativo de interfaz de Android con el que está construida la app, junto con Material 3 y Navigation Compose.
 
-Dónde aparece: [libs.versions.toml](../Bovapp/gradle/libs.versions.toml). Detalle en [App Android](10-app-android.md).
+Dónde aparece: libs.versions.toml. Detalle en [App Android](10-app-android.md).
 
 ### Jinja2
 
@@ -554,7 +554,7 @@ Dónde aparece: `GET /api/payroll/week` en [payroll.py (API)](../Backend/src/bov
 
 *Técnico.* Botón de la pantalla de voz de Android que confirma los previews propuestos por Sia. Al tocarlo, la app llama a `POST /api/voice/confirm` una vez por cada elemento, en secuencia; si uno falla, se detiene y retira de la tarjeta los que ya se guardaron, para que un segundo toque no los duplique. La confirmación determinista que arma el backend en el corto-circuito termina con la frase "Toca Listo para guardar.".
 
-Dónde aparece: [VoiceScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/VoiceScreen.kt), [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt). Véase también: Confirmación de voz, Tarjeta de confirmación.
+Dónde aparece: VoiceScreen.kt, VoiceRecorderViewModel.kt. Véase también: Confirmación de voz, Tarjeta de confirmación.
 
 ### LLM
 
@@ -566,7 +566,7 @@ Dónde aparece: [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py).
 
 *Técnico.* Consulta `GET /api/library/locate?sha256=...` que indica si un archivo, identificado por su SHA-256, está en Facturas o en Documentos. La app Android la usa para que la subida de escaneos sea idempotente y para reubicar archivos movidos desde otro cliente.
 
-Dónde aparece: [library.py](../Backend/src/bovapp/api/library.py), [ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt). Véase también: SHA-256, Reclasificación.
+Dónde aparece: [library.py](../Backend/src/bovapp/api/library.py), ScanUploader.kt. Véase también: SHA-256, Reclasificación.
 
 ## M
 
@@ -580,13 +580,13 @@ Dónde aparece: [manifest.json](../Backend/templates/slides/manifest.json), [pro
 
 *Técnico.* Gestor local de documentos escaneados de la app Android. Cada escaneo es un PDF guardado en el dispositivo (`filesDir/scans/`) con un tipo (`SIN_TIPO`, `FACTURA` o `DOCUMENTO`) y un estado de sincronización (`LOCAL`, `PENDING`, `UPLOADING`, `SYNCED` o `ERROR`). Los escaneos con tipo se suben solos a Facturas o a Documentos cuando hay conexión.
 
-Dónde aparece: [ScanDoc.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanDoc.kt), [ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt). Véase también: ML Kit Document Scanner, Funcionamiento sin señal.
+Dónde aparece: ScanDoc.kt, ScanUploader.kt. Véase también: ML Kit Document Scanner, Funcionamiento sin señal.
 
 ### ML Kit Document Scanner
 
 *Técnico.* Escáner de documentos de Google distribuido con Google Play Services. La app Android lo invoca en modo completo (`SCANNER_MODE_FULL`), con importación desde la galería habilitada y resultado en PDF. Reemplazó a un escáner propio que fue eliminado del proyecto.
 
-Dónde aparece: [FileSources.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/FileSources.kt). Véase también: Mis escaneos.
+Dónde aparece: FileSources.kt. Véase también: Mis escaneos.
 
 ### Modo rápido
 
@@ -769,7 +769,7 @@ Dónde aparece: [docker-compose.yml](../docker-compose.yml), [config.py](../Back
 
 *Técnico.* JWT de larga duración (`kind="refresh"`) que permite obtener un nuevo access token sin volver a ingresar la contraseña. Vence a los 7 días, o a los 30 días si el usuario marca la opción "Mantener sesión iniciada" (`remember_me`). En cada renovación se rotan ambos tokens: en la web con `POST /api/auth/refresh` (cookie) y en Android con `POST /api/auth/refresh-mobile` (cuerpo JSON). La app Android siempre solicita la duración de 30 días y renueva el token de forma automática al recibir un 401.
 
-Dónde aparece: [security.py](../Backend/src/bovapp/services/security.py), [auth.py (API)](../Backend/src/bovapp/api/auth.py), [TokenAuthenticator.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenAuthenticator.kt). Véase también: Access token.
+Dónde aparece: [security.py](../Backend/src/bovapp/services/security.py), [auth.py (API)](../Backend/src/bovapp/api/auth.py), TokenAuthenticator.kt. Véase también: Access token.
 
 ### Régimen tributario
 
@@ -787,13 +787,13 @@ Dónde aparece: `POST /api/invoices/{id}/register-as-expense` y `register-as-inc
 
 *Dominio y técnico.* División de un gasto compartido en partes iguales con exactitud de céntimos: cada bus recibe la división entera en céntimos y el residuo se asigna, un céntimo a la vez, a los primeros buses. Por ejemplo, S/ 100.00 entre 3 buses se reparte en 33.34, 33.33 y 33.33. La misma lógica existe en el backend (`_equal_split_cents`), en la web (`equalSplit`) y en Android (`Money.splitEqually`).
 
-Dónde aparece: [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), [shared.tsx (facturas)](../Frontend/src/components/invoices/shared.tsx), [Money.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/util/Money.kt). Véase también: Gasto compartido.
+Dónde aparece: [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), [shared.tsx (facturas)](../Frontend/src/components/invoices/shared.tsx), Money.kt. Véase también: Gasto compartido.
 
 ### Retrofit y OkHttp
 
 *Técnico.* Bibliotecas HTTP de la app Android. Retrofit define la interfaz `BovApi` con los endpoints del backend; OkHttp ejecuta las peticiones y aporta el interceptor que añade el token Bearer y el autenticador que renueva la sesión ante un 401.
 
-Dónde aparece: [BovApi.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApi.kt), [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt).
+Dónde aparece: BovApi.kt, NetworkModule.kt.
 
 ### Revisión técnica
 
@@ -831,7 +831,7 @@ Véase también: Duplicado, Localización por hash.
 
 *Técnico.* Nombre del asistente de inteligencia artificial de BovApp, que registra y consulta información en lenguaje natural mediante tools sobre la base de datos. En la web está disponible en la página "Asistente" (`/chat`) y en un botón flotante; en Android es la pantalla de voz, que es la pantalla de inicio de la app y también se abre con la pestaña "Hablar".
 
-Dónde aparece: [ChatPage.tsx](../Frontend/src/pages/ChatPage.tsx), [SiaFab.tsx](../Frontend/src/components/SiaFab.tsx), [VoiceScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/VoiceScreen.kt). Detalle en [Asistente Sia](08-asistente-sia.md).
+Dónde aparece: [ChatPage.tsx](../Frontend/src/pages/ChatPage.tsx), [SiaFab.tsx](../Frontend/src/components/SiaFab.tsx), VoiceScreen.kt. Detalle en [Asistente Sia](08-asistente-sia.md).
 
 ### Snapshot de inicio
 
@@ -862,7 +862,7 @@ Dónde aparece: modelos en `Backend/src/bovapp/models/`.
 - **Tiempo real:** el cliente envía audio PCM de 16 kHz por el WebSocket `/api/stt/ws`, que el backend reenvía a ElevenLabs (así la clave del proveedor no llega al cliente); se reciben transcripciones parciales y finales, y cada frase se cierra por detección de voz tras 1,2 segundos de silencio.
 - **Por lotes:** `POST /api/stt/transcribe` recibe un audio completo de hasta 5 MB; la app Android lo usa como respaldo cuando la vía en tiempo real no entregó texto.
 
-Dónde aparece: [stt.py](../Backend/src/bovapp/services/stt.py), [stt_ws.py](../Backend/src/bovapp/api/stt_ws.py), [useStt.ts](../Frontend/src/lib/useStt.ts), [SttClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/SttClient.kt). Véase también: VAD, ElevenLabs.
+Dónde aparece: [stt.py](../Backend/src/bovapp/services/stt.py), [stt_ws.py](../Backend/src/bovapp/api/stt_ws.py), [useStt.ts](../Frontend/src/lib/useStt.ts), SttClient.kt. Véase también: VAD, ElevenLabs.
 
 ### Sueldo diario
 
@@ -928,7 +928,7 @@ Dónde aparece: `_tarifa_vigente` en [calendar.py](../Backend/src/bovapp/api/cal
 
 *Técnico.* Elemento de la pantalla de voz de Android que presenta cada preview (gasto, ingreso extra, día marcado o cambio de tarifa) para su revisión antes de tocar "Listo". Permite quitar elementos, cambiar el bus o editar campos; los cambios modifican los argumentos que se envían a la confirmación.
 
-Dónde aparece: [AnswerCards.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/AnswerCards.kt), [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt). Véase también: Listo, Preview.
+Dónde aparece: AnswerCards.kt, VoiceRecorderViewModel.kt. Véase también: Listo, Preview.
 
 ### Tipo de factura
 
@@ -952,7 +952,7 @@ Dónde aparece: [agent.py](../Backend/src/bovapp/services/agent.py). Véase tamb
 
 *Técnico.* Texto a voz. El sistema usa ElevenLabs (modelo `eleven_turbo_v2_5`, salida MP3). En el chat, si el cliente lo solicita (`tts_enabled`), el audio se envía como un frame binario inmediatamente después de la respuesta de texto, a velocidad 1.2 en el modo rápido y 1.0 en la web. También existe `POST /api/tts`, limitado a 2000 caracteres. En Android la voz está desactivada por defecto, porque consume créditos del proveedor.
 
-Dónde aparece: [tts.py (servicio)](../Backend/src/bovapp/services/tts.py), [tts.py (API)](../Backend/src/bovapp/api/tts.py), [chat_ws.py](../Backend/src/bovapp/api/chat_ws.py), [VoicePreferences.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/VoicePreferences.kt). Véase también: numbers_to_spoken, humanize_for_voice.
+Dónde aparece: [tts.py (servicio)](../Backend/src/bovapp/services/tts.py), [tts.py (API)](../Backend/src/bovapp/api/tts.py), [chat_ws.py](../Backend/src/bovapp/api/chat_ws.py), VoicePreferences.kt. Véase también: numbers_to_spoken, humanize_for_voice.
 
 ## U
 
@@ -1016,7 +1016,7 @@ Dónde aparece: `Frontend/vite.config.ts`. Detalle en [Frontend web](09-frontend
 
 *Dominio.* Principio de diseño del producto: el usuario principal, el dueño de la flota, prefiere hablar a escribir, por lo que la voz es la vía principal de registro y consulta. En Android, la pantalla de voz de Sia es la primera que se muestra al abrir la app.
 
-Dónde aparece: `startDestination = Routes.VOICE` en [MainActivity.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/MainActivity.kt). Detalle en [Visión general](01-vision-general.md).
+Dónde aparece: `startDestination = Routes.VOICE` en MainActivity.kt. Detalle en [Visión general](01-vision-general.md).
 
 ### Voseo
 
@@ -1035,7 +1035,7 @@ Dónde aparece: [prompts.py](../Backend/src/bovapp/services/prompts.py) y textos
 
 La autenticación acepta, en este orden, la cabecera Bearer, el parámetro `?token=` y la cookie `bov_access`; si no hay sesión válida, la conexión se cierra con el código 1008. La app Android renueva el access token antes de abrir estos canales (`SessionRefresher`), porque el token viaja en la URL y no pasa por el renovador automático de OkHttp.
 
-Dónde aparece: [chat_ws.py](../Backend/src/bovapp/api/chat_ws.py), [stt_ws.py](../Backend/src/bovapp/api/stt_ws.py), [useChat.ts](../Frontend/src/lib/useChat.ts), [SessionRefresher.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/SessionRefresher.kt).
+Dónde aparece: [chat_ws.py](../Backend/src/bovapp/api/chat_ws.py), [stt_ws.py](../Backend/src/bovapp/api/stt_ws.py), [useChat.ts](../Frontend/src/lib/useChat.ts), SessionRefresher.kt.
 
 ## 5. Correspondencia entre la interfaz, el código y la API
 

@@ -16,7 +16,7 @@ BovApp es un sistema de información para una pequeña flota familiar de buses e
 |---|---|---|
 | Backend | Python 3.12, FastAPI, SQLAlchemy asíncrono, PostgreSQL | [Backend/](../Backend/src/bovapp/main.py) |
 | Aplicación web | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query | [Frontend/](../Frontend/src/App.tsx) |
-| App Android | Kotlin, Jetpack Compose, Hilt, Retrofit y OkHttp | [Bovapp/](../Bovapp/app/src/main/java/com/bova/Bovapp/MainActivity.kt) |
+| App Android | Kotlin, Jetpack Compose, Hilt, Retrofit y OkHttp | Bovapp/ |
 
 Sobre ellas funciona **Sia**, un asistente con inteligencia artificial que registra y consulta información en lenguaje natural: por texto en la web y por voz en Android, donde los gastos, ingresos extra, días trabajados y cambios de tarifa se confirman con el botón "Listo" antes de guardarse.
 
@@ -95,7 +95,7 @@ Estas cifras se repiten en varios documentos y se verificaron contra el código 
 
 | Aspecto | Valor |
 |---|---|
-| Historial de git | 93 commits en la rama `main`, del 16 de mayo al 13 de septiembre de 2026; último commit `2bd46bf` |
+| Historial de git | 93 commits en la rama `main`, del 16 de mayo al 13 de septiembre de 2026; último commit `389b466` |
 | Backend | 114 archivos Python en `Backend/src/` (unas 33 300 líneas); 27 routers bajo `/api` más `GET /health` |
 | API | 134 endpoints HTTP y 2 WebSocket (`/api/chat/ws` y `/api/stt/ws`) |
 | Base de datos | 22 tablas y 21 migraciones de Alembic en cadena lineal (cabeza `e8c2f4a6b971`) |
@@ -141,7 +141,7 @@ Los valores de configuración de producción (modelos efectivos, backend de alma
 
 ## 8. Relación con la documentación anterior
 
-El archivo [ARCHITECTURE.md](../ARCHITECTURE.md) de la raíz del repositorio es la versión anterior de la documentación técnica. Se creó en junio de 2026 (commit `8c7491b`, del 2 de junio), no tiene commits posteriores y en el área de trabajo solo tiene correcciones de voseo. Describe un estado del sistema que ya cambió: menciona Whisper para la transcripción (hoy se usa ElevenLabs Scribe), 14 migraciones (hoy son 20) y un despliegue en un servidor privado virtual (VPS) con Docker; trata la app Android solo como trabajo futuro y no cubre el modo rápido de voz, la liquidación del chofer ni los enlaces públicos de presentaciones.
+El archivo [ARCHITECTURE.md](../ARCHITECTURE.md) de la raíz del repositorio es la versión anterior de la documentación técnica. Se creó en junio de 2026 (commit `e2ceca5`, del 2 de junio), no tiene commits posteriores y en el área de trabajo solo tiene correcciones de voseo. Describe un estado del sistema que ya cambió: menciona Whisper para la transcripción (hoy se usa ElevenLabs Scribe), 14 migraciones (hoy son 20) y un despliegue en un servidor privado virtual (VPS) con Docker; trata la app Android solo como trabajo futuro y no cubre el modo rápido de voz, la liquidación del chofer ni los enlaces públicos de presentaciones.
 
 **Esta carpeta reemplaza a `ARCHITECTURE.md`.** Ante cualquier diferencia entre ambos, vale lo descrito aquí. Las diferencias concretas se registran en [Decisiones técnicas, limitaciones y trabajo futuro](14-decisiones-y-limitaciones.md) (limitación L-27) y, para la web, en la sección 19 de [Documentación técnica del frontend web](09-frontend-web.md). El README del design system ([Frontend/template/README.md](../Frontend/template/README.md)) sigue siendo la referencia de las reglas visuales, con las divergencias frente a la interfaz actual que registra la sección 15.8 de [Documentación técnica del frontend web](09-frontend-web.md).
 

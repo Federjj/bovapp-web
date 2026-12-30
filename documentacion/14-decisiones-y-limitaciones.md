@@ -35,11 +35,11 @@ Cuando un dato no pudo confirmarse en el código, se declara de forma explícita
   - **En desarrollo**: existe solo en el área de trabajo, sin commit.
   - **Reemplazada**: sustituida por otra decisión posterior.
   - **Abierta**: comportamiento actual reconocido como provisional, a la espera de una decisión de producto.
-- Los commits se citan por su hash corto (por ejemplo, `0f0d478`).
+- Los commits se citan por su hash corto (por ejemplo, `e48ac10`).
 
 ### 1.3 Estado del código documentado
 
-El último commit del repositorio es `2bd46bf`, del 13 de septiembre de 2026. Al cierre de este documento, el área de trabajo contiene cambios sin confirmar: 46 archivos modificados y tres rutas de código nuevas sin seguimiento ([quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py), [reclassify.py](../Backend/src/bovapp/services/reclassify.py) y la carpeta `Backend/tests/`), además de la propia carpeta `documentacion/`. Las decisiones que dependen de esos cambios se marcan como "en desarrollo". El 7 de octubre de 2026 se agregó, también sin confirmar en git, el generador de preliminares de factura (DT-32). Qué versión está desplegada en producción no puede verificarse desde el repositorio.
+El último commit del repositorio es `389b466`, del 13 de septiembre de 2026. Al cierre de este documento, el área de trabajo contiene cambios sin confirmar: 46 archivos modificados y tres rutas de código nuevas sin seguimiento ([quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py), [reclassify.py](../Backend/src/bovapp/services/reclassify.py) y la carpeta `Backend/tests/`), además de la propia carpeta `documentacion/`. Las decisiones que dependen de esos cambios se marcan como "en desarrollo". El 7 de octubre de 2026 se agregó, también sin confirmar en git, el generador de preliminares de factura (DT-32). Qué versión está desplegada en producción no puede verificarse desde el repositorio.
 
 La aplicación Android, en la carpeta `Bovapp/`, está excluida del control de versiones (regla `/Bovapp/` en [.gitignore](../.gitignore)) y no tiene repositorio propio. Sus enlaces en este documento funcionan solo en la copia local del proyecto, y su cronología no puede reconstruirse con git.
 
@@ -51,7 +51,7 @@ La aplicación Android, en la carpeta `Bovapp/`, está excluida del control de v
 
 | Dato | Valor |
 |---|---|
-| Rango de fechas | 16 de mayo de 2026 (`29777c5`, "primer commit") a 13 de septiembre de 2026 (`2bd46bf`) |
+| Rango de fechas | 16 de mayo de 2026 (`a1f37ae`, "primer commit") a 13 de septiembre de 2026 (`389b466`) |
 | Número de commits | 93 |
 | Ramas y etiquetas | Una sola rama (`main`); sin etiquetas de versión |
 | Autoría | Un único autor |
@@ -74,18 +74,18 @@ Las fases siguientes agrupan los commits por tema y fecha. Son una reconstrucci�
 
 | Fase | Fechas | Commits representativos | Contenido |
 |---|---|---|---|
-| A. Fundación | 16 y 17 de mayo | `29777c5`, `f0c6938` | Backend FastAPI con buses, tarifas, registros diarios, gastos, calendario, notas mensuales y dashboard; migración inicial; frontend Vite y React; design system completo en `Frontend/template/`; informe Excel sobre la plantilla del propietario; ingresos extra |
-| B. Asistente, autenticación y documentos generados | 18 al 21 de mayo | `7009406`, `1a39a8f`, `d91a517`, `fda30db`, `7c8e5ae` | Pipeline de chat intención, agente y redacción; WebSocket de chat; síntesis de voz; transcripción con ElevenLabs; autenticación con usuarios y perfil de empresa; motor de presentaciones; documentos sobre hoja membretada; adjuntos en el chat |
-| C. Facturas y gastos compartidos | 28 y 29 de mayo | `cee4caf`, `3bc39b2`, `cd9d2cf`, `fa7e663`, `b7a51e1` | Lectura de comprobantes con OCR y visión; gastos compartidos entre buses; vínculo entre factura y movimiento; cambio de modelo de OpenAI a `gpt-5.4-mini` |
-| D. Biblioteca y avisos | 29 y 30 de mayo | `1edc4f6`, `1a3a047`, `0631f1e`, `bb6c6f0`, `9cd28aa` | Biblioteca de documentos con carpetas; vista previa con LibreOffice; herramientas de biblioteca para Sia; avisos de vencimiento y extracción automática de la fecha |
-| E. Insights y primera documentación | 2 de junio | `8c7491b` | Insights del dashboard generados por modelo de lenguaje ([dashboard_insights.py](../Backend/src/bovapp/services/dashboard_insights.py)); creación de `ARCHITECTURE.md` |
-| F. Rediseño de la interfaz | 4 y 5 de junio | `461fa5f`, `a8979ea`, `b82e648`, `eae9a49` | Rediseño completo con modo oscuro y tipografía Inter; diseño adaptable; caché de insights; primera eliminación de voseo |
-| G. Paso a producción | 5 de junio | `1a9241a`, `368e6fe`, `e3420c0`, `1cbf6fa`, `cbd92d1` | Imagen Docker de producción con `entrypoint.sh`; almacenamiento local o en Cloudflare R2; configuración de Vercel |
-| H. Backend para Android y modo de voz | 6 al 10 de junio | `0f44cdb`, `1972521`, `435af3a`, `badacf3`, `1761715`, `d96c455`, `32ff4f3` | Autenticación Bearer para móvil; `GET /api/home/snapshot`; transcripción por lotes; asistente rápido con previsualización y confirmación; síntesis de voz en el modo de voz de Android; lectura natural de números |
-| I. Calendario y tarifas | 17 de junio al 12 de julio | `8587c03`, `64b04b9`, `f47fd4f`, `76d92d5`, `da35972` | Tarifa editable por día; filas de ajuste en el Excel; color por bus; tarifa del mes explícita; tablas en las respuestas de Sia |
-| J. Sueldo del chofer | 2 al 11 de agosto | `0f0d478`, `763cd1e`, `317c7c9`, `66988c6` | Liquidación semanal; categoría `adelanto_sueldo`; marcas en el calendario; cambio del modelo de DeepSeek por defecto |
-| K. Latencia del modo de voz | 24 de agosto al 1 de septiembre | `d6e0764`, `a6d9317`, `df617cd`, `48c435a`, `77aca7d`, `92876c4`, `4536bbf` | Flota inyectada en el prompt; confirmación sintetizada sin segunda llamada; razonamiento mínimo; menos herramientas en voz; `tool_choice="required"` en la primera ronda |
-| L. Robustez, avisos y enlaces públicos | 6 al 13 de septiembre | `5013bda`, `d3e3470`, `ea84d06`, `b84e240`, `573832c`, `6725617`, `2bd46bf` | Eliminación total del voseo; reintentos ante fallos transitorios; `Content-Disposition` seguro; aviso de vencimiento a 45 días; enlaces públicos de presentaciones |
+| A. Fundación | 16 y 17 de mayo | `a1f37ae`, `d3cda68` | Backend FastAPI con buses, tarifas, registros diarios, gastos, calendario, notas mensuales y dashboard; migración inicial; frontend Vite y React; design system completo en `Frontend/template/`; informe Excel sobre la plantilla del propietario; ingresos extra |
+| B. Asistente, autenticación y documentos generados | 18 al 21 de mayo | `d19bf3b`, `809f1ef`, `5805d9e`, `1588129`, `a8944e7` | Pipeline de chat intención, agente y redacción; WebSocket de chat; síntesis de voz; transcripción con ElevenLabs; autenticación con usuarios y perfil de empresa; motor de presentaciones; documentos sobre hoja membretada; adjuntos en el chat |
+| C. Facturas y gastos compartidos | 28 y 29 de mayo | `f4fad89`, `82c9dba`, `5d10ade`, `b408c53`, `410431c` | Lectura de comprobantes con OCR y visión; gastos compartidos entre buses; vínculo entre factura y movimiento; cambio de modelo de OpenAI a `gpt-5.4-mini` |
+| D. Biblioteca y avisos | 29 y 30 de mayo | `bce179f`, `b62bc2a`, `03c456e`, `e83aca4`, `4538e6a` | Biblioteca de documentos con carpetas; vista previa con LibreOffice; herramientas de biblioteca para Sia; avisos de vencimiento y extracción automática de la fecha |
+| E. Insights y primera documentación | 2 de junio | `e2ceca5` | Insights del dashboard generados por modelo de lenguaje ([dashboard_insights.py](../Backend/src/bovapp/services/dashboard_insights.py)); creación de `ARCHITECTURE.md` |
+| F. Rediseño de la interfaz | 4 y 5 de junio | `47276f6`, `2a7771b`, `48749b0`, `3adda8c` | Rediseño completo con modo oscuro y tipografía Inter; diseño adaptable; caché de insights; primera eliminación de voseo |
+| G. Paso a producción | 5 de junio | `0412be8`, `3a85271`, `a424249`, `74d5c71`, `c65e676` | Imagen Docker de producción con `entrypoint.sh`; almacenamiento local o en Cloudflare R2; configuración de Vercel |
+| H. Backend para Android y modo de voz | 6 al 10 de junio | `3d63eb1`, `d1f26c1`, `814100e`, `9d8d189`, `64931f2`, `6a9ca48`, `0006cac` | Autenticación Bearer para móvil; `GET /api/home/snapshot`; transcripción por lotes; asistente rápido con previsualización y confirmación; síntesis de voz en el modo de voz de Android; lectura natural de números |
+| I. Calendario y tarifas | 17 de junio al 12 de julio | `f0db18c`, `15e4b5d`, `29ae6f5`, `1cf20e1`, `c7b19aa` | Tarifa editable por día; filas de ajuste en el Excel; color por bus; tarifa del mes explícita; tablas en las respuestas de Sia |
+| J. Sueldo del chofer | 2 al 11 de agosto | `e48ac10`, `64f5575`, `55d09e7`, `a1c609a` | Liquidación semanal; categoría `adelanto_sueldo`; marcas en el calendario; cambio del modelo de DeepSeek por defecto |
+| K. Latencia del modo de voz | 24 de agosto al 1 de septiembre | `98a384a`, `b32dede`, `ec23b71`, `c4f935a`, `b170ae9`, `8967b7a`, `335feee` | Flota inyectada en el prompt; confirmación sintetizada sin segunda llamada; razonamiento mínimo; menos herramientas en voz; `tool_choice="required"` en la primera ronda |
+| L. Robustez, avisos y enlaces públicos | 6 al 13 de septiembre | `c3ecfcb`, `1e696a4`, `35bdf4b`, `d9396e4`, `8a5e030`, `8e0caaa`, `389b466` | Eliminación total del voseo; reintentos ante fallos transitorios; `Content-Disposition` seguro; aviso de vencimiento a 45 días; enlaces públicos de presentaciones |
 | M. Trabajo en desarrollo | Posterior al 13 de septiembre, sin commit | Sin commit | Verificación de completitud en voz; reclasificación entre Facturas y Documentos; fecha de Lima en todo el backend; primeras pruebas con pytest (ver 2.5) |
 
 ### 2.3 Diagrama de la cronología
@@ -127,7 +127,7 @@ Los comentarios del código usan una numeración propia de fases, heredada del p
 | 16 | Almacenamiento de objetos | [object_storage.py](../Backend/src/bovapp/services/object_storage.py) |
 | 17 | Endpoints para la app Android | [api/auth.py](../Backend/src/bovapp/api/auth.py) |
 
-La app Android usa otra nomenclatura en sus comentarios y scripts de compilación (B2.1, B3.A.x, B4.A, entre otras), sin fechas asociadas; algunos mensajes de commit del backend la citan (por ejemplo, B4.A.2 en `1972521`).
+La app Android usa otra nomenclatura en sus comentarios y scripts de compilación (B2.1, B3.A.x, B4.A, entre otras), sin fechas asociadas; algunos mensajes de commit del backend la citan (por ejemplo, B4.A.2 en `d1f26c1`).
 
 ### 2.5 Trabajo no confirmado en git
 
@@ -141,7 +141,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 | Avisos descartados que no se recrean salvo edición posterior del documento o cambio del tipo de aviso | [notifications_scheduler.py](../Backend/src/bovapp/services/notifications_scheduler.py) |
 | Extracción de vencimiento que no sobrescribe una fecha puesta a mano | `UPDATE` condicionado a `fecha_vencimiento IS NULL` en [document_expiry_extractor.py](../Backend/src/bovapp/services/document_expiry_extractor.py) |
 | Conteo correcto de gastos compartidos en consultas | `count(distinct expense_id)` en [expense_queries.py](../Backend/src/bovapp/services/expense_queries.py) |
-| Normalización de categorías y validación de montos en herramientas de Sia | `_CATEGORY_SYNONYMS` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py); el rechazo de montos no positivos, que en `2bd46bf` cubría solo los gastos, se extiende a ingresos extra, tarifas y partes de gastos compartidos |
+| Normalización de categorías y validación de montos en herramientas de Sia | `_CATEGORY_SYNONYMS` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py); el rechazo de montos no positivos, que en `389b466` cubría solo los gastos, se extiende a ingresos extra, tarifas y partes de gastos compartidos |
 | Liquidación que respeta un sueldo configurado en cero | comparación `is None` en [payroll.py](../Backend/src/bovapp/services/payroll.py) |
 | Primeras pruebas automatizadas del backend | 63 pruebas en `Backend/tests/` (ver [Pruebas y calidad](13-pruebas-y-calidad.md)) |
 | Generador de preliminares de factura (7 de octubre de 2026) | [services/preliminares/](../Backend/src/bovapp/services/preliminares/), [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py), [api/preliminares.py](../Backend/src/bovapp/api/preliminares.py), la herramienta `generar_preliminar_factura`, la migración `b6d4f2a8c913` y 457 pruebas (DT-32) |
@@ -151,8 +151,8 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 - **Iterativo y guiado por el uso real.** Varias decisiones responden a fallos observados en uso. El caso más documentado es el de [quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py), cuyo docstring registra que el 27 de septiembre de 2026 una orden con dos gastos registró solo el primero.
 - **Motivos escritos en el código.** Los docstrings y comentarios explican las decisiones con más detalle que los mensajes de commit, que son breves en los primeros meses.
 - **Prioridad a la latencia percibida en voz.** Ocho commits del 1 de septiembre de 2026 se dedican a reducir el tiempo de respuesta del asistente por voz o a corregir su comportamiento.
-- **Corrección lingüística recurrente.** El voseo se corrigió en cuatro commits (`eae9a49`, `eabeb65`, `5013bda` y `2bd46bf`), más correcciones adicionales en el área de trabajo.
-- **Documentación previa congelada.** `ARCHITECTURE.md` se escribió al cierre de la fase 10 (2 de junio, `8c7491b`) y no tiene commits posteriores; en el área de trabajo solo recibió correcciones de voseo. Este conjunto de documentos la reemplaza.
+- **Corrección lingüística recurrente.** El voseo se corrigió en cuatro commits (`3adda8c`, `219e208`, `c3ecfcb` y `389b466`), más correcciones adicionales en el área de trabajo.
+- **Documentación previa congelada.** `ARCHITECTURE.md` se escribió al cierre de la fase 10 (2 de junio, `e2ceca5`) y no tiene commits posteriores; en el área de trabajo solo recibió correcciones de voseo. Este conjunto de documentos la reemplaza.
 
 ---
 
@@ -199,7 +199,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 
 #### DT-01. Backend único asíncrono para web y Android
 
-- **Fecha y evidencia:** 2026-05-16 (`29777c5`); endpoints móviles desde 2026-06-06 (`0f44cdb`). [pyproject.toml](../Backend/pyproject.toml), [main.py](../Backend/src/bovapp/main.py).
+- **Fecha y evidencia:** 2026-05-16 (`a1f37ae`); endpoints móviles desde 2026-06-06 (`3d63eb1`). [pyproject.toml](../Backend/pyproject.toml), [main.py](../Backend/src/bovapp/main.py).
 - **Estado:** vigente.
 
 **Contexto.** El sistema tiene dos clientes, la web y la app Android, que operan sobre las mismas reglas de negocio (tarifas, gastos compartidos, sueldo del chofer, avisos). El proyecto lo desarrolla una sola persona.
@@ -210,7 +210,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 
 #### DT-02. Design system definido antes del código
 
-- **Fecha y evidencia:** 2026-05-16. El primer commit (`29777c5`) ya incluye los 39 archivos de [Frontend/template/](../Frontend/template/README.md).
+- **Fecha y evidencia:** 2026-05-16. El primer commit (`a1f37ae`) ya incluye los 39 archivos de [Frontend/template/](../Frontend/template/README.md).
 - **Estado:** vigente como referencia, con divergencias posteriores (DT-28).
 
 **Contexto.** El usuario final es el propietario de la flota, una persona mayor que prefiere hablar a escribir.
@@ -221,7 +221,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 
 #### DT-03. Aislamiento por `user_id` con usuario por defecto de transición
 
-- **Fecha y evidencia:** 2026-05-21, commit `1a39a8f`, con las migraciones `7f4b9c2d5e80` y `a3c8e1d6f209` (fechadas el 19 de mayo). [models/user.py](../Backend/src/bovapp/models/user.py), [services/auth.py](../Backend/src/bovapp/services/auth.py).
+- **Fecha y evidencia:** 2026-05-21, commit `809f1ef`, con las migraciones `7f4b9c2d5e80` y `a3c8e1d6f209` (fechadas el 19 de mayo). [models/user.py](../Backend/src/bovapp/models/user.py), [services/auth.py](../Backend/src/bovapp/services/auth.py).
 - **Estado:** vigente.
 
 **Contexto.** La primera versión del sistema no tenía usuarios. Al incorporar autenticación había que conservar los datos existentes.
@@ -232,7 +232,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 
 #### DT-04. Informe Excel sobre la plantilla real del propietario
 
-- **Fecha y evidencia:** 2026-05-17 (`f0c6938`); filas de ajuste por tarifa desde 2026-06-24 (`64b04b9`). [excel_report.py](../Backend/src/bovapp/services/excel_report.py), plantilla `Backend/templates/reporte_template.xlsm`.
+- **Fecha y evidencia:** 2026-05-17 (`d3cda68`); filas de ajuste por tarifa desde 2026-06-24 (`15e4b5d`). [excel_report.py](../Backend/src/bovapp/services/excel_report.py), plantilla `Backend/templates/reporte_template.xlsm`.
 - **Estado:** vigente.
 
 **Contexto.** El propietario llevaba su control anual en un libro Excel con macros y fórmulas propias. El sistema debía entregar un resultado que el propietario reconociera.
@@ -243,7 +243,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 
 #### DT-05. Gastos compartidos con tabla puente y alcance
 
-- **Fecha y evidencia:** 2026-05-29, migración `e1a2b3c4d5f6` (commit `3bc39b2`). [models/expense.py](../Backend/src/bovapp/models/expense.py), [expense_queries.py](../Backend/src/bovapp/services/expense_queries.py).
+- **Fecha y evidencia:** 2026-05-29, migración `e1a2b3c4d5f6` (commit `82c9dba`). [models/expense.py](../Backend/src/bovapp/models/expense.py), [expense_queries.py](../Backend/src/bovapp/services/expense_queries.py).
 - **Estado:** vigente con cambios en desarrollo.
 
 **Contexto.** Hay comprobantes que cubren varios buses y gastos administrativos que no pertenecen a ninguno.
@@ -254,7 +254,7 @@ El área de trabajo contiene un bloque de cambios coherente que aún no tiene co
 
 #### DT-06. Tarifa del mes explícita y preservación de tarifas de un día
 
-- **Fecha y evidencia:** tarifa editable por día el 2026-06-17 (`8587c03`); tarifa del mes el 2026-07-12 (`76d92d5`, migración `d4a6f8b1c209`); corrección de duplicados el 2026-08-11 (`317c7c9`). [schemas/tarifa.py](../Backend/src/bovapp/schemas/tarifa.py), [api/tarifas.py](../Backend/src/bovapp/api/tarifas.py), [excel_report.py](../Backend/src/bovapp/services/excel_report.py).
+- **Fecha y evidencia:** tarifa editable por día el 2026-06-17 (`f0db18c`); tarifa del mes el 2026-07-12 (`1cf20e1`, migración `d4a6f8b1c209`); corrección de duplicados el 2026-08-11 (`55d09e7`). [schemas/tarifa.py](../Backend/src/bovapp/schemas/tarifa.py), [api/tarifas.py](../Backend/src/bovapp/api/tarifas.py), [excel_report.py](../Backend/src/bovapp/services/excel_report.py).
 - **Estado:** vigente.
 
 **Contexto.** Las tarifas tienen vigencia por rango de fechas, y un día puntual puede cobrarse distinto (media jornada, día especial). Un cambio de tarifa de rango amplio pisaba los días ajustados a mano. Además, el precio base del mes en el Excel se calculaba con heurísticas que no coincidían con lo que el propietario esperaba.
@@ -273,7 +273,7 @@ El docstring de `_compute_month_tarifa_ajustes` en `excel_report.py` registra la
 
 #### DT-07. Sueldo del chofer calculado al vuelo
 
-- **Fecha y evidencia:** 2026-08-02 (`0f0d478`, migraciones `e5b1c8d2a7f3` y `f6c2d9e3b8a4`). [payroll.py](../Backend/src/bovapp/services/payroll.py).
+- **Fecha y evidencia:** 2026-08-02 (`e48ac10`, migraciones `e5b1c8d2a7f3` y `f6c2d9e3b8a4`). [payroll.py](../Backend/src/bovapp/services/payroll.py).
 - **Estado:** vigente con cambios en desarrollo.
 
 **Contexto.** El chofer se liquida cada sábado según los días trabajados, los viajes internos y los adelantos recibidos.
@@ -284,12 +284,12 @@ El docstring de `_compute_month_tarifa_ajustes` en `excel_report.py` registra la
 
 #### DT-08. Fecha de negocio en zona `America/Lima`
 
-- **Fecha y evidencia:** funciones de zona horaria desde 2026-05-18 (`7009406`); extensión a todo el backend sin commit. [timezone.py](../Backend/src/bovapp/services/timezone.py).
+- **Fecha y evidencia:** funciones de zona horaria desde 2026-05-18 (`d19bf3b`); extensión a todo el backend sin commit. [timezone.py](../Backend/src/bovapp/services/timezone.py).
 - **Estado:** vigente con cambios en desarrollo.
 
 **Contexto.** El contenedor corre en UTC y el negocio opera en Lima (UTC-5). Con `date.today()`, "hoy" cambiaba cinco horas antes de lo esperado.
 
-**Decisión.** Usar `today_lima()` y `now_lima()`, basadas en `ZoneInfo("America/Lima")`, en todo cálculo de fecha de negocio. Ambas funciones existen desde `7009406` y en el código confirmado se usaban solo en el pipeline del chat, en los prompts (mediante `date_context`) y en una herramienta de Sia. En el área de trabajo se sustituyeron los 14 usos restantes de `date.today()` en dashboard, reportes, tarifas, biblioteca, avisos, extractor de vencimientos, insights y herramientas de Sia; no queda ninguno en `Backend/src/` fuera del docstring de `timezone.py`.
+**Decisión.** Usar `today_lima()` y `now_lima()`, basadas en `ZoneInfo("America/Lima")`, en todo cálculo de fecha de negocio. Ambas funciones existen desde `d19bf3b` y en el código confirmado se usaban solo en el pipeline del chat, en los prompts (mediante `date_context`) y en una herramienta de Sia. En el área de trabajo se sustituyeron los 14 usos restantes de `date.today()` en dashboard, reportes, tarifas, biblioteca, avisos, extractor de vencimientos, insights y herramientas de Sia; no queda ninguno en `Backend/src/` fuera del docstring de `timezone.py`.
 
 **Consecuencias.** El comportamiento no depende de la zona del servidor. Ejecutar el backend fuera de Docker en Windows requiere el paquete `tzdata`, que no está en las dependencias (ver [Despliegue y operación](12-despliegue-y-operacion.md)).
 
@@ -299,7 +299,7 @@ El funcionamiento detallado del asistente se describe en [Asistente Sia](08-asis
 
 #### DT-09. Pipeline de tres etapas con modelos por tarea
 
-- **Fecha y evidencia:** 2026-05-18 (`7009406`). [pipeline.py](../Backend/src/bovapp/services/pipeline.py), [agent.py](../Backend/src/bovapp/services/agent.py), [config.py](../Backend/src/bovapp/config.py).
+- **Fecha y evidencia:** 2026-05-18 (`d19bf3b`). [pipeline.py](../Backend/src/bovapp/services/pipeline.py), [agent.py](../Backend/src/bovapp/services/agent.py), [config.py](../Backend/src/bovapp/config.py).
 - **Estado:** vigente.
 
 **Contexto.** Una respuesta con herramientas puede tardar varios segundos, y el usuario necesita saber que fue entendido.
@@ -310,7 +310,7 @@ El funcionamiento detallado del asistente se describe en [Asistente Sia](08-asis
 
 #### DT-10. Chat sobre WebSocket con audio en el mismo canal
 
-- **Fecha y evidencia:** 2026-05-18 (`7009406`); audio en el mismo canal desde 2026-05-21 (`1a39a8f`), ajustado para Android el 2026-06-09 (`d96c455`, `bb2d7f6`) y con velocidad diferenciada desde 2026-06-10 (`5c3b03f`). [api/chat_ws.py](../Backend/src/bovapp/api/chat_ws.py).
+- **Fecha y evidencia:** 2026-05-18 (`d19bf3b`); audio en el mismo canal desde 2026-05-21 (`809f1ef`), ajustado para Android el 2026-06-09 (`6a9ca48`, `2c5ebba`) y con velocidad diferenciada desde 2026-06-10 (`3e225b6`). [api/chat_ws.py](../Backend/src/bovapp/api/chat_ws.py).
 - **Estado:** vigente.
 
 **Contexto.** Un turno produce varios eventos: acuse, cada herramienta ejecutada, respuesta y, opcionalmente, audio.
@@ -321,7 +321,7 @@ El funcionamiento detallado del asistente se describe en [Asistente Sia](08-asis
 
 #### DT-11. Transcripción con ElevenLabs Scribe mediante proxy propio
 
-- **Fecha y evidencia:** tiempo real desde 2026-05-21 (`1a39a8f`); modo por lotes desde 2026-06-09 (`435af3a`). [stt.py](../Backend/src/bovapp/services/stt.py), [api/stt_ws.py](../Backend/src/bovapp/api/stt_ws.py).
+- **Fecha y evidencia:** tiempo real desde 2026-05-21 (`809f1ef`); modo por lotes desde 2026-06-09 (`814100e`). [stt.py](../Backend/src/bovapp/services/stt.py), [api/stt_ws.py](../Backend/src/bovapp/api/stt_ws.py).
 - **Estado:** vigente.
 
 **Contexto.** El plan original y la documentación previa preveían Whisper de OpenAI ([ARCHITECTURE.md](../ARCHITECTURE.md) y el README del design system). En el historial de git no aparece ninguna implementación con Whisper: el código usó ElevenLabs desde su primera versión.
@@ -337,23 +337,23 @@ El funcionamiento detallado del asistente se describe en [Asistente Sia](08-asis
 
 | Fecha | Commit | Componente | Cambio |
 |---|---|---|---|
-| 2026-05-21 | `1a39a8f` | Agente web (DeepSeek) | `deepseek-chat` a `deepseek-reasoner` |
-| 2026-05-29 | `fa7e663` | Intención, redacción y otras tareas de OpenAI | `gpt-4o-mini` a `gpt-5.4-mini`, con `openai_reasoning_effort="high"` |
-| 2026-06-09 | `badacf3` | Agente de voz | Se introduce `gpt-4o-mini` en lugar de DeepSeek |
-| 2026-06-09 | `1761715` | Agente de voz | `gpt-4o-mini` a `gpt-5-mini`, razonamiento `minimal` |
-| 2026-06-09 | `ea471b3` | Agente de voz | Razonamiento `minimal` a `low` |
-| 2026-06-10 | `881dccc` | Agente de voz | Razonamiento `low` a `medium` |
-| 2026-08-02 | `0f0d478` | Agente web (DeepSeek) | `deepseek-reasoner` a `deepseek-v4-pro`; el commit no declara el motivo |
-| 2026-09-01 | `1a314eb` | Agente de voz | Razonamiento `medium` a `low` |
-| 2026-09-01 | `48c435a` | Agente de voz | Razonamiento `low` a `minimal` |
+| 2026-05-21 | `809f1ef` | Agente web (DeepSeek) | `deepseek-chat` a `deepseek-reasoner` |
+| 2026-05-29 | `b408c53` | Intención, redacción y otras tareas de OpenAI | `gpt-4o-mini` a `gpt-5.4-mini`, con `openai_reasoning_effort="high"` |
+| 2026-06-09 | `9d8d189` | Agente de voz | Se introduce `gpt-4o-mini` en lugar de DeepSeek |
+| 2026-06-09 | `64931f2` | Agente de voz | `gpt-4o-mini` a `gpt-5-mini`, razonamiento `minimal` |
+| 2026-06-09 | `7cda794` | Agente de voz | Razonamiento `minimal` a `low` |
+| 2026-06-10 | `29793f7` | Agente de voz | Razonamiento `low` a `medium` |
+| 2026-08-02 | `e48ac10` | Agente web (DeepSeek) | `deepseek-reasoner` a `deepseek-v4-pro`; el commit no declara el motivo |
+| 2026-09-01 | `8cc7a3c` | Agente de voz | Razonamiento `medium` a `low` |
+| 2026-09-01 | `c4f935a` | Agente de voz | Razonamiento `low` a `minimal` |
 
-La visión para comprobantes usa `openai_vision_model = "gpt-4o"` desde `cee4caf`. La oscilación del razonamiento en voz se explica en el comentario de [agent.py](../Backend/src/bovapp/services/agent.py): en junio se usaba `low` o `medium` para que el modelo redactara una prosa más natural (el mensaje de `ea471b3` menciona además el cumplimiento de las reglas del modo de voz), y en septiembre, una vez que la confirmación pasó a sintetizarse de forma determinista (DT-14), el razonamiento solo añadía latencia. El mismo comentario atribuye a mediciones en producción unos 9 s con `low` o `medium` y entre 0,4 y 1 s con `minimal`; esas cifras no pueden reproducirse desde el repositorio.
+La visión para comprobantes usa `openai_vision_model = "gpt-4o"` desde `f4fad89`. La oscilación del razonamiento en voz se explica en el comentario de [agent.py](../Backend/src/bovapp/services/agent.py): en junio se usaba `low` o `medium` para que el modelo redactara una prosa más natural (el mensaje de `7cda794` menciona además el cumplimiento de las reglas del modo de voz), y en septiembre, una vez que la confirmación pasó a sintetizarse de forma determinista (DT-14), el razonamiento solo añadía latencia. El mismo comentario atribuye a mediciones en producción unos 9 s con `low` o `medium` y entre 0,4 y 1 s con `minimal`; esas cifras no pueden reproducirse desde el repositorio.
 
 **Consecuencias.** El modelo de voz está escrito en el código (`agent_model = "gpt-5-mini"`) y no es configurable por entorno (L-12). La plantilla [.env.example](../Backend/.env.example) conserva valores anteriores (`OPENAI_MODEL=gpt-4o-mini`, `DEEPSEEK_MODEL=deepseek-chat`) (L-09).
 
 #### DT-13. Modo de voz con previsualización y confirmación explícita
 
-- **Fecha y evidencia:** 2026-06-09 (`badacf3`). [api/voice.py](../Backend/src/bovapp/api/voice.py), `_DRY_RUN_AWARE_TOOLS` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py).
+- **Fecha y evidencia:** 2026-06-09 (`9d8d189`). [api/voice.py](../Backend/src/bovapp/api/voice.py), `_DRY_RUN_AWARE_TOOLS` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py).
 - **Estado:** vigente.
 
 **Contexto.** En voz, un error de transcripción o de interpretación podía guardar datos incorrectos, y el usuario debía poder cancelar sin dejar registros basura.
@@ -383,7 +383,7 @@ sequenceDiagram
 
 #### DT-14. Reducción de latencia del modo de voz
 
-- **Fecha y evidencia:** 2026-08-24 a 2026-09-01 (`d6e0764`, `a6d9317`, `df617cd`, `bf5a5b9`, `1a314eb`, `48c435a`, `77aca7d`, `92876c4`, `4536bbf`). [agent.py](../Backend/src/bovapp/services/agent.py).
+- **Fecha y evidencia:** 2026-08-24 a 2026-09-01 (`98a384a`, `b32dede`, `ec23b71`, `bc0335e`, `8cc7a3c`, `c4f935a`, `b170ae9`, `8967b7a`, `335feee`). [agent.py](../Backend/src/bovapp/services/agent.py).
 - **Estado:** vigente.
 
 **Contexto.** El tiempo entre la orden hablada y la tarjeta de confirmación dependía de varias llamadas al modelo y de su etapa de razonamiento. El comentario de [agent.py](../Backend/src/bovapp/services/agent.py) atribuye a esta última, con razonamiento `low` o `medium`, el 98 % de la latencia del asistente por voz medida en producción; la cifra no puede reproducirse desde el repositorio.
@@ -397,18 +397,18 @@ sequenceDiagram
 5. Registrar como `otro` una categoría de gasto no reconocida, en lugar de devolver un error que provocaba reintentos del modelo.
 6. Forzar `tool_choice="required"` en la primera ronda, para que una orden siempre produzca la tarjeta en vez de una narración sin acción.
 
-En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia debe consultar la flota y no asumirla de memoria.
+En la web se tomó la decisión contraria para `list_buses` (`98a384a`): Sia debe consultar la flota y no asumirla de memoria.
 
-**Consecuencias.** Una escritura por voz sin ambigüedades se resuelve con una sola llamada al modelo, que es el objetivo declarado en el commit `df617cd`. La primera ronda obligatoria impide que el modelo responda solo con texto; las aclaraciones llegan en rondas posteriores. La confirmación sintetizada depende de que la vista previa esté completa, lo que motivó DT-16.
+**Consecuencias.** Una escritura por voz sin ambigüedades se resuelve con una sola llamada al modelo, que es el objetivo declarado en el commit `ec23b71`. La primera ronda obligatoria impide que el modelo responda solo con texto; las aclaraciones llegan en rondas posteriores. La confirmación sintetizada depende de que la vista previa esté completa, lo que motivó DT-16.
 
 #### DT-15. Reintentos y tiempos de espera frente a los proveedores
 
-- **Fecha y evidencia:** 2026-09-12 (`d3e3470` y `573832c`). [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py).
+- **Fecha y evidencia:** 2026-09-12 (`1e696a4` y `8a5e030`). [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py).
 - **Estado:** vigente.
 
 **Contexto.** Un corte de red momentáneo hacía fallar turnos completos, en particular consultas web con muchas llamadas a herramientas.
 
-**Decisión.** `LLMClient` reintenta hasta dos veces (`max_retries=2`) ante errores de conexión y los códigos `429`, `500`, `502`, `503` y `504`, con espera exponencial de 0,5 s y 1 s. Un tiempo agotado se reintenta una sola vez, tras 0,5 s, porque ya consumió el tiempo de espera completo. No reintenta otros errores 4xx. El tiempo de espera de DeepSeek pasó del valor por defecto del cliente, 60 s, a 90 s (`d3e3470`) y luego a 120 s (`573832c`); el cliente de OpenAI conserva los 60 s.
+**Decisión.** `LLMClient` reintenta hasta dos veces (`max_retries=2`) ante errores de conexión y los códigos `429`, `500`, `502`, `503` y `504`, con espera exponencial de 0,5 s y 1 s. Un tiempo agotado se reintenta una sola vez, tras 0,5 s, porque ya consumió el tiempo de espera completo. No reintenta otros errores 4xx. El tiempo de espera de DeepSeek pasó del valor por defecto del cliente, 60 s, a 90 s (`1e696a4`) y luego a 120 s (`8a5e030`); el cliente de OpenAI conserva los 60 s.
 
 **Consecuencias.** Los fallos transitorios quedan ocultos al usuario a costa de una latencia mayor en el peor caso. El cliente abre un `httpx.AsyncClient` en cada intento, sin reutilizar conexiones (L-06).
 
@@ -425,7 +425,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-17. Presentaciones con plantillas HTML y Chromium; flujo único con vista previa
 
-- **Fecha y evidencia:** 2026-05-21 (`1a39a8f`). [documents.py](../Backend/src/bovapp/services/documents.py), comentario de `TOOL_EXECUTORS` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), [api/slide_previews.py](../Backend/src/bovapp/api/slide_previews.py).
+- **Fecha y evidencia:** 2026-05-21 (`809f1ef`). [documents.py](../Backend/src/bovapp/services/documents.py), comentario de `TOOL_EXECUTORS` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), [api/slide_previews.py](../Backend/src/bovapp/api/slide_previews.py).
 - **Estado:** vigente.
 
 **Contexto.** Sia debía producir reportes visuales con gráficos a partir de los datos del negocio.
@@ -436,7 +436,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-18. Lectura de comprobantes en tres caminos
 
-- **Fecha y evidencia:** 2026-05-28 (`cee4caf`, migraciones `b8d3c5a91f24`, `c5e1a9f3d7b2` y `d7f2b9c4e310`). [services/invoices.py](../Backend/src/bovapp/services/invoices.py), [config.py](../Backend/src/bovapp/config.py).
+- **Fecha y evidencia:** 2026-05-28 (`f4fad89`, migraciones `b8d3c5a91f24`, `c5e1a9f3d7b2` y `d7f2b9c4e310`). [services/invoices.py](../Backend/src/bovapp/services/invoices.py), [config.py](../Backend/src/bovapp/config.py).
 - **Estado:** vigente.
 
 **Contexto.** Los comprobantes llegan como fotos, PDF o XML electrónico de SUNAT, con costos y precisión de lectura distintos.
@@ -449,7 +449,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-19. Vista previa de archivos de Office con LibreOffice
 
-- **Fecha y evidencia:** 2026-05-30 (`0631f1e`). [document_previews.py](../Backend/src/bovapp/services/document_previews.py), [Dockerfile](../Backend/Dockerfile).
+- **Fecha y evidencia:** 2026-05-30 (`03c456e`). [document_previews.py](../Backend/src/bovapp/services/document_previews.py), [Dockerfile](../Backend/Dockerfile).
 - **Estado:** vigente.
 
 **Contexto.** La biblioteca admite DOCX, XLSX y otros formatos que el navegador no muestra.
@@ -460,7 +460,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-20. Avisos de vencimiento reconciliados dentro del proceso
 
-- **Fecha y evidencia:** 2026-05-30 (`9cd28aa`, migración `a1c2e4f6b8d0`); ventana ampliada el 2026-09-12 (`b84e240`). [notifications_scheduler.py](../Backend/src/bovapp/services/notifications_scheduler.py), [models/notification.py](../Backend/src/bovapp/models/notification.py), [main.py](../Backend/src/bovapp/main.py).
+- **Fecha y evidencia:** 2026-05-30 (`4538e6a`, migración `a1c2e4f6b8d0`); ventana ampliada el 2026-09-12 (`d9396e4`). [notifications_scheduler.py](../Backend/src/bovapp/services/notifications_scheduler.py), [models/notification.py](../Backend/src/bovapp/models/notification.py), [main.py](../Backend/src/bovapp/main.py).
 - **Estado:** vigente con cambios en desarrollo.
 
 **Contexto.** Documentos como el SOAT o la revisión técnica vencen y deben renovarse con anticipación.
@@ -482,7 +482,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-22. Enlaces públicos de solo lectura para presentaciones
 
-- **Fecha y evidencia:** 2026-09-12 (`c34ad94`, `573832c`, migración `a7f1c3e9d520`), con ajustes del visor el 2026-09-12 y el 2026-09-13 (`6725617`, `ac75d22`). [api/share.py](../Backend/src/bovapp/api/share.py), [models/shared_link.py](../Backend/src/bovapp/models/shared_link.py).
+- **Fecha y evidencia:** 2026-09-12 (`aeb1ae7`, `8a5e030`, migración `a7f1c3e9d520`), con ajustes del visor el 2026-09-12 y el 2026-09-13 (`8e0caaa`, `fa2e816`). [api/share.py](../Backend/src/bovapp/api/share.py), [models/shared_link.py](../Backend/src/bovapp/models/shared_link.py).
 - **Estado:** vigente.
 
 **Contexto.** Personas sin cuenta en el sistema necesitaban ver reportes sin recibir archivos ni acceder a la sesión del propietario.
@@ -495,7 +495,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-23. Doble transporte de credenciales
 
-- **Fecha y evidencia:** cookies y CSRF desde 2026-05-21 (`1a39a8f`); Bearer para móvil desde 2026-06-06 (`0f44cdb`). [services/auth.py](../Backend/src/bovapp/services/auth.py), [services/security.py](../Backend/src/bovapp/services/security.py), [config.py](../Backend/src/bovapp/config.py).
+- **Fecha y evidencia:** cookies y CSRF desde 2026-05-21 (`809f1ef`); Bearer para móvil desde 2026-06-06 (`3d63eb1`). [services/auth.py](../Backend/src/bovapp/services/auth.py), [services/security.py](../Backend/src/bovapp/services/security.py), [config.py](../Backend/src/bovapp/config.py).
 - **Estado:** vigente.
 
 **Contexto.** La web necesita sesiones seguras en el navegador; la app nativa no maneja cookies de forma natural.
@@ -506,7 +506,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-24. Almacenamiento abstracto local o Cloudflare R2
 
-- **Fecha y evidencia:** 2026-06-05 (`1a9241a`). [object_storage.py](../Backend/src/bovapp/services/object_storage.py), [config.py](../Backend/src/bovapp/config.py).
+- **Fecha y evidencia:** 2026-06-05 (`0412be8`). [object_storage.py](../Backend/src/bovapp/services/object_storage.py), [config.py](../Backend/src/bovapp/config.py).
 - **Estado:** vigente.
 
 **Contexto.** El disco de un contenedor gestionado no es persistente entre despliegues, y el desarrollo local no debía depender de una cuenta en la nube.
@@ -517,7 +517,7 @@ En la web se tomó la decisión contraria para `list_buses` (`d6e0764`): Sia deb
 
 #### DT-25. Despliegue gestionado con migraciones en el arranque
 
-- **Fecha y evidencia:** 2026-06-05 (`1a9241a`, `368e6fe`, `e3420c0`, `1cbf6fa`). [Dockerfile](../Backend/Dockerfile), [entrypoint.sh](../Backend/entrypoint.sh), [vercel.json](../Frontend/vercel.json), [apiBase.ts](../Frontend/src/lib/apiBase.ts).
+- **Fecha y evidencia:** 2026-06-05 (`0412be8`, `3a85271`, `a424249`, `74d5c71`). [Dockerfile](../Backend/Dockerfile), [entrypoint.sh](../Backend/entrypoint.sh), [vercel.json](../Frontend/vercel.json), [apiBase.ts](../Frontend/src/lib/apiBase.ts).
 - **Estado:** vigente.
 
 **Contexto.** La documentación previa preveía un VPS con Docker y nginx. Para un único desarrollador, un hosting gestionado reduce la operación.
@@ -532,7 +532,7 @@ Las decisiones de esta sección se verificaron en la copia local de `Bovapp/`, q
 
 #### DT-26. Sesión de Android que funciona sin señal
 
-- **Fecha y evidencia:** sin historial de git. [AuthRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthRepository.kt), [TokenStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenStore.kt).
+- **Fecha y evidencia:** sin historial de git. AuthRepository.kt, TokenStore.kt.
 - **Estado:** vigente en la copia local.
 
 **Contexto.** El usuario trabaja en ruta, con conectividad irregular, y la app debía abrirse aunque no hubiera red.
@@ -543,7 +543,7 @@ Las decisiones de esta sección se verificaron en la copia local de `Bovapp/`, q
 
 #### DT-27. Escáner de ML Kit y escaneos locales con subida diferida
 
-- **Fecha y evidencia:** septiembre de 2026, sin historial de git. [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) (`mlkitDocScanner = "16.0.0-beta1"`), [ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt).
+- **Fecha y evidencia:** septiembre de 2026, sin historial de git. libs.versions.toml (`mlkitDocScanner = "16.0.0-beta1"`), ScanUploader.kt.
 - **Estado:** vigente en la copia local.
 
 **Contexto.** Hubo un escáner propio basado en OpenCV y un modelo de segmentación LiteRT (FairScan). Su código quedó respaldado en `Bovapp/scanner_backup_20260901/` (siete archivos `.kt`, duplicados en `Bovapp/scanner_backup_/`) y ya no se referencia desde `app/src/main`. CameraX sigue como dependencia, pero solo para el modo Foto (`PhotoCameraScreen`).
@@ -556,18 +556,18 @@ Las decisiones de esta sección se verificaron en la copia local de `Bovapp/`, q
 
 #### DT-28. Rediseño visual con modo oscuro
 
-- **Fecha y evidencia:** 2026-06-04 (`461fa5f`, `a8979ea`, `b82e648`). [tokens.css](../Frontend/src/styles/tokens.css), [tailwind.config.ts](../Frontend/tailwind.config.ts).
+- **Fecha y evidencia:** 2026-06-04 (`47276f6`, `2a7771b`, `48749b0`). [tokens.css](../Frontend/src/styles/tokens.css), [tailwind.config.ts](../Frontend/tailwind.config.ts).
 - **Estado:** vigente.
 
 **Contexto.** La primera interfaz web seguía el design system original. El mensaje del commit resume el objetivo: animaciones, tema oscuro y un filtro de color ("true tono"), que en la interfaz se ofrece como "Tono cálido" ([FeelingMenu.tsx](../Frontend/src/components/FeelingMenu.tsx)).
 
 **Decisión.** Reemplazar la tipografía Manrope por Inter en la web, añadir modo oscuro por clase (`darkMode: "class"`), un filtro de tono cálido, superficies translúcidas y gradientes decorativos, y un botón flotante de Sia. El color de marca `#14525E` y los colores de estado se mantuvieron.
 
-**Consecuencias.** La web se aparta del design system en tipografía, gradientes y animaciones con rebote. Android usa otra combinación (Plus Jakarta Sans e Inter, y la fuente monoespaciada del sistema en lugar de JetBrains Mono, según [Type.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Type.kt)). El detalle está en [Documentación técnica del frontend web](09-frontend-web.md).
+**Consecuencias.** La web se aparta del design system en tipografía, gradientes y animaciones con rebote. Android usa otra combinación (Plus Jakarta Sans e Inter, y la fuente monoespaciada del sistema en lugar de JetBrains Mono, según Type.kt). El detalle está en [Documentación técnica del frontend web](09-frontend-web.md).
 
 #### DT-29. Español neutro con "tú" en interfaz y prompts
 
-- **Fecha y evidencia:** 2026-06-05 (`eae9a49`), 2026-08-02 (`eabeb65`), 2026-09-06 (`5013bda`) y 2026-09-13 (`2bd46bf`), más correcciones en el área de trabajo.
+- **Fecha y evidencia:** 2026-06-05 (`3adda8c`), 2026-08-02 (`219e208`), 2026-09-06 (`c3ecfcb`) y 2026-09-13 (`389b466`), más correcciones en el área de trabajo.
 - **Estado:** vigente con cambios en desarrollo.
 
 **Contexto.** El público es peruano, y en textos de interfaz, prompts y comentarios se había colado voseo rioplatense. En un asistente de voz, el registro del prompt se traslada a las respuestas habladas.
@@ -578,7 +578,7 @@ Las decisiones de esta sección se verificaron en la copia local de `Bovapp/`, q
 
 #### DT-30. Color de identificación por bus
 
-- **Fecha y evidencia:** 2026-07-04 (`f47fd4f`, migración `c3d5e7f9a2b4`). [models/bus.py](../Backend/src/bovapp/models/bus.py).
+- **Fecha y evidencia:** 2026-07-04 (`29ae6f5`, migración `c3d5e7f9a2b4`). [models/bus.py](../Backend/src/bovapp/models/bus.py).
 - **Estado:** vigente.
 
 **Contexto.** Con varios buses, el usuario necesitaba saber a simple vista qué calendario estaba viendo.
@@ -591,7 +591,7 @@ Las decisiones de esta sección se verificaron en la copia local de `Bovapp/`, q
 
 #### DT-31. Escrituras por voz sin previsualización
 
-- **Fecha y evidencia:** desde 2026-06-09 (`badacf3`); ámbito de voz fijado el 2026-09-01 (`77aca7d`). `_QUICK_MODE_TOOL_NAMES` en [agent.py](../Backend/src/bovapp/services/agent.py); `_DRY_RUN_AWARE_TOOLS` y `execute_tool` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py).
+- **Fecha y evidencia:** desde 2026-06-09 (`9d8d189`); ámbito de voz fijado el 2026-09-01 (`b170ae9`). `_QUICK_MODE_TOOL_NAMES` en [agent.py](../Backend/src/bovapp/services/agent.py); `_DRY_RUN_AWARE_TOOLS` y `execute_tool` en [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py).
 - **Estado:** abierta.
 
 **Contexto.** El conjunto de herramientas de voz incluye `set_day_note`, `set_month_note`, `delete_expense` y `delete_extra_income`. Ninguna soporta simulación, y `execute_tool` solo pasa `dry_run=True` a las herramientas que lo soportan; las demás se ejecutan de verdad.
@@ -667,16 +667,16 @@ Los controles de sesión, CSRF y aislamiento por usuario se describen en [Docume
 
 | Id | Limitación | Evidencia | Impacto |
 |---|---|---|---|
-| L-24 | El cierre de sesión no borra la copia offline de la biblioteca, la caché de archivos descargados, los escaneos locales ni la conversación de voz. `allowBackup="true"` excluye del respaldo solo las preferencias cifradas de sesión | [AuthRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthRepository.kt), [backup_rules.xml](../Bovapp/app/src/main/res/xml/backup_rules.xml) | Datos del negocio que permanecen en el teléfono y en su respaldo tras cerrar sesión |
-| L-25 | Restos del escáner anterior: `download-tflite.gradle.kts` sigue aplicado y descarga un modelo `.tflite` que se empaqueta sin usarse (`assets/fairscan-segmentation-model.tflite`, unos 4,9 MB dentro del APK de depuración); el repositorio JitPack se declara "para OpenCV"; `minSdk = 26` se justifica por LiteRT; `org.gradle.jvmargs=-Xmx4096m` | [build.gradle.kts](../Bovapp/app/build.gradle.kts), [settings.gradle.kts](../Bovapp/settings.gradle.kts), [gradle.properties](../Bovapp/gradle.properties) | Peso muerto en el APK, compilación inicial que requiere red y justificaciones obsoletas |
-| L-26 | Sin configuración de publicación: no hay `signingConfig`, `isMinifyEnabled = false`, versión `1.0` sin incrementos y `BASE_URL` fija en el código, sin variantes para desarrollo y producción | [build.gradle.kts](../Bovapp/app/build.gradle.kts), [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt) | La distribución depende de compilaciones de depuración; apuntar a un backend local exige editar el código |
+| L-24 | El cierre de sesión no borra la copia offline de la biblioteca, la caché de archivos descargados, los escaneos locales ni la conversación de voz. `allowBackup="true"` excluye del respaldo solo las preferencias cifradas de sesión | AuthRepository.kt, backup_rules.xml | Datos del negocio que permanecen en el teléfono y en su respaldo tras cerrar sesión |
+| L-25 | Restos del escáner anterior: `download-tflite.gradle.kts` sigue aplicado y descarga un modelo `.tflite` que se empaqueta sin usarse (`assets/fairscan-segmentation-model.tflite`, unos 4,9 MB dentro del APK de depuración); el repositorio JitPack se declara "para OpenCV"; `minSdk = 26` se justifica por LiteRT; `org.gradle.jvmargs=-Xmx4096m` | build.gradle.kts, settings.gradle.kts, gradle.properties | Peso muerto en el APK, compilación inicial que requiere red y justificaciones obsoletas |
+| L-26 | Sin configuración de publicación: no hay `signingConfig`, `isMinifyEnabled = false`, versión `1.0` sin incrementos y `BASE_URL` fija en el código, sin variantes para desarrollo y producción | build.gradle.kts, BovApiConfig.kt | La distribución depende de compilaciones de depuración; apuntar a un backend local exige editar el código |
 
 ### 4.6 Calidad, repositorio y documentación
 
 | Id | Limitación | Evidencia | Impacto |
 |---|---|---|---|
-| L-27 | Documentación y comentarios desalineados con el código: `ARCHITECTURE.md` describe Whisper, 14 migraciones (hoy son 20) y un despliegue en VPS; el design system no refleja el rediseño; comentarios que citan "Scribe v1" o `gpt-4o-mini` en el modo de voz; el docstring de módulo de `excel_report.py` describe el precio base del mes con la regla de la tarifa más frecuente, ya reemplazada | [ARCHITECTURE.md](../ARCHITECTURE.md), [stt.py](../Backend/src/bovapp/services/stt.py), [agent.py](../Backend/src/bovapp/services/agent.py), [excel_report.py](../Backend/src/bovapp/services/excel_report.py) | Riesgo de que un desarrollador nuevo tome como vigente información antigua |
-| L-28 | Cobertura de pruebas reducida: 63 pruebas del backend, todas sin commit y centradas en lógica pura y en el agente con dobles; ninguna prueba de endpoints, cálculos del dashboard, tarifas, sueldo o autenticación; cero pruebas en el frontend; 15 pruebas unitarias en Android (una es la plantilla por defecto) | `Backend/tests/`, [Pruebas y calidad](13-pruebas-y-calidad.md) | Las regresiones en reglas de negocio no se detectan de forma automática |
+| L-27 | Documentación y comentarios desalineados con el código: `ARCHITECTURE.md` conserva el diseño inicial (por ejemplo, un despliegue en VPS); el design system no refleja el rediseño; comentarios que citan "Scribe v1" o `gpt-4o-mini` en el modo de voz; el docstring de módulo de `excel_report.py` describe el precio base del mes con la regla de la tarifa más frecuente, ya reemplazada | [ARCHITECTURE.md](../ARCHITECTURE.md), [stt.py](../Backend/src/bovapp/services/stt.py), [agent.py](../Backend/src/bovapp/services/agent.py), [excel_report.py](../Backend/src/bovapp/services/excel_report.py) | Riesgo de que un desarrollador nuevo tome como vigente información antigua |
+| L-28 | Cobertura de pruebas sin medir: hay 1 852 pruebas del backend (1 450 unitarias y 402 de integración de la API) y 243 en la web, pero no se mide la cobertura, parte de los routers no tiene pruebas de integración y la web no tiene pruebas de componentes | `Backend/tests/`, [Pruebas y calidad](13-pruebas-y-calidad.md) | Las regresiones en lo que no está cubierto no se detectan de forma automática |
 | L-29 | Sin integración continua ni linters en el frontend: no existe `.github/`; Ruff está configurado pero no se ejecuta de forma automática; la única verificación estática de la web es `tsc -b` dentro de `npm run build` | [pyproject.toml](../Backend/pyproject.toml), [package.json](../Frontend/package.json) | Los errores se detectan al desplegar |
 | L-30 | La app Android no está bajo control de versiones ni tiene copia remota dentro del repositorio | [.gitignore](../.gitignore) | Riesgo de pérdida del código y ausencia de historial para auditar cambios |
 
@@ -697,7 +697,7 @@ Las propuestas se ordenan por prioridad y remiten a las limitaciones que resuelv
 
 ### 5.2 Prioridad media: calidad y seguridad
 
-1. **Ampliar las pruebas** (L-28): pruebas de endpoints con `httpx.AsyncClient` contra una base de datos de prueba; pruebas de los cálculos de tarifas, dashboard, sueldo e informe Excel sobre un mismo conjunto de datos (L-23); pruebas de componentes en la web y de ViewModels en Android.
+1. **Ampliar las pruebas** (L-28): medir la cobertura y cubrir los routers que faltan; pruebas de los cálculos de tarifas, dashboard, sueldo e informe Excel sobre un mismo conjunto de datos (L-23); pruebas de componentes en la web y de ViewModels en Android.
 2. **Integración continua** (L-29): un flujo que ejecute Ruff, pytest, `tsc -b` y las pruebas unitarias de Android en cada push.
 3. **Limpiar la configuración** (L-09, L-13, L-25, L-27): actualizar `.env.example`; retirar de los prompts las referencias a herramientas eliminadas y alinear la política de emojis; eliminar el script `.tflite`, el repositorio JitPack y las justificaciones obsoletas de Android; corregir los comentarios desactualizados.
 4. **Eliminar dependencias de red en tiempo de ejecución** (L-07): incluir en la imagen una versión fija de `dom-to-pptx`.

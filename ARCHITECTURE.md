@@ -128,7 +128,7 @@ Todo en Excel + carpeta de Drive desorganizada. Difícil de consultar, propenso 
 | **OpenAI** | `gpt-5.4-mini` | Intent classifier + formatter |
 | **OpenAI** | `gpt-4o` (Vision) | OCR de facturas, PDFs escaneados, imágenes |
 | **ElevenLabs** | `eleven_turbo_v2_5` | TTS (Bella, voz femenina multilingüe) |
-| **Whisper** (vía OpenAI) | — | STT (transcripción de voz del usuario) |
+| **ElevenLabs** | Scribe v2 | STT (transcripción de voz del usuario) |
 
 ---
 
@@ -243,7 +243,7 @@ BovApp/
 │   ├── pyproject.toml
 │   ├── alembic.ini
 │   ├── alembic/
-│   │   └── versions/          ← 14 migraciones (ordenadas por dependencia)
+│   │   └── versions/          ← 21 migraciones (ordenadas por dependencia)
 │   └── src/bovapp/
 │       ├── main.py            ← FastAPI app + lifespan + routers
 │       ├── config.py          ← Settings con pydantic-settings
@@ -441,7 +441,7 @@ Todos están bajo `/api/`. Resumen exhaustivo:
 - WebSocket bidireccional para el chat con Sia
 
 #### STT WS (`/api/stt/ws`)
-- WebSocket para transcripción de voz en tiempo real (Whisper)
+- WebSocket para transcripción de voz en tiempo real (ElevenLabs)
 
 #### TTS (`/api/tts`)
 - `POST` → genera audio con ElevenLabs
@@ -511,7 +511,7 @@ Todos están bajo `/api/`. Resumen exhaustivo:
 | `document_expiry_extractor.py` | Auto-extrae fecha de vencimiento de docs con LLM (Fase 10.4.5). Prompt especializado para SOAT/RT peruanos. Vision OCR fallback. |
 | `notifications_scheduler.py` | Reconciliación periódica de notificaciones de vencimiento. Loop async cada 6h. Crea / actualiza / elimina notifs según estado actual. También dispara batch de auto-expiry. |
 | `invoices.py` | OCR de facturas (GPT-4o Vision). Detección de duplicados (sha256 + RUC+serie+número). Cleanup de borradores huérfanos. |
-| `stt.py` | Wrapper para transcripción Whisper. |
+| `stt.py` | Wrapper para la transcripción con ElevenLabs Scribe. |
 | `tts.py` | Wrapper para ElevenLabs. |
 | `timezone.py` | Helpers `today_lima()`, `now_lima()` (UTC-5). |
 
@@ -581,7 +581,7 @@ src/
 │   ├── authState.ts     ← CSRF token state (no-React, leído por api.ts)
 │   ├── useAuth.tsx      ← React context con login/logout/user
 │   ├── useChat.ts       ← hook WebSocket del chat (manejo de estados)
-│   ├── useStt.ts        ← hook STT (mic + WS Whisper)
+│   ├── useStt.ts        ← hook STT (mic + WS ElevenLabs)
 │   ├── useTts.ts        ← hook TTS (queue + AudioElement)
 │   ├── useFileDrop.ts   ← hook drag&drop genérico
 │   └── format.ts        ← formatSoles, monthLabel, presetRange, ...
@@ -986,7 +986,7 @@ Corren dentro del proceso uvicorn vía `asyncio.create_task` en el `lifespan`:
 
 ## 12. Migraciones de Base de Datos
 
-Alembic con 14 migrations actuales (en orden de dependencia):
+Alembic con 21 migraciones; las primeras, en orden de dependencia:
 
 ```
 885ae501be66 — initial (buses, tarifas, daily_records, expenses, monthly_notes, …)

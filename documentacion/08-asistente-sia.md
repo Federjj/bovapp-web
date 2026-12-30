@@ -24,7 +24,7 @@ No se repite aquí lo que corresponde a otros documentos del conjunto:
 
 ### 1.1 Base del análisis
 
-- Se analizó el área de trabajo del repositorio al 28 de septiembre de 2026, sobre el commit `2bd46bf` de la rama `main`. Una parte relevante del asistente no está todavía en un commit: el módulo [quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py) y la carpeta `Backend/tests/` no están versionados, y varios módulos tienen cambios locales, entre ellos [agent.py](../Backend/src/bovapp/services/agent.py), [prompts.py](../Backend/src/bovapp/services/prompts.py), [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), [tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py), [pipeline.py](../Backend/src/bovapp/services/pipeline.py), [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py), [stt.py](../Backend/src/bovapp/services/stt.py) y [tts.py](../Backend/src/bovapp/services/tts.py). En particular, la verificación de completitud y la ronda de recuperación de la sección 8 corresponden a ese trabajo en desarrollo.
+- Se analizó el área de trabajo del repositorio al 28 de septiembre de 2026, sobre el commit `389b466` de la rama `main`. Una parte relevante del asistente no está todavía en un commit: el módulo [quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py) y la carpeta `Backend/tests/` no están versionados, y varios módulos tienen cambios locales, entre ellos [agent.py](../Backend/src/bovapp/services/agent.py), [prompts.py](../Backend/src/bovapp/services/prompts.py), [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), [tool_schemas.py](../Backend/src/bovapp/services/tool_schemas.py), [pipeline.py](../Backend/src/bovapp/services/pipeline.py), [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py), [stt.py](../Backend/src/bovapp/services/stt.py) y [tts.py](../Backend/src/bovapp/services/tts.py). En particular, la verificación de completitud y la ronda de recuperación de la sección 8 corresponden a ese trabajo en desarrollo.
 - La herramienta `generar_preliminar_factura` y el bloque de prompts que la acompaña se agregaron el 7 de octubre de 2026 y tampoco están confirmados en git; las cifras de herramientas y de tamaño de los prompts de este documento ya los incluyen. Los dos van solo en el chat completo: el modo voz no tiene la herramienta y su prompt no recibe ese bloque (sección 9.1). La función completa se describe en [Preliminares de factura](16-preliminares-de-factura.md).
 - Los modelos y parámetros que se citan son los valores por defecto de [config.py](../Backend/src/bovapp/config.py) o los valores fijados en el código. Los valores efectivos en producción dependen de variables de entorno que no forman parte de este análisis.
 - Las cifras de latencia y costo provienen de comentarios y docstrings del propio código. No fueron medidas de nuevo para este documento y se presentan como estimaciones registradas durante el desarrollo.
@@ -114,17 +114,17 @@ El archivo [.env.example](../Backend/.env.example) está desactualizado respecto
 
 ### 3.2 Voz en Android
 
-La pantalla de Sia ([VoiceScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/VoiceScreen.kt)) está orquestada por [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt). Cada frase se envía con `quick_mode = true`. Las piezas de la capa de datos son:
+La pantalla de Sia (VoiceScreen.kt) está orquestada por VoiceRecorderViewModel.kt. Cada frase se envía con `quick_mode = true`. Las piezas de la capa de datos son:
 
 | Componente | Archivo | Responsabilidad |
 |---|---|---|
-| `AudioRecorder` | [AudioRecorder.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/audio/AudioRecorder.kt) | Captura PCM y acumula el audio de la sesión |
-| `SttClient` | [SttClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/SttClient.kt) | WebSocket de transcripción en tiempo real |
-| `BatchSttClient` | [BatchSttClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/BatchSttClient.kt) | Transcripción por lotes como respaldo |
-| `ChatWsClient` | [ChatWsClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/ChatWsClient.kt) | WebSocket del chat en modo rápido |
-| `TtsPlayer` | [TtsPlayer.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/TtsPlayer.kt) | Reproducción del MP3 y progreso para los subtítulos |
-| `VoiceConversationStore` | [VoiceConversationStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/VoiceConversationStore.kt) | Conversación activa; se descarta tras 6 h sin uso |
-| `VoicePreferences` | [VoicePreferences.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/VoicePreferences.kt) | Preferencia de voz de respuesta, desactivada por defecto |
+| `AudioRecorder` | AudioRecorder.kt | Captura PCM y acumula el audio de la sesión |
+| `SttClient` | SttClient.kt | WebSocket de transcripción en tiempo real |
+| `BatchSttClient` | BatchSttClient.kt | Transcripción por lotes como respaldo |
+| `ChatWsClient` | ChatWsClient.kt | WebSocket del chat en modo rápido |
+| `TtsPlayer` | TtsPlayer.kt | Reproducción del MP3 y progreso para los subtítulos |
+| `VoiceConversationStore` | VoiceConversationStore.kt | Conversación activa; se descarta tras 6 h sin uso |
+| `VoicePreferences` | VoicePreferences.kt | Preferencia de voz de respuesta, desactivada por defecto |
 
 Los estados de la pantalla, las tarjetas y el flujo de facturas por voz se describen en [App Android](10-app-android.md).
 
@@ -577,13 +577,13 @@ Android permite editar la previsualización antes de confirmar (monto, categorí
 
 | Fecha | Commit | Cambio |
 |---|---|---|
-| 2026-06-09 | `badacf3` | Primer modo rápido para Android con `gpt-4o-mini` y endpoints de voz |
-| 2026-06-09 | `1761715` | Cambio a `gpt-5-mini` |
-| 2026-09-01 | `a6d9317` | Inyección de la flota en el prompt |
-| 2026-09-01 | `df617cd`, `bf5a5b9` | Corto-circuito tras el dry run |
-| 2026-09-01 | `1a314eb`, `48c435a` | `reasoning_effort` en `low` y luego en `minimal` |
-| 2026-09-01 | `77aca7d` | Recorte del conjunto de herramientas |
-| 2026-09-01 | `4536bbf` | `tool_choice="required"` en la primera llamada |
+| 2026-06-09 | `9d8d189` | Primer modo rápido para Android con `gpt-4o-mini` y endpoints de voz |
+| 2026-06-09 | `64931f2` | Cambio a `gpt-5-mini` |
+| 2026-09-01 | `b32dede` | Inyección de la flota en el prompt |
+| 2026-09-01 | `ec23b71`, `bc0335e` | Corto-circuito tras el dry run |
+| 2026-09-01 | `8cc7a3c`, `c4f935a` | `reasoning_effort` en `low` y luego en `minimal` |
+| 2026-09-01 | `b170ae9` | Recorte del conjunto de herramientas |
+| 2026-09-01 | `335feee` | `tool_choice="required"` en la primera llamada |
 | 2026-09-27 | Sin commit | Verificación de completitud y ronda de recuperación |
 
 El docstring de `run_agent` todavía menciona `gpt-4o-mini`; el código usa `gpt-5-mini`.
@@ -907,5 +907,5 @@ Factores que elevan el costo y la latencia: el esfuerzo de razonamiento `high` p
 | [services/preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py) y [services/preliminares/](../Backend/src/bovapp/services/preliminares/) | Herramienta `generar_preliminar_factura` y generador de preliminares de factura (sin versionar) |
 | [services/dashboard_insights.py](../Backend/src/bovapp/services/dashboard_insights.py) | Análisis del dashboard |
 | [templates/slides/](../Backend/templates/slides/) | Manifiesto y plantillas de presentaciones |
-| [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt) | Orquestación de la voz en Android |
+| VoiceRecorderViewModel.kt | Orquestación de la voz en Android |
 | [useChat.ts](../Frontend/src/lib/useChat.ts) y [useStt.ts](../Frontend/src/lib/useStt.ts) | Chat y dictado en la web |

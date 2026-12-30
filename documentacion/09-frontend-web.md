@@ -1057,7 +1057,7 @@ El procedimiento operativo completo se encuentra en [Despliegue y operación](12
 
 ### 16.3 TypeScript
 
-[tsconfig.app.json](../Frontend/tsconfig.app.json) usa `target` ES2022, `moduleResolution: "bundler"`, `jsx: "react-jsx"`, `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `isolatedModules` y `noEmit`. Como el script de build ejecuta `tsc -b`, una importación o variable sin usar, o cualquier error de tipos, impide el build. El historial contiene correcciones de ambos casos: `40c5f57` ("quitar imports no usados") y `7056f80`, que añadió `adelanto_sueldo` a un `Record` de categorías con el mensaje "(build Vercel)".
+[tsconfig.app.json](../Frontend/tsconfig.app.json) usa `target` ES2022, `moduleResolution: "bundler"`, `jsx: "react-jsx"`, `strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, `isolatedModules` y `noEmit`. Como el script de build ejecuta `tsc -b`, una importación o variable sin usar, o cualquier error de tipos, impide el build. El historial contiene correcciones de ambos casos: `9c53361` ("quitar imports no usados") y `93c01ef`, que añadió `adelanto_sueldo` a un `Record` de categorías con el mensaje "(build Vercel)".
 
 ### 16.4 Variable de entorno
 
@@ -1101,7 +1101,7 @@ flowchart LR
 - Los hooks se declaran antes de cualquier `return` condicional. `DayDetail.tsx` documenta un error de pantalla en blanco causado por incumplir esta regla.
 - Modales siempre a través de `ModalShell`; menús y tooltips en portales para evitar recortes por `overflow` o `transform`.
 - Comentarios en español que explican el motivo de las decisiones, a menudo citando el error que corrigen.
-- Textos de la interfaz en español neutro con "tú"; el commit `5013bda` eliminó el voseo de la interfaz y de Sia, y los cambios aún sin confirmar corrigen restos ("Pregúntale a Sia", "habla tranquilo").
+- Textos de la interfaz en español neutro con "tú"; el commit `c3ecfcb` eliminó el voseo de la interfaz y de Sia, y los cambios aún sin confirmar corrigen restos ("Pregúntale a Sia", "habla tranquilo").
 - Sin pruebas automatizadas ni linter configurado; la calidad se apoya en el modo estricto de TypeScript (ver [Pruebas y calidad](13-pruebas-y-calidad.md)).
 
 ---

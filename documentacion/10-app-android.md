@@ -17,7 +17,7 @@ La app es el cliente de campo del sistema. Está pensada para el propietario de 
 - La descripción corresponde al código de la carpeta `Bovapp/` de la copia local del proyecto al 28 de septiembre de 2026.
 - La carpeta `Bovapp/` está excluida del repositorio git (regla `/Bovapp/` en el `.gitignore` raíz) y no tiene un repositorio propio. Los enlaces a archivos de la app que aparecen en este documento solo funcionan en la copia local del autor, y no existe historial de commits que permita fechar los cambios de la app.
 - Salvo indicación contraria, las rutas de las tablas son relativas al paquete base `Bovapp/app/src/main/java/com/bova/Bovapp/`.
-- La app consume algunos endpoints que solo existen en la versión en desarrollo del backend (cambios locales posteriores al commit `2bd46bf`, ver [Arquitectura del sistema](03-arquitectura.md)): la reclasificación entre Facturas y Documentos (`POST /api/invoices/from-document/{document_id}` y `POST /api/library/documents/from-invoice/{invoice_id}`), la localización por huella `GET /api/library/locate` y el parámetro `archive` de `POST /api/invoices`. El cliente incluye código de compatibilidad para servidores que aún no los tienen (secciones 6.4, 11.1 y 11.4).
+- La app consume algunos endpoints que solo existen en la versión en desarrollo del backend (cambios locales posteriores al commit `389b466`, ver [Arquitectura del sistema](03-arquitectura.md)): la reclasificación entre Facturas y Documentos (`POST /api/invoices/from-document/{document_id}` y `POST /api/library/documents/from-invoice/{invoice_id}`), la localización por huella `GET /api/library/locate` y el parámetro `archive` de `POST /api/invoices`. El cliente incluye código de compatibilidad para servidores que aún no los tienen (secciones 6.4, 11.1 y 11.4).
 
 ### 1.2 Documentos relacionados
 
@@ -38,16 +38,16 @@ La app es el cliente de campo del sistema. Está pensada para el propietario de 
 
 | Aspecto | Valor | Fuente |
 |---|---|---|
-| Identificador de aplicación y `namespace` | `com.bova.Bovapp` | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
+| Identificador de aplicación y `namespace` | `com.bova.Bovapp` | app/build.gradle.kts |
 | Nombre visible | `Bovapp` | `res/values/strings.xml` |
-| Versión | `versionCode 1`, `versionName "1.0"` | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
-| SDK | `compileSdk 36`, `targetSdk 36`, `minSdk 26` (Android 8.0) | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
-| Lenguaje e interfaz | Kotlin 2.1.20, Jetpack Compose (BOM 2024.12.01) y Material 3 | [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) |
+| Versión | `versionCode 1`, `versionName "1.0"` | app/build.gradle.kts |
+| SDK | `compileSdk 36`, `targetSdk 36`, `minSdk 26` (Android 8.0) | app/build.gradle.kts |
+| Lenguaje e interfaz | Kotlin 2.1.20, Jetpack Compose (BOM 2024.12.01) y Material 3 | libs.versions.toml |
 | Arquitectura | MVVM con repositorios, una sola `Activity`, inyección de dependencias con Hilt 2.52 | Sección 4 |
 | Red | Retrofit 2.11.0, OkHttp 4.12.0 y kotlinx.serialization 1.7.3 | Sección 6 |
-| Servidor | `https://api.example.com/`, constante en [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt) | Sección 6.1 |
+| Servidor | `https://api.example.com/`, constante en BovApiConfig.kt | Sección 6.1 |
 | Persistencia local | `EncryptedSharedPreferences`, `SharedPreferences`, archivos JSON y PDF; sin base de datos | Sección 8 |
-| Pantalla de arranque | Sia (ruta `voice`) | [MainActivity.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/MainActivity.kt) |
+| Pantalla de arranque | Sia (ruta `voice`) | MainActivity.kt |
 | Tamaño del código | 127 archivos Kotlin en `src/main` (42 049 líneas), 18 ViewModels, 30 clases `@Singleton`, interfaz Retrofit con 70 métodos | Conteo sobre el código |
 | Pruebas | Una clase de pruebas unitarias con 14 casos | Sección 15 |
 
@@ -107,7 +107,7 @@ En la raíz de `Bovapp/` hay además carpetas y archivos que no participan en la
 | `ui/components` | 3 | 1 608 | Componentes reutilizables y selectores de archivo |
 | `ui/util` | 4 | 391 | Formato de montos, fechas, etiquetas y tiempo relativo |
 
-Los archivos más grandes son [VoiceScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/VoiceScreen.kt) (3 080 líneas) y [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt) (2 165 líneas). Las pantallas Inicio, Calendario, Resumen, Sia y el inicio de sesión viven en `ui/screens` con sus ViewModels en paquetes aparte, mientras que la pestaña Más y las demás funcionalidades agrupan pantalla y ViewModel en su propio paquete (`ui/more`, `ui/invoices`, `ui/library`, etc.).
+Los archivos más grandes son VoiceScreen.kt (3 080 líneas) y VoiceRecorderViewModel.kt (2 165 líneas). Las pantallas Inicio, Calendario, Resumen, Sia y el inicio de sesión viven en `ui/screens` con sus ViewModels en paquetes aparte, mientras que la pestaña Más y las demás funcionalidades agrupan pantalla y ViewModel en su propio paquete (`ui/more`, `ui/invoices`, `ui/library`, etc.).
 
 ### 3.3 Recursos
 
@@ -161,10 +161,10 @@ flowchart TB
 
 ### 4.2 Inyección de dependencias con Hilt
 
-- [BovApplication.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/BovApplication.kt) está anotada con `@HiltAndroidApp` y `MainActivity` con `@AndroidEntryPoint`.
+- BovApplication.kt está anotada con `@HiltAndroidApp` y `MainActivity` con `@AndroidEntryPoint`.
 - Solo hay dos módulos, ambos instalados en `SingletonComponent`:
-  - [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt) provee `Json`, `HttpLoggingInterceptor`, `OkHttpClient`, `Retrofit` y `BovApi`.
-  - [AuthBindingModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/AuthBindingModule.kt) enlaza la interfaz `TokenProvider` con su implementación `TokenStore` mediante `@Binds`.
+  - NetworkModule.kt provee `Json`, `HttpLoggingInterceptor`, `OkHttpClient`, `Retrofit` y `BovApi`.
+  - AuthBindingModule.kt enlaza la interfaz `TokenProvider` con su implementación `TokenStore` mediante `@Binds`.
 - El resto de dependencias se construye con `@Inject constructor`. Hay 30 clases `@Singleton`: repositorios, cargadores de archivos, clientes de voz, almacenes de preferencias, `RemoteFiles`, `ScanUploader`, `SessionRefresher` y `LibraryOfflineCache`, entre otras.
 - Los 18 ViewModels usan `@HiltViewModel` y se obtienen en Compose con `hiltViewModel()`, a veces con una clave (`key`) para tener una instancia por bus y fecha o por movimiento.
 - Dos decisiones rompen ciclos de dependencias y están documentadas en el código: `TokenAuthenticator` recibe `Provider<Json>` en lugar de `Json`, y `TokenProvider` expone `hasSession: StateFlow<Boolean>` para que `AuthRepository` detecte un cierre de sesión forzado sin que el autenticador dependa del repositorio.
@@ -218,7 +218,7 @@ El análisis de estos patrones como solución de diseño está en [Patrones de d
 
 ### 5.1 `MainActivity` y compuerta de sesión
 
-[MainActivity.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/MainActivity.kt) es la única `Activity`. En `onCreate` activa el dibujo de borde a borde (`enableEdgeToEdge()`), desactiva el contraste forzado de la barra de navegación en Android 10 o superior y monta `BovAppTheme { BovAppRoot() }`.
+MainActivity.kt es la única `Activity`. En `onCreate` activa el dibujo de borde a borde (`enableEdgeToEdge()`), desactiva el contraste forzado de la barra de navegación en Android 10 o superior y monta `BovAppTheme { BovAppRoot() }`.
 
 `BovAppRoot` observa el estado de sesión global (`AuthState`, sección 7) y decide qué mostrar:
 
@@ -309,11 +309,11 @@ flowchart LR
 
 | Elemento | Valor | Archivo |
 |---|---|---|
-| URL base | `https://api.example.com/` | [BovApiConfig.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApiConfig.kt) |
+| URL base | `https://api.example.com/` | BovApiConfig.kt |
 | Tiempo de conexión | 30 s (`HTTP_TIMEOUT_SECONDS`) | Mismo archivo |
 | Tiempo de lectura y escritura | 60 s (`HTTP_READ_TIMEOUT_SECONDS`), pensado para OCR, informes y subidas | Mismo archivo |
 | Ruta de renovación | `api/auth/refresh-mobile` (`REFRESH_PATH`) | Mismo archivo |
-| Serialización | `Json { ignoreUnknownKeys = true; explicitNulls = false; prettyPrint = false }` con el conversor de kotlinx.serialization para Retrofit | [NetworkModule.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/di/NetworkModule.kt) |
+| Serialización | `Json { ignoreUnknownKeys = true; explicitNulls = false; prettyPrint = false }` con el conversor de kotlinx.serialization para Retrofit | NetworkModule.kt |
 | Registro de tráfico | `HttpLoggingInterceptor` con nivel `BODY` si la app es depurable y `BASIC` en otro caso; cabecera `Authorization` redactada | Mismo archivo |
 | Cadena de OkHttp | `AuthInterceptor`, luego el interceptor de registro, y `TokenAuthenticator` como autenticador | Mismo archivo |
 
@@ -321,7 +321,7 @@ La URL base es una constante: no hay variantes de compilación por entorno. Para
 
 ### 6.2 Interfaz `BovApi`
 
-[BovApi.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/BovApi.kt) declara 70 funciones `suspend` que devuelven `Response<T>`. La tabla las agrupa por dominio; el contrato de cada endpoint está en [Referencia de la API](07-referencia-api.md).
+BovApi.kt declara 70 funciones `suspend` que devuelven `Response<T>`. La tabla las agrupa por dominio; el contrato de cada endpoint está en [Referencia de la API](07-referencia-api.md).
 
 | Dominio | Endpoints | Consumidor principal |
 |---|---|---|
@@ -342,8 +342,8 @@ Los dos WebSocket (`/api/stt/ws` y `/api/chat/ws`) no pasan por Retrofit; se des
 
 ### 6.3 Interceptores y autenticador
 
-- **`AuthInterceptor`** ([AuthInterceptor.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthInterceptor.kt)) agrega `Authorization: Bearer <access>` a cada petición, salvo a las rutas que terminan en `/login-mobile` o `/refresh-mobile` y a las que ya traen la cabecera. Sin token, deja pasar la petición sin cabecera y el 401 lo resuelve el autenticador.
-- **`TokenAuthenticator`** ([TokenAuthenticator.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenAuthenticator.kt)) implementa `okhttp3.Authenticator`, que OkHttp invoca ante un 401. Su algoritmo es el siguiente:
+- **`AuthInterceptor`** (AuthInterceptor.kt) agrega `Authorization: Bearer <access>` a cada petición, salvo a las rutas que terminan en `/login-mobile` o `/refresh-mobile` y a las que ya traen la cabecera. Sin token, deja pasar la petición sin cabecera y el 401 lo resuelve el autenticador.
+- **`TokenAuthenticator`** (TokenAuthenticator.kt) implementa `okhttp3.Authenticator`, que OkHttp invoca ante un 401. Su algoritmo es el siguiente:
 
 ```mermaid
 flowchart TD
@@ -374,7 +374,7 @@ Detalles relevantes:
 
 ### 6.4 `ApiResult`, `apiCall` y mensajes de error
 
-[ApiResult.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/api/ApiResult.kt) centraliza el manejo de errores de red para que ninguna pantalla muestre texto técnico en inglés.
+ApiResult.kt centraliza el manejo de errores de red para que ninguna pantalla muestre texto técnico en inglés.
 
 | Tipo | Significado |
 |---|---|
@@ -423,11 +423,11 @@ Algunas clases anteriores a `ApiResult` manejan los errores por su cuenta: `Home
 | `SessionUser` | Usuario de la sesión: `id`, `email`, `displayName`, `isSuperadmin`. |
 | `SessionRefresher` | Renueva el token de acceso antes de abrir los WebSocket de Sia (sección 7.5). |
 
-Todas están en [data/auth](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/AuthRepository.kt). El flujo completo entre la app y el backend se muestra en la sección 9.2 de [Arquitectura del sistema](03-arquitectura.md).
+Todas están en data/auth. El flujo completo entre la app y el backend se muestra en la sección 9.2 de [Arquitectura del sistema](03-arquitectura.md).
 
 ### 7.2 Almacenamiento cifrado de tokens
 
-[TokenStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/TokenStore.kt) guarda la sesión con `EncryptedSharedPreferences` en el archivo `bovapp_secure_prefs`:
+TokenStore.kt guarda la sesión con `EncryptedSharedPreferences` en el archivo `bovapp_secure_prefs`:
 
 - La clave maestra se crea con `MasterKey.KeyScheme.AES256_GCM` y vive en el Android Keystore. Las claves del archivo se cifran con `AES256_SIV` y los valores con `AES256_GCM`.
 - Se almacenan `access_token`, `refresh_token` y los datos del último usuario validado (`user_id`, `user_email`, `user_display_name`, `user_is_superadmin`), que permiten abrir la app sin señal.
@@ -473,7 +473,7 @@ El resultado es que la app abre sin señal con el último usuario validado y sol
 
 Los WebSocket de transcripción y de chat envían el token en la URL (`?token=`) y usan clientes OkHttp propios, por lo que no pasan por `TokenAuthenticator`. Con el token de acceso vencido, el handshake fallaría; es lo que ocurre al abrir la app a la mañana siguiente.
 
-[SessionRefresher.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/auth/SessionRefresher.kt) resuelve el caso:
+SessionRefresher.kt resuelve el caso:
 
 - `accessTokenExpired(marginSeconds = 10)` decodifica la parte central del JWT (Base64 URL sin relleno), lee `exp` y responde si el token vence en 10 segundos o menos.
 - `refreshIfExpired()` hace, bajo un `Mutex`, una llamada `GET api/auth/me` si el token venció. El 401 resultante activa el `TokenAuthenticator`, que renueva la sesión. Los errores se ignoran.
@@ -503,11 +503,11 @@ La app no usa una base de datos local. La persistencia combina preferencias comp
 
 ### 8.2 Criterio de servidor inalcanzable
 
-La función `Throwable.isServerUnreachable()` (en [DocumentsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsViewModel.kt)) considera que no se pudo hablar con el servidor cuando el error es una `NetworkException` o una `ApiException` con código 408, 429 o 500 o superior. En esos casos las pantallas de la biblioteca muestran la copia local en lugar de un error, con el banner "Sin señal. Estás viendo lo último guardado en el celular." o un aviso de que el servidor no responde.
+La función `Throwable.isServerUnreachable()` (en DocumentsViewModel.kt) considera que no se pudo hablar con el servidor cuando el error es una `NetworkException` o una `ApiException` con código 408, 429 o 500 o superior. En esos casos las pantallas de la biblioteca muestran la copia local en lugar de un error, con el banner "Sin señal. Estás viendo lo último guardado en el celular." o un aviso de que el servidor no responde.
 
 ### 8.3 Copia local de la biblioteca
 
-`LibraryOfflineCache` es un `@Singleton` declarado dentro de [DocumentsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsViewModel.kt):
+`LibraryOfflineCache` es un `@Singleton` declarado dentro de DocumentsViewModel.kt:
 
 - Guarda las carpetas, los documentos y las listas por carpeta (claves `"root"` y `"folder:{id}"`) en `filesDir/library_offline.json`, con el formato `{v: 1, owner, folders, docs, lists}`.
 - Escribe de forma atómica (archivo temporal y renombrado) y protege el acceso con un `Mutex`.
@@ -516,7 +516,7 @@ La función `Throwable.isServerUnreachable()` (en [DocumentsViewModel.kt](../Bov
 
 ### 8.4 Caché de archivos del servidor
 
-[RemoteFiles.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/files/RemoteFiles.kt) descarga y conserva los archivos de facturas y documentos en `cacheDir/remote_files/`:
+RemoteFiles.kt descarga y conserva los archivos de facturas y documentos en `cacheDir/remote_files/`:
 
 - Nombres: `inv_{id}.{ext}` para facturas y `doc_{id}_{hash}.{ext}` para documentos, donde el hash se deriva de `updated_at`. Un cambio en el documento invalida la copia; tras una descarga correcta se borran las versiones anteriores.
 - Si la descarga de un documento falla por red, se devuelve la copia más reciente aunque esté desactualizada: los documentos ya vistos se pueden abrir sin señal.
@@ -527,7 +527,7 @@ La función `Throwable.isServerUnreachable()` (en [DocumentsViewModel.kt](../Bov
 
 ### 8.5 Lectura de archivos locales
 
-[LocalFiles.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/files/LocalFiles.kt) lee cualquier `Uri` elegido por el usuario (escáner, galería o selector de archivos) y aplica el límite de 15 MB del servidor (`MAX_BYTES`), tanto con el tamaño declarado como durante la lectura. Determina el tipo MIME a partir del sistema o de la extensión, y produce mensajes como "El archivo pesa más de 15 MB." o "El archivo está vacío.". También calcula la huella `sha256Hex` que usa la sincronización de escaneos.
+LocalFiles.kt lee cualquier `Uri` elegido por el usuario (escáner, galería o selector de archivos) y aplica el límite de 15 MB del servidor (`MAX_BYTES`), tanto con el tamaño declarado como durante la lectura. Determina el tipo MIME a partir del sistema o de la extensión, y produce mensajes como "El archivo pesa más de 15 MB." o "El archivo está vacío.". También calcula la huella `sha256Hex` que usa la sincronización de escaneos.
 
 ### 8.6 Resto de las pantallas
 
@@ -558,17 +558,17 @@ Calendario, Resumen, Gastos, Facturas y Avisos no tienen caché persistente: con
 
 ### 9.2 Inicio de sesión
 
-[LoginScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/LoginScreen.kt) y [AuthViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/auth/AuthViewModel.kt). El formulario (`LoginFormState`) tiene correo, contraseña, visibilidad de la contraseña, la casilla de mantener sesión y el estado de envío. El botón "Iniciar sesión" se habilita solo con ambos campos completos. No hay registro público: la pantalla indica que solo se admiten cuentas creadas por el administrador. Los errores conocidos muestran su propio mensaje y cualquier otro, "Algo salió mal. Intenta de nuevo.".
+LoginScreen.kt y AuthViewModel.kt. El formulario (`LoginFormState`) tiene correo, contraseña, visibilidad de la contraseña, la casilla de mantener sesión y el estado de envío. El botón "Iniciar sesión" se habilita solo con ambos campos completos. No hay registro público: la pantalla indica que solo se admiten cuentas creadas por el administrador. Los errores conocidos muestran su propio mensaje y cualquier otro, "Algo salió mal. Intenta de nuevo.".
 
 ### 9.3 Inicio
 
-[HomeScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/HomeScreen.kt) y [HomeViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/home/HomeViewModel.kt). Muestra el saludo con el nombre del usuario y la fecha del día, una caja "Di un gasto o pregunta…" que abre Sia, un banner de avisos de vencimiento cuando hay avisos sin leer, el estado de hoy de cada bus (trabajó, no trabajó o sin registro, con su tarifa) y la actividad reciente con tiempo relativo. Tocar un bus abre su calendario. El avatar con las iniciales abre el diálogo de cierre de sesión.
+HomeScreen.kt y HomeViewModel.kt. Muestra el saludo con el nombre del usuario y la fecha del día, una caja "Di un gasto o pregunta…" que abre Sia, un banner de avisos de vencimiento cuando hay avisos sin leer, el estado de hoy de cada bus (trabajó, no trabajó o sin registro, con su tarifa) y la actividad reciente con tiempo relativo. Tocar un bus abre su calendario. El avatar con las iniciales abre el diálogo de cierre de sesión.
 
 El estado es `Loading`, `Success(data, user, isRefreshing)` o `Error`. Al volver a la pantalla solo recarga si la última carga tiene más de 3 s (`RESUME_REFRESH_MIN_AGE_MS`) y no hay otra en curso. Esta pantalla es exclusiva de Android: el cliente web no consume el endpoint `GET api/home/snapshot`.
 
 ### 9.4 Calendario
 
-[CalendarScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/CalendarScreen.kt), [CalendarViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/calendar/CalendarViewModel.kt) y los componentes de `ui/calendar/`. Es el calendario mensual por bus, con paridad funcional con la página de calendario de la web.
+CalendarScreen.kt, CalendarViewModel.kt y los componentes de `ui/calendar/`. Es el calendario mensual por bus, con paridad funcional con la página de calendario de la web.
 
 - **Estado.** `CalendarUiState` guarda los buses, el bus elegido, el mes (`YearMonth`), los datos del mes (`Loading`, `Loaded` o `Error`), las acciones pendientes y los mensajes. Las acciones del mes se identifican con `CalendarAction { MONTHLY_NOTE, MONTHLY_RATE, MONTHLY_RATE_CLEAR, TARIFA, REPORT }`, cada una con su propio indicador de progreso y su propio error.
 - **Bus inicial.** Se lee del argumento de navegación `busId` a través de `SavedStateHandle`.
@@ -576,11 +576,11 @@ El estado es `Loading`, `Success(data, user, isRefreshing)` o `Error`. Al volver
 - **Cuadrícula.** `CalendarMonthGrid` empieza en lunes, marca cada día con su estado, el día actual y el seleccionado, e indica notas, gastos e ingresos extra. Los días con combustible o con sueldo o adelanto llevan un tinte propio. Los días de los meses vecinos se ven atenuados y se pueden abrir.
 - **Paneles del mes.** Totales (ingresos, gastos, ganancia, días por estado), tarifa del mes, notas del mes y notas de los días. El diálogo de tarifa del mes aclara que es "la tarifa oficial del mes" que usan el informe de Excel y Sia, y que no cambia la tarifa de cada día.
 - **Cambio de tarifa por rango.** `TarifaRangeSheet` permite definir la nueva tarifa desde hoy, el primer día del mes o una fecha elegida, hasta hoy, el último día del mes, una fecha elegida o de forma indefinida, con la opción "Mantener los días con tarifa editada a mano" (`preserve_day_overrides`). Llama a `POST api/tarifas/change`.
-- **Informe anual.** `ReportDownloadSheet` descarga el informe de uno o varios buses: un bus produce un `.xlsm` y varios un `.zip`. [ReportDownloader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/report/ReportDownloader.kt) toma el nombre de la cabecera `Content-Disposition` (con prioridad para `filename*` en UTF-8), guarda el archivo en `cacheDir/reports/` y, en Android 10 o superior, lo copia a `Descargas/BovApp` mediante `MediaStore`. Al terminar, un diálogo permite abrirlo o compartirlo.
+- **Informe anual.** `ReportDownloadSheet` descarga el informe de uno o varios buses: un bus produce un `.xlsm` y varios un `.zip`. ReportDownloader.kt toma el nombre de la cabecera `Content-Disposition` (con prioridad para `filename*` en UTF-8), guarda el archivo en `cacheDir/reports/` y, en Android 10 o superior, lo copia a `Descargas/BovApp` mediante `MediaStore`. Al terminar, un diálogo permite abrirlo o compartirlo.
 
 ### 9.5 Detalle del día
 
-`DayDetailSheet`, [DayDetailViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/calendar/day/DayDetailViewModel.kt) y `DaySections.kt`. Es una hoja modal con una instancia de ViewModel por bus y fecha (`hiltViewModel(key = "day-$busId-$fecha")`), que funciona también para días de meses vecinos.
+`DayDetailSheet`, DayDetailViewModel.kt y `DaySections.kt`. Es una hoja modal con una instancia de ViewModel por bus y fecha (`hiltViewModel(key = "day-$busId-$fecha")`), que funciona también para días de meses vecinos.
 
 - Carga en paralelo el mes que contiene la fecha y la liquidación semanal del chofer (`GET api/payroll/week`).
 - Secciones: estado del día (trabajó, no trabajó o quitar la marca), tarifa aplicada (el cambio solo afecta a ese día), gastos del día con formulario de alta, ingresos extra, sueldo del chofer (días trabajados, viajes internos, adelantos y monto a pagar) y notas del día.
@@ -590,7 +590,7 @@ El estado es `Loading`, `Success(data, user, isRefreshing)` o `Error`. Al volver
 
 ### 9.6 Edición de gastos e ingresos
 
-`MovementEditSheet`, [MovementEditViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/movement/MovementEditViewModel.kt), `SplitEditor.kt` e `InvoiceAttachSection.kt`. Se abre para un gasto o un ingreso extra ya registrado (`MovementRef`).
+`MovementEditSheet`, MovementEditViewModel.kt, `SplitEditor.kt` e `InvoiceAttachSection.kt`. Se abre para un gasto o un ingreso extra ya registrado (`MovementRef`).
 
 - Un gasto puede ser de un bus, compartido entre varios buses, de todos los buses o del negocio sin bus (`extracurricular`). Esta última opción se ofrece desde la pantalla Gastos; desde el calendario solo aparece si el gasto ya era del negocio.
 - El reparto de un gasto compartido se calcula al céntimo con `Money.splitEqually` (los céntimos sobrantes van a las primeras partes) y `Money.rebalance` (reparte la diferencia proporcionalmente con el método del mayor resto). La validación exige que la suma de las partes sea igual al total y que cada parte sea positiva.
@@ -599,7 +599,7 @@ El estado es `Loading`, `Success(data, user, isRefreshing)` o `Error`. Al volver
 
 ### 9.7 Resumen
 
-[DashboardScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/DashboardScreen.kt) y [DashboardViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/dashboard/DashboardViewModel.kt).
+DashboardScreen.kt y DashboardViewModel.kt.
 
 - Períodos: `DashboardPeriod { THIS_MONTH, LAST_MONTH, LAST_3_MONTHS, LAST_6_MONTHS, THIS_YEAR }` y filtro de buses (vacío significa todos).
 - Pide en paralelo el período actual y el anterior para calcular la variación porcentual de cada indicador. El período anterior se desplaza por meses completos si el rango abarca meses completos, o por días en otro caso.
@@ -610,11 +610,11 @@ La ruta `summary` y su `SummaryScreen` delegan en esta misma pantalla; `SummaryV
 
 ### 9.8 Más
 
-[MoreScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/more/MoreScreen.kt) reúne las secciones que no están en la barra inferior: Gastos, Facturas, Documentos, Mis escaneos, Avisos (con contador), Buses y Cerrar sesión (con confirmación). Las filas tienen al menos 72 dp de alto.
+MoreScreen.kt reúne las secciones que no están en la barra inferior: Gastos, Facturas, Documentos, Mis escaneos, Avisos (con contador), Buses y Cerrar sesión (con confirmación). Las filas tienen al menos 72 dp de alto.
 
 ### 9.9 Gastos
 
-[ExpensesScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/expenses/ExpensesScreen.kt) y [ExpensesViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/expenses/ExpensesViewModel.kt).
+ExpensesScreen.kt y ExpensesViewModel.kt.
 
 - Filtros: texto (con espera de 400 ms, `SEARCH_DEBOUNCE_MS`), período (`ExpensePeriod { THIS_MONTH, LAST_MONTH, LAST_3_MONTHS, THIS_YEAR, ALL }`), buses y categorías. Se guardan en `SavedStateHandle` con claves `expenses_*`.
 - La tarjeta de totales se calcula en el teléfono: cantidad de gastos, total y cuántos tienen factura.
@@ -623,11 +623,11 @@ La ruta `summary` y su `SummaryScreen` delegan en esta misma pantalla; `SummaryV
 
 ### 9.10 Buses
 
-[BusesScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/buses/BusesScreen.kt), [BusesViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/buses/BusesViewModel.kt) y `BusEditSheet.kt`. Permite crear y editar buses: placa, alias (el nombre con el que el usuario se refiere al bus al hablar con Sia), modelo, color de una paleta de ocho y sueldo del chofer (monto diario y monto por viaje interno). Si el sueldo se deja vacío, se aplican los valores por defecto de S/ 90 por día y S/ 15 por viaje, y el repositorio envía `null` explícito para volver a ellos. Un 409 se traduce en "Esa placa o alias ya existe.". La interfaz no ofrece eliminar buses, aunque `BusRepository` tiene el método.
+BusesScreen.kt, BusesViewModel.kt y `BusEditSheet.kt`. Permite crear y editar buses: placa, alias (el nombre con el que el usuario se refiere al bus al hablar con Sia), modelo, color de una paleta de ocho y sueldo del chofer (monto diario y monto por viaje interno). Si el sueldo se deja vacío, se aplican los valores por defecto de S/ 90 por día y S/ 15 por viaje, y el repositorio envía `null` explícito para volver a ellos. Un 409 se traduce en "Esa placa o alias ya existe.". La interfaz no ofrece eliminar buses, aunque `BusRepository` tiene el método.
 
 ### 9.11 Avisos
 
-[NotificationsScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/notifications/NotificationsScreen.kt) y [NotificationsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/notifications/NotificationsViewModel.kt). Lista los avisos de documentos por vencer o vencidos agrupados por gravedad ("Crítico", "Atención" e "Info"), con acceso al documento y opción de archivar.
+NotificationsScreen.kt y NotificationsViewModel.kt. Lista los avisos de documentos por vencer o vencidos agrupados por gravedad ("Crítico", "Atención" e "Info"), con acceso al documento y opción de archivar.
 
 - Refrescar ejecuta `POST api/notifications/reconcile` (sin bloquear si falla) y vuelve a cargar.
 - Archivar es optimista: el aviso desaparece de inmediato y vuelve a su lugar si el `DELETE` falla.
@@ -644,18 +644,18 @@ Sia es el asistente conversacional del sistema. En Android funciona por voz, con
 
 | Pieza | Tipo | Responsabilidad |
 |---|---|---|
-| [VoiceScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/VoiceScreen.kt) | Composable | Barra superior, transcripción, animación, tarjetas, micrófono, botones de adjunto, hojas y diálogos |
-| [VoiceRecorderViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/VoiceRecorderViewModel.kt) | `@HiltViewModel` | Orquesta grabación, transcripción, turno de chat, voz, confirmación, factura, historial, adjuntos y escaneos |
-| [AudioRecorder.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/audio/AudioRecorder.kt) | `@Singleton` | Captura PCM de 16 bits, mono, 16 kHz |
+| VoiceScreen.kt | Composable | Barra superior, transcripción, animación, tarjetas, micrófono, botones de adjunto, hojas y diálogos |
+| VoiceRecorderViewModel.kt | `@HiltViewModel` | Orquesta grabación, transcripción, turno de chat, voz, confirmación, factura, historial, adjuntos y escaneos |
+| AudioRecorder.kt | `@Singleton` | Captura PCM de 16 bits, mono, 16 kHz |
 | `WavBuilder` | `object` | Envuelve el PCM en un WAV con cabecera RIFF de 44 bytes |
 | `rememberAudioPermissionState` | Composable | Permiso de micrófono, con acceso a los ajustes si fue denegado de forma permanente |
-| [SttClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/SttClient.kt) | `@Singleton` | WebSocket de transcripción en tiempo real |
+| SttClient.kt | `@Singleton` | WebSocket de transcripción en tiempo real |
 | `BatchSttClient` | `@Singleton` | Transcripción del audio completo como respaldo |
-| [ChatWsClient.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/voice/ChatWsClient.kt) | `@Singleton` | WebSocket del chat con Sia |
+| ChatWsClient.kt | `@Singleton` | WebSocket del chat con Sia |
 | `TtsPlayer` | `@Singleton` | Reproducción del MP3 de la voz de Sia y progreso para los subtítulos |
 | `ThinkingSoundPlayer` | `@Singleton` | Sonido en bucle mientras Sia procesa |
 | `VoicePreferences`, `VoiceConversationStore` | `@Singleton` | Preferencia de voz y conversación activa |
-| [AnswerCards.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/voice/AnswerCards.kt) | Composables | Tarjetas de previsualización por herramienta |
+| AnswerCards.kt | Composables | Tarjetas de previsualización por herramienta |
 | `InvoicePreviewCard.kt` | Composables | Flujo de factura por voz |
 | `ConversationHistorySheet.kt` | Composable | Historial de conversaciones |
 | `OndaSonora.kt` | Composable | Animación de tres formas deformadas dibujada con `Canvas` |
@@ -852,7 +852,7 @@ flowchart TD
 
 ### 10.13 Chat completo con Sia
 
-Además del asistente rápido por voz, la app tiene un chat completo equivalente al de la web (ruta `chat`, en [AdvancedChatScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/screens/AdvancedChatScreen.kt) y el paquete `ui/chat/`). Se abre con el botón "Chat" de la pantalla de Sia (el toque largo sigue ofreciendo empezar de cero en la voz) y con la fila "Chat con Sia" de Más.
+Además del asistente rápido por voz, la app tiene un chat completo equivalente al de la web (ruta `chat`, en AdvancedChatScreen.kt y el paquete `ui/chat/`). Se abre con el botón "Chat" de la pantalla de Sia (el toque largo sigue ofreciendo empezar de cero en la voz) y con la fila "Chat con Sia" de Más.
 
 - **Lista de conversaciones** (`ChatList.kt`): las reales del usuario (`GET /api/conversations`), botón "Nueva conversación" y borrado con confirmación (`DELETE /api/conversations/{id}`; lo que Sia registró no se borra).
 - **Conversación** (`ChatConversation.kt`, `ChatComposer.kt`): carga los mensajes con `GET /api/conversations/{id}`, muestra burbujas del usuario y de Sia (los mensajes de herramientas no se muestran como burbuja) y, a partir de los `tool_calls`, tarjetas de lo que Sia hizo (gasto o ingreso registrado, día marcado, tarifa, documento con botón "Abrir", también para el PDF de una preliminar de factura, presentación, formato de reporte). Las respuestas se dibujan con un renderizador de Markdown propio, sin dependencias (`ui/chat/markdown/`): negrita, cursiva, código, títulos, listas y tablas con desplazamiento horizontal.
@@ -866,7 +866,7 @@ Además del asistente rápido por voz, la app tiene un chat completo equivalente
 
 ### 11.1 Facturas
 
-[InvoicesScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/invoices/InvoicesScreen.kt), [InvoicesViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/invoices/InvoicesViewModel.kt), [InvoiceDetailScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/invoices/InvoiceDetailScreen.kt), [InvoiceDetailViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/invoices/InvoiceDetailViewModel.kt), `RegisterInvoiceSheet.kt` y [InvoiceRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/invoice/InvoiceRepository.kt).
+InvoicesScreen.kt, InvoicesViewModel.kt, InvoiceDetailScreen.kt, InvoiceDetailViewModel.kt, `RegisterInvoiceSheet.kt` y InvoiceRepository.kt.
 
 - **Listado.** Filtra por tipo (gasto, ingreso o sin clasificar) y por bus. Permite subir una factura nueva desde el escáner, la galería o un archivo. Los PDF del escáner se nombran `Factura dd-MM-yyyy HHmm.pdf`.
 - **Subida.** `InvoiceRepository.upload(..., archive = true)` crea la factura ya guardada. Si el servidor no conoce `archive` y la devuelve como borrador, el repositorio envía `PATCH {guardada: true}`. El resultado es `InvoiceUploadOutcome.Created` (abre el detalle y conserva en memoria la categoría sugerida por el OCR) o `Duplicate` (diálogo de factura repetida). Un 415 muestra "Ese tipo de archivo no se puede leer como factura. Usa foto, PDF o XML.".
@@ -879,7 +879,7 @@ Además del asistente rápido por voz, la app tiene un chat completo equivalente
 
 ### 11.3 Documentos
 
-[DocumentsScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsScreen.kt), [DocumentsViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentsViewModel.kt), [DocumentDetailScreen.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentDetailScreen.kt), [DocumentDetailViewModel.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/library/DocumentDetailViewModel.kt), `UploadDocumentSheet.kt` y [LibraryRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/library/LibraryRepository.kt).
+DocumentsScreen.kt, DocumentsViewModel.kt, DocumentDetailScreen.kt, DocumentDetailViewModel.kt, `UploadDocumentSheet.kt` y LibraryRepository.kt.
 
 - **Navegación por carpetas.** Muestra la ruta de carpetas desde "Raíz". La búsqueda (con espera de 400 ms) y el filtro de vencimiento (`ExpiryFilter { ALL, EXPIRED, SOON }`, donde "Vencen pronto" significa dentro de 30 días) se aplican a todas las carpetas. El botón "atrás" primero quita la búsqueda o el filtro, luego sube de carpeta y por último sale. La creación y gestión de carpetas se realiza desde la web.
 - **Modo sin señal.** Usa `LibraryOfflineCache` (sección 8.3).
@@ -904,7 +904,7 @@ Un archivo puede cambiar de sección conservando su historia. El flujo del servi
 
 El escáner es la pantalla de Google ML Kit Document Scanner (`play-services-mlkit-document-scanner` 16.0.0-beta1), configurada con `setGalleryImportAllowed(true)`, `setResultFormats(RESULT_FORMAT_PDF)` y `setScannerMode(SCANNER_MODE_FULL)`: detecta bordes, recorta, admite varias páginas e importar desde la galería. Se lanza con `StartIntentSenderForResult` y devuelve el `Uri` del PDF y el número de páginas. El módulo lo provee Google Play Services; el manifiesto declara `com.google.mlkit.vision.DEPENDENCIES = docscanner` para que se descargue al instalar la app.
 
-La misma configuración aparece en tres puntos: `rememberDocumentScanner` en [FileSources.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/FileSources.kt) (Gastos, Facturas, Documentos y editor de movimientos), el lanzador propio de `VoiceScreen` y la acción "Agregar página" de `ScanDetailScreen`.
+La misma configuración aparece en tres puntos: `rememberDocumentScanner` en FileSources.kt (Gastos, Facturas, Documentos y editor de movimientos), el lanzador propio de `VoiceScreen` y la acción "Agregar página" de `ScanDetailScreen`.
 
 El escáner anterior, de desarrollo propio (detección de bordes con un modelo TFLite y OpenCV), fue eliminado; su código se conserva fuera de la compilación en `Bovapp/scanner_backup_*`.
 
@@ -912,7 +912,7 @@ Desde Sia, al terminar el escaneo aparece el diálogo "Guardar escaneo": nombre 
 
 ### 12.2 Modelo y estados
 
-[ScanDoc.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanDoc.kt) define:
+ScanDoc.kt define:
 
 - `ScanType { SIN_TIPO, FACTURA, DOCUMENTO }`.
 - `ScanSyncState { LOCAL, PENDING, UPLOADING, SYNCED, ERROR }`.
@@ -933,12 +933,12 @@ flowchart LR
 
 ### 12.3 Almacenamiento local
 
-- [ScanStore.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanStore.kt) persiste la lista en `filesDir/scans/index.json` con escritura atómica (`index.json.tmp` y renombrado). Si el índice no se puede leer, lo copia como `index.corrupt-{millis}.json` y empieza con una lista vacía, sin sobrescribir el original. Usa `coerceInputValues` para que un valor de enumeración desconocido tome su valor por defecto.
-- [ScanRepository.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanRepository.kt) expone `scans: StateFlow<List<ScanDoc>>` ordenada por fecha y serializa todas las escrituras con un `Mutex`. `saveScan` copia el PDF de ML Kit a `filesDir/scans/{uuid}.pdf`. Borrar un escaneo solo lo elimina del teléfono; la copia en la plataforma no se toca.
+- ScanStore.kt persiste la lista en `filesDir/scans/index.json` con escritura atómica (`index.json.tmp` y renombrado). Si el índice no se puede leer, lo copia como `index.corrupt-{millis}.json` y empieza con una lista vacía, sin sobrescribir el original. Usa `coerceInputValues` para que un valor de enumeración desconocido tome su valor por defecto.
+- ScanRepository.kt expone `scans: StateFlow<List<ScanDoc>>` ordenada por fecha y serializa todas las escrituras con un `Mutex`. `saveScan` copia el PDF de ML Kit a `filesDir/scans/{uuid}.pdf`. Borrar un escaneo solo lo elimina del teléfono; la copia en la plataforma no se toca.
 
 ### 12.4 Subida y sincronización
 
-[ScanUploader.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/ScanUploader.kt) es un `@Singleton` con ámbito de corrutinas propio, por lo que la subida continúa aunque el usuario cambie de pantalla.
+ScanUploader.kt es un `@Singleton` con ámbito de corrutinas propio, por lo que la subida continúa aunque el usuario cambie de pantalla.
 
 - **Disparadores de reintento.** Al crearse registra un `NetworkCallback` sobre la red por defecto: reintenta 1,5 s después de que aparece una red y 0,5 s después de que una red pasa a estar validada. También reintentan el `init` de `ScansViewModel` y el de `VoiceRecorderViewModel`. Como Sia es la pantalla de arranque, el callback queda registrado al abrir la app.
 - **Qué se reintenta.** Los escaneos `PENDING`; los `ERROR` solo si pasaron 15 minutos desde el último intento (`ERROR_RETRY_BACKOFF_MS`); los `UPLOADING` que quedaron huérfanos porque la app se cerró a mitad de la subida; y los escaneos antiguos, que se intentan vincular por huella.
@@ -958,7 +958,7 @@ flowchart LR
 
 ### 12.6 Edición de páginas
 
-[PdfUtils.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/scan/PdfUtils.kt) edita los PDF sin librerías externas: rasteriza las páginas con `PdfRenderer` (1 240 px de ancho) y reconstruye el archivo con `PdfDocument`. `writePdf` escribe en un temporal, sincroniza el descriptor, verifica con `PdfRenderer` que el número de páginas sea el esperado y solo entonces reemplaza el original; si algo falla, el original queda intacto.
+PdfUtils.kt edita los PDF sin librerías externas: rasteriza las páginas con `PdfRenderer` (1 240 px de ancho) y reconstruye el archivo con `PdfDocument`. `writePdf` escribe en un temporal, sincroniza el descriptor, verifica con `PdfRenderer` que el número de páginas sea el esperado y solo entonces reemplaza el original; si algo falla, el original queda intacto.
 
 `ScanDetailViewModel.addPages` y `deletePage` ejecutan la reescritura dentro de `withScanLock` (para no subir un archivo a medias) y en un contexto `NonCancellable`. Si el escaneo ya estaba subido, se marca `editedAfterSync` y la pantalla ofrece "Reemplazar en la plataforma" (`replaceRemote`): un documento se vuelve a subir con `on_conflict = "replace"` conservando nombre, descripción, carpeta, vencimiento, alcance y buses (mismo identificador); una factura se sube de nuevo y la anterior solo se borra si no está registrada como gasto o ingreso.
 
@@ -975,7 +975,7 @@ El tema se define en Compose en `ui/theme/` y sigue el sistema de diseño del pr
 
 ### 13.1 Colores
 
-[Color.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Color.kt) define cada token con un valor claro y uno oscuro. Los tokens son *getters* que leen el estado `isBovDarkTheme`: así funcionan en cualquier lugar (también dentro de un `Canvas`) y la interfaz se recompone sola al cambiar de modo. La paleta oscura es la misma de la web (`Frontend/src/styles/tokens.css`, bloque `.dark`).
+Color.kt define cada token con un valor claro y uno oscuro. Los tokens son *getters* que leen el estado `isBovDarkTheme`: así funcionan en cualquier lugar (también dentro de un `Canvas`) y la interfaz se recompone sola al cambiar de modo. La paleta oscura es la misma de la web (`Frontend/src/styles/tokens.css`, bloque `.dark`).
 
 | Grupo | Claro | Oscuro |
 |---|---|---|
@@ -994,11 +994,11 @@ El verde y el rojo se reservan para los estados trabajado y no trabajado. El con
 
 ### 13.2 Esquema Material 3
 
-[Theme.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Theme.kt) define `BovAppTheme(themeMode)`, que resuelve el modo, fija `isBovDarkTheme` antes de componer el contenido, ajusta los íconos de las barras del sistema (oscuros sobre fondo claro y claros sobre fondo oscuro) y arma el esquema de Material 3 correspondiente. En el esquema claro, `primary` es el azul petróleo, `tertiary` el verde de trabajado, `error` el rojo de no trabajado, `background` el gris claro de fondo y `surface` blanco. En el oscuro, `primary` es el acento claro (`#6FA6B2`, legible como texto sobre fondo oscuro) y los `surfaceContainer*` se fijan con la paleta del proyecto para que diálogos, hojas y menús no tomen el tinte violeta por defecto de Material.
+Theme.kt define `BovAppTheme(themeMode)`, que resuelve el modo, fija `isBovDarkTheme` antes de componer el contenido, ajusta los íconos de las barras del sistema (oscuros sobre fondo claro y claros sobre fondo oscuro) y arma el esquema de Material 3 correspondiente. En el esquema claro, `primary` es el azul petróleo, `tertiary` el verde de trabajado, `error` el rojo de no trabajado, `background` el gris claro de fondo y `surface` blanco. En el oscuro, `primary` es el acento claro (`#6FA6B2`, legible como texto sobre fondo oscuro) y los `surfaceContainer*` se fijan con la paleta del proyecto para que diálogos, hojas y menús no tomen el tinte violeta por defecto de Material.
 
 ### 13.2.1 Apariencia: claro, oscuro o automático
 
-Como en la web, el usuario elige la apariencia en Más, tarjeta "Apariencia": Automático (sigue el modo del celular, valor por defecto), Claro u Oscuro. La preferencia la guarda [ThemePreferences.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/data/settings/ThemePreferences.kt) en `SharedPreferences` y la expone `ThemeViewModel`; `MainActivity` la lee y se la pasa a `BovAppTheme`.
+Como en la web, el usuario elige la apariencia en Más, tarjeta "Apariencia": Automático (sigue el modo del celular, valor por defecto), Claro u Oscuro. La preferencia la guarda ThemePreferences.kt en `SharedPreferences` y la expone `ThemeViewModel`; `MainActivity` la lee y se la pasa a `BovAppTheme`.
 
 ### 13.2.2 Vidrio esmerilado
 
@@ -1006,7 +1006,7 @@ La barra de pestañas y las cabeceras flotantes de Inicio, Resumen y Más usan l
 
 ### 13.3 Tipografía
 
-[Type.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/theme/Type.kt) usa fuentes descargables de Google Fonts a través de Play Services: "Plus Jakarta Sans" para los títulos e "Inter" para el cuerpo. Los montos usan `FontFamily.Monospace` del sistema; según el comentario del código, JetBrains Mono requeriría incluir el archivo de fuente en la app. La escala va de 56 sp (`displayLarge` y el estilo de monto destacado) a 11 sp (`labelSmall`), con cuerpo de texto de 14 a 18 sp.
+Type.kt usa fuentes descargables de Google Fonts a través de Play Services: "Plus Jakarta Sans" para los títulos e "Inter" para el cuerpo. Los montos usan `FontFamily.Monospace` del sistema; según el comentario del código, JetBrains Mono requeriría incluir el archivo de fuente en la app. La escala va de 56 sp (`displayLarge` y el estilo de monto destacado) a 11 sp (`labelSmall`), con cuerpo de texto de 14 a 18 sp.
 
 Esto difiere del sistema de diseño web, que define "Manrope" para texto y títulos y "JetBrains Mono" para montos (`Frontend/template/colors_and_type.css`).
 
@@ -1016,19 +1016,19 @@ Esto difiere del sistema de diseño web, que define "Manrope" para texto y títu
 
 ### 13.5 Componentes reutilizables
 
-- [BovComponents.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/BovComponents.kt): `BovButton` (variantes primaria, secundaria, fantasma y tinta; alto mínimo de 48 dp), `StatusPill`, `BusChip`, `BovTabBar`, `BovScreenHeader`, `BovCard`, `BovAmount` y `BovEmptyState`.
-- [BovCommon.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/BovCommon.kt): bloques de carga y error con "Reintentar", diálogos de confirmación y de opciones, `MoneyField` (prefijo "S/ ", teclado decimal), `DateField` (selector de fecha con conversión UTC para no correr un día), selectores de categoría y de buses, y `BovSubScreenScaffold`, el esqueleto de las subpantallas de Más.
-- [FileSources.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/FileSources.kt): escáner, selector de imágenes, selector de archivos (PDF, imágenes y XML para facturas) y la hoja "¿De dónde lo sacamos?" con las opciones Escanear, Foto de la galería y Archivo.
+- BovComponents.kt: `BovButton` (variantes primaria, secundaria, fantasma y tinta; alto mínimo de 48 dp), `StatusPill`, `BusChip`, `BovTabBar`, `BovScreenHeader`, `BovCard`, `BovAmount` y `BovEmptyState`.
+- BovCommon.kt: bloques de carga y error con "Reintentar", diálogos de confirmación y de opciones, `MoneyField` (prefijo "S/ ", teclado decimal), `DateField` (selector de fecha con conversión UTC para no correr un día), selectores de categoría y de buses, y `BovSubScreenScaffold`, el esqueleto de las subpantallas de Más.
+- FileSources.kt: escáner, selector de imágenes, selector de archivos (PDF, imágenes y XML para facturas) y la hoja "¿De dónde lo sacamos?" con las opciones Escanear, Foto de la galería y Archivo.
 
 ### 13.6 Formato de montos y fechas
 
-- `Money` ([Money.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/util/Money.kt)) formatea como "S/ 1,234.50" con separadores fijos (`Locale.US`) y redondeo `HALF_UP`, usa el signo menos tipográfico para negativos, interpreta entradas como "S/ 12.5", "1,234.5" o "12,50", y ofrece `toApi`, `splitEqually` y `rebalance`.
+- `Money` (Money.kt) formatea como "S/ 1,234.50" con separadores fijos (`Locale.US`) y redondeo `HALF_UP`, usa el signo menos tipográfico para negativos, interpreta entradas como "S/ 12.5", "1,234.5" o "12,50", y ofrece `toApi`, `splitEqually` y `rebalance`.
 - `Dates` usa los nombres de mes del español peruano ("Setiembre"), semanas que empiezan en lunes y `expiryLabel`, que clasifica un vencimiento en vencido, vence hoy, vence pronto (hasta 30 días), fecha futura o sin vencimiento.
 - `Labels` contiene las categorías de gasto (combustible, llantas, sueldo, adelanto de sueldo, mantenimiento, repuestos, SOAT o seguro, peaje y otro), los alcances y los tipos de factura.
 
 ### 13.7 Accesibilidad
 
-Pensando en un usuario mayor, el comentario de [BovCommon.kt](../Bovapp/app/src/main/java/com/bova/Bovapp/ui/components/BovCommon.kt) fija como criterio toques de al menos 48 dp y textos de 15 sp o más. En el código predominan los textos de 15 a 18 sp, aunque ese archivo también usa algunos de 13 y 14 sp; `BovButton` tiene un alto mínimo de 48 dp y las filas de Más, de 72 dp. La pantalla de Sia admite tanto tocar como mantener presionado el micrófono y fija su posición para que no se desplace entre fases.
+Pensando en un usuario mayor, el comentario de BovCommon.kt fija como criterio toques de al menos 48 dp y textos de 15 sp o más. En el código predominan los textos de 15 a 18 sp, aunque ese archivo también usa algunos de 13 y 14 sp; `BovButton` tiene un alto mínimo de 48 dp y las filas de Más, de 72 dp. La pantalla de Sia admite tanto tocar como mantener presionado el micrófono y fija su posición para que no se desplace entre fases.
 
 ---
 
@@ -1040,10 +1040,10 @@ Pensando en un usuario mayor, el comentario de [BovCommon.kt](../Bovapp/app/src/
 |---|---|---|
 | Gradle | 8.12 | `gradle/wrapper/gradle-wrapper.properties` |
 | JVM del daemon de Gradle | 21 | `gradle/gradle-daemon-jvm.properties` |
-| Android Gradle Plugin | 8.9.1 | [libs.versions.toml](../Bovapp/gradle/libs.versions.toml) |
+| Android Gradle Plugin | 8.9.1 | libs.versions.toml |
 | Kotlin y plugins de Compose y serialización | 2.1.20 | Mismo archivo |
 | KSP (procesador de anotaciones de Hilt) | 2.1.20-1.0.32 | Mismo archivo |
-| Nivel de bytecode | Java 17 (`sourceCompatibility`, `targetCompatibility` y `jvmTarget`) | [app/build.gradle.kts](../Bovapp/app/build.gradle.kts) |
+| Nivel de bytecode | Java 17 (`sourceCompatibility`, `targetCompatibility` y `jvmTarget`) | app/build.gradle.kts |
 
 `settings.gradle.kts` usa `FAIL_ON_PROJECT_REPOS` con los repositorios de Google, Maven Central y JitPack. `gradle.properties` asigna 4 GB de memoria a Gradle.
 
@@ -1085,7 +1085,7 @@ No se usan Room, WorkManager, bibliotecas de carga de imágenes, Firebase ni bib
 
 ### 14.4 Manifiesto, permisos y `FileProvider`
 
-[AndroidManifest.xml](../Bovapp/app/src/main/AndroidManifest.xml):
+AndroidManifest.xml:
 
 | Permiso | Uso |
 |---|---|
@@ -1125,7 +1125,7 @@ No existe una configuración de publicación completa: la versión `release` no 
 
 ## 15. Pruebas unitarias
 
-[FoundationUtilsTest.kt](../Bovapp/app/src/test/java/com/bova/Bovapp/FoundationUtilsTest.kt) (258 líneas, JUnit 4) contiene 14 pruebas que se ejecutan en la JVM, sin emulador:
+FoundationUtilsTest.kt (258 líneas, JUnit 4) contiene 14 pruebas que se ejecutan en la JVM, sin emulador:
 
 | Prueba | Qué verifica |
 |---|---|

@@ -14,7 +14,7 @@ Está dirigido a dos lectores: el jurado de tesis, que necesita una visión hone
 
 ### 1.1 Base del análisis
 
-- El contenido corresponde al área de trabajo del repositorio al 28 de septiembre de 2026. El último commit de la rama `main` es `2bd46bf` (13 de septiembre de 2026).
+- El contenido corresponde al área de trabajo del repositorio al 28 de septiembre de 2026. El último commit de la rama `main` es `389b466` (13 de septiembre de 2026).
 - Las pruebas descritas aquí existen en el área de trabajo, pero todavía no están confirmadas en git: [Backend/tests](../Backend/tests/), [Frontend/tests](../Frontend/tests/), [Frontend/vitest.config.ts](../Frontend/vitest.config.ts) y los cambios de [Frontend/package.json](../Frontend/package.json) que agregan Vitest. Lo mismo ocurre con los módulos [quick_completeness.py](../Backend/src/bovapp/services/quick_completeness.py) y [reclassify.py](../Backend/src/bovapp/services/reclassify.py).
 - La app Android se encuentra en la carpeta `Bovapp/`, que está excluida del repositorio por `.gitignore`. Sus pruebas y los enlaces a esa carpeta solo existen en la copia local del proyecto.
 - Las cifras de las secciones 2 y 10 provienen de ejecutar las tres suites completas el 28 de septiembre de 2026 en la máquina de desarrollo (Windows 10). No se midió cobertura con herramientas: el proyecto no tiene configurado ningún medidor.
@@ -193,7 +193,7 @@ Estos archivos se agregaron con el generador de preliminares de factura, despué
 | [test_preliminares_descripcion.py](../Backend/tests/unit/test_preliminares_descripcion.py) | 68 | [descripcion.py](../Backend/src/bovapp/services/preliminares/descripcion.py) | Plantilla de la descripción, número de semana sin domingos o con las semanas del pedido, semanas seguidas que pueden cruzar el año y rangos escritos a mano junto con las semanas. |
 | [test_preliminares_pdf.py](../Backend/tests/unit/test_preliminares_pdf.py) | 38 | [render_pdf.py](../Backend/src/bovapp/services/preliminares/render_pdf.py) y [cli.py](../Backend/src/bovapp/services/preliminares/cli.py) | Formato `factura_sunat` (abriendo el PDF con PyMuPDF), elección del formato, `texto_pdf` (cada emoji es un solo "?") y línea de comandos. |
 | [test_preliminares_pdf_sunat.py](../Backend/tests/unit/test_preliminares_pdf_sunat.py) | 62 | [render_preliminar_sunat.py](../Backend/src/bovapp/services/preliminares/render_preliminar_sunat.py) | Formato `preliminar_sunat` ajustado a A4, con propiedades en lugar de coordenadas fijas: márgenes de 1 cm, la preliminar habitual en una hoja sin hueco grande abajo, letra y altos de sección iguales a los del portal por `ESCALA`, columnas medidas a la letra nueva sin choques; fuentes incrustadas, textos y marcas que no deben aparecer; variantes; con más contenido que lo habitual (tres ítems, una descripción de 12 renglones, una observación de 500 caracteres, 19 o 36 cuotas) la letra se achica en vez de pasar a otra hoja, nunca por debajo de la impresión original; textos al máximo con 24 o 36 cuotas en dos hojas; números largos de Cantidad y Valor Unitario sin partir; 200 ítems en varias páginas; un receptor que llena la primera hoja; textos larguísimos que no se salen de su caja (cada palabra se revisa con `get_text("rawdict")`, con las medidas de la escala de cada página) y que `ancho` mide igual que PyMuPDF. |
-| [test_preliminares_bovapp.py](../Backend/tests/unit/test_preliminares_bovapp.py) | 29 | [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py) | Reglas de la integración sin base de datos: resolución del rango (y el año que no es el de las fechas), monto escrito a mano, plazo por defecto y argumentos de la herramienta de Sia (un monto ambiguo como "9.780" se rechaza). |
+| [test_preliminares_bovapp.py](../Backend/tests/unit/test_preliminares_bovapp.py) | 29 | [preliminares_bovapp.py](../Backend/src/bovapp/services/preliminares_bovapp.py) | Reglas de la integración sin base de datos: resolución del rango (y el año que no es el de las fechas), monto escrito a mano, plazo por defecto y argumentos de la herramienta de Sia (un monto ambiguo como "8.640" se rechaza). |
 | **Total** | **353** | | |
 
 La integración de la API se prueba en [test_api_preliminares.py](../Backend/tests/integration/test_api_preliminares.py) (sección 5.2). El detalle de lo que cubre cada archivo está en [Preliminares de factura](16-preliminares-de-factura.md), sección 10.
@@ -334,8 +334,8 @@ Definida en `Bovapp/app/build.gradle.kts` y `Bovapp/gradle/libs.versions.toml`:
 
 Como no hay librerías de dobles de prueba, se construyeron en el propio código de pruebas:
 
-- **API falsa.** [testutil/TestDoubles.kt](../Bovapp/app/src/test/java/com/bova/Bovapp/testutil/TestDoubles.kt) implementa la interfaz Retrofit `BovApi` con `java.lang.reflect.Proxy`: registra cada llamada, lee los cuerpos con `okio.Buffer` y entrega las excepciones verificadas (por ejemplo `IOException` para simular "sin señal") a través de la continuación de la corrutina, igual que Retrofit. Sin ese detalle, Java las envolvería en `UndeclaredThrowableException` y el repositorio vería un error distinto al real.
-- **`android.util.Log`.** [src/test/java/android/util/Log.java](../Bovapp/app/src/test/java/android/util/Log.java) reemplaza la clase solo en las pruebas: el `android.jar` de las pruebas unitarias lanza "Method ... not mocked" en cada llamada. Con el reemplazo se pueden probar los caminos que escriben en el log (frame de error del WebSocket, caída de la conexión, índice de escaneos dañado). No se empaqueta en el APK.
+- **API falsa.** testutil/TestDoubles.kt implementa la interfaz Retrofit `BovApi` con `java.lang.reflect.Proxy`: registra cada llamada, lee los cuerpos con `okio.Buffer` y entrega las excepciones verificadas (por ejemplo `IOException` para simular "sin señal") a través de la continuación de la corrutina, igual que Retrofit. Sin ese detalle, Java las envolvería en `UndeclaredThrowableException` y el repositorio vería un error distinto al real.
+- **`android.util.Log`.** src/test/java/android/util/Log.java reemplaza la clase solo en las pruebas: el `android.jar` de las pruebas unitarias lanza "Method ... not mocked" en cada llamada. Con el reemplazo se pueden probar los caminos que escriben en el log (frame de error del WebSocket, caída de la conexión, índice de escaneos dañado). No se empaqueta en el APK.
 - **Contexto de Android.** Un `ContextWrapper` que solo redefine `getFilesDir()` hacia una carpeta temporal permite probar la persistencia de escaneos sin emulador.
 
 ### 8.2 Inventario
@@ -484,7 +484,7 @@ Para cubrir las diferencias entre SQLite y el motor de producción, se ejecutó 
 | Suite de integración con `BOVAPP_TEST_DATABASE_URL` sobre el esquema de las migraciones | 211 aprobadas y 15 `xfailed` (el mismo resultado que con SQLite); luego, las 6 de reclasificación también aprobadas |
 | Arranque del contenedor `bovapp_api` con el código actual | Migraciones al día, servidor en marcha, planificador de avisos ejecutado sin errores (incluida la consulta de avisos descartados) y `/health` responde |
 
-Esta validación es anterior a las preliminares de factura. El 7 de octubre de 2026 se repitió en una base PostgreSQL 16 desechable: las 20 migraciones se aplicaron desde cero, la de las preliminares (`b6d4f2a8c913`) también se revirtió y se volvió a aplicar, y la suite de integración dio 310 aprobadas y 15 `xfail` ([Backend/tests/README.md](../Backend/tests/README.md)).
+Esta validación es anterior a las preliminares de factura. El 7 de octubre de 2026 se repitió en una base PostgreSQL 16 desechable: las 20 migraciones que había entonces (hoy son 21) se aplicaron desde cero, la de las preliminares (`b6d4f2a8c913`) también se revirtió y se volvió a aplicar, y la suite de integración dio 310 aprobadas y 15 `xfail` ([Backend/tests/README.md](../Backend/tests/README.md)).
 
 Ese mismo día, con el arreglo de "Mi empresa", se repitió en otra base PostgreSQL 16 desechable (un contenedor temporal aparte, sin tocar los del proyecto):
 
@@ -685,7 +685,7 @@ flowchart TD
 
 - [entrypoint.sh](../Backend/entrypoint.sh) usa `set -euo pipefail`: si una migración falla, el servidor no arranca.
 - `GET /health` responde `{"status": "ok"}` sin comprobar la base de datos ni los proveedores externos.
-- El historial registra una corrección hecha porque el despliegue del frontend falló por un error de tipos: `7056f80`, cuyo mensaje indica "(build Vercel)", agrega la categoría `adelanto_sueldo` a un `Record<ExpenseCategory, string>`. El mapa de `ExpensesBreakdown.tsx` no es un `Record` exhaustivo y por eso quedó sin esa categoría (B-24): el compilador no lo detectó, la prueba sí.
+- El historial registra una corrección hecha porque el despliegue del frontend falló por un error de tipos: `93c01ef`, cuyo mensaje indica "(build Vercel)", agrega la categoría `adelanto_sueldo` a un `Record<ExpenseCategory, string>`. El mapa de `ExpensesBreakdown.tsx` no es un `Record` exhaustivo y por eso quedó sin esa categoría (B-24): el compilador no lo detectó, la prueba sí.
 
 ### 13.6 Salvaguardas en tiempo de ejecución
 
@@ -696,7 +696,7 @@ Parte del aseguramiento de la calidad está en el propio diseño, como defensa a
 | Previsualización en `dry_run` y confirmación explícita con "Listo" en la voz | [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py), `POST /api/voice/confirm` | Escrituras de gastos, ingresos, días y tarifas no revisadas por el usuario | `test_reparto_y_categorias.py` (la sesión falsa falla si se escribe), `test_contrato_herramientas.py`, pruebas de voz en `test_api_aislamiento.py` y `test_api_gastos_ingresos.py` |
 | Verificación de completitud con una ronda de recuperación limitada a 6 s | [agent.py](../Backend/src/bovapp/services/agent.py) | Montos dichos que se pierden sin aviso | `test_quick_completeness.py`, `test_quick_mode_recovery.py` |
 | Aserción `_RECOVERABLE_TOOLS <= _DRY_RUN_AWARE_TOOLS` al importar | [agent.py](../Backend/src/bovapp/services/agent.py) | Que la recuperación ejecute de verdad una herramienta sin previsualización | `test_contrato_herramientas.py`, `test_recuperacion_nunca_ejecuta_deletes` |
-| Rechazo de montos menores o iguales a 0 y de repartos inconsistentes | [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py) y esquemas | Gastos de S/ 0 inventados por el modelo (defecto corregido en `2bd46bf`) | `test_reparto_y_categorias.py`, `test_api_gastos_ingresos.py`; falta en el registro desde facturas (B-06) |
+| Rechazo de montos menores o iguales a 0 y de repartos inconsistentes | [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py) y esquemas | Gastos de S/ 0 inventados por el modelo (defecto corregido en `389b466`) | `test_reparto_y_categorias.py`, `test_api_gastos_ingresos.py`; falta en el registro desde facturas (B-06) |
 | Normalización de categorías | [tool_executor.py](../Backend/src/bovapp/services/tool_executor.py) | Categorías mal clasificadas por plurales, tildes o sinónimos | `test_reparto_y_categorias.py` |
 | Reintentos ante errores transitorios del modelo | [llm_clients.py](../Backend/src/bovapp/services/llm_clients.py) | Fallos puntuales de OpenAI o DeepSeek | `test_llm_clients.py`; falta el caso de cuerpo no JSON (B-11) |
 | Aislamiento por `user_id` | Routers de [api](../Backend/src/bovapp/api/) | Que una cuenta vea o modifique datos de otra | `test_api_aislamiento.py`; falla en la edición de la tarifa aplicada (B-01) |
@@ -731,7 +731,7 @@ No hay medidor de cobertura configurado (ni `pytest-cov`, ni la cobertura de Vit
 | Generación de documentos, presentaciones e informes (Playwright, LibreOffice, dom-to-pptx, plantilla Excel) | Solo scripts manuales; la excepción es el PDF de las preliminares de factura, que se dibuja con PyMuPDF y sí tiene pruebas (sección 4.4) | Fallos por dependencias externas o cambios de la librería del CDN. |
 | Planificadores en segundo plano (bucle de notificaciones, arranque de la app) | Solo `reconcile_user_notifications` por usuario | Avisos duplicados o faltantes; un error de un usuario que arrastre a los siguientes (ver B-07). |
 | Calidad real de las respuestas de los modelos, OCR y voz | Sin evaluación (por diseño, las pruebas no llaman a servicios externos) | Cambios de comportamiento al cambiar prompt o modelo. |
-| Web: componentes, páginas, hooks, TanStack Query, `AuthProvider` y chat por WebSocket | Sin pruebas; no hay jsdom ni Testing Library | Regresiones visuales y de flujo, como la pantalla en blanco de `f9590ee`. |
+| Web: componentes, páginas, hooks, TanStack Query, `AuthProvider` y chat por WebSocket | Sin pruebas; no hay jsdom ni Testing Library | Regresiones visuales y de flujo, como la pantalla en blanco de `e96d18e`. |
 | Android: 18 ViewModels (incluido `VoiceRecorderViewModel`), interfaz Compose, `TokenAuthenticator`, `SessionRefresher`, escáner de documentos y grabación de audio | Sin pruebas; la única instrumentada es la plantilla | Errores en la confirmación de la voz y en los flujos de las pantallas. |
 | Concurrencia | Sin pruebas (una sola conexión en la integración) | Condiciones de carrera al registrar desde la web y la app a la vez. |
 | Integración continua y control de versiones de las pruebas | Las pruebas no están en git y nadie las ejecuta de forma automática | Que las pruebas dejen de ejecutarse y se desactualicen. |
@@ -740,12 +740,12 @@ No hay medidor de cobertura configurado (ni `pytest-cov`, ni la cobertura de Vit
 
 | Commit | Fecha | Defecto | Qué lo habría detectado antes |
 |---|---|---|---|
-| `8a8bd6b` | 2026-06-05 | Faltaba `await` en la llamada a `save_document_file` al subir documentos ([library.py](../Backend/src/bovapp/api/library.py)) | Un verificador de tipos (mypy o pyright) o una prueba de integración del endpoint de subida, que hoy tampoco existe |
-| `40c5f57` | 2026-06-05 | Importación y constante sin usar en `SlidePreviewCard.tsx`, que con `noUnusedLocals` hacen fallar `tsc -b` | Ejecutar `tsc -b` antes de publicar (integración continua o pre-commit) |
-| `7056f80` | 2026-08-02 | Categoría `adelanto_sueldo` ausente en un `Record<ExpenseCategory, string>` del dashboard | Igual que el anterior: `tsc` lo detectó, pero recién en el despliegue |
-| `f9590ee` | 2026-08-02 | Pantalla en blanco en el detalle del día por hooks de React llamados después de un `return` condicional ([DayDetail.tsx](../Frontend/src/components/calendar/DayDetail.tsx)) | ESLint con la regla `rules-of-hooks` |
-| `317c7c9` | 2026-08-11 | Editar la tarifa de un día con tarifa propia la duplicaba en lugar de reemplazarla ([tarifas.py](../Backend/src/bovapp/api/tarifas.py)) | Una prueba de integración de tarifas; hoy `test_api_buses_tarifas_calendario.py` cubre ese caso |
-| `2bd46bf` | 2026-09-13 | El asistente registraba gastos de S/ 0 cuando el usuario no decía el monto | Una prueba de las validaciones de `register_expense`; hoy la cubre `test_reparto_y_categorias.py` |
+| `6ee8381` | 2026-06-05 | Faltaba `await` en la llamada a `save_document_file` al subir documentos ([library.py](../Backend/src/bovapp/api/library.py)) | Un verificador de tipos (mypy o pyright) o una prueba de integración del endpoint de subida, que hoy tampoco existe |
+| `9c53361` | 2026-06-05 | Importación y constante sin usar en `SlidePreviewCard.tsx`, que con `noUnusedLocals` hacen fallar `tsc -b` | Ejecutar `tsc -b` antes de publicar (integración continua o pre-commit) |
+| `93c01ef` | 2026-08-02 | Categoría `adelanto_sueldo` ausente en un `Record<ExpenseCategory, string>` del dashboard | Igual que el anterior: `tsc` lo detectó, pero recién en el despliegue |
+| `e96d18e` | 2026-08-02 | Pantalla en blanco en el detalle del día por hooks de React llamados después de un `return` condicional ([DayDetail.tsx](../Frontend/src/components/calendar/DayDetail.tsx)) | ESLint con la regla `rules-of-hooks` |
+| `55d09e7` | 2026-08-11 | Editar la tarifa de un día con tarifa propia la duplicaba en lugar de reemplazarla ([tarifas.py](../Backend/src/bovapp/api/tarifas.py)) | Una prueba de integración de tarifas; hoy `test_api_buses_tarifas_calendario.py` cubre ese caso |
+| `389b466` | 2026-09-13 | El asistente registraba gastos de S/ 0 cuando el usuario no decía el monto | Una prueba de las validaciones de `register_expense`; hoy la cubre `test_reparto_y_categorias.py` |
 
 ---
 
@@ -768,10 +768,10 @@ Las recomendaciones se ordenan por relación entre riesgo reducido y esfuerzo. L
 |---|---|---|
 | 5 | Corregir los defectos de gravedad media (B-03, B-06 a B-09, B-11 y B-12). | Descuadres entre vistas, montos no positivos desde facturas, reconciliación de avisos que falla, notas de crédito y débito mal leídas y turnos de Sia que se caen. |
 | 6 | Extender la integración a los routers sin pruebas, empezando por la subida de facturas y documentos (con el OCR sustituido), los informes Excel, los enlaces públicos y `home`; y probar el WebSocket del chat con un agente falso. | Son los flujos con más lógica que hoy dependen solo de la verificación manual. |
-| 7 | En la web, incorporar ESLint con `typescript-eslint` y `eslint-plugin-react-hooks`, y pruebas de componentes con jsdom y Testing Library para las pantallas de calendario, gastos y dashboard. | Detecta la clase de defecto de `f9590ee` y cubre la interfaz, hoy sin pruebas. |
+| 7 | En la web, incorporar ESLint con `typescript-eslint` y `eslint-plugin-react-hooks`, y pruebas de componentes con jsdom y Testing Library para las pantallas de calendario, gastos y dashboard. | Detecta la clase de defecto de `e96d18e` y cubre la interfaz, hoy sin pruebas. |
 | 8 | En Android, probar `VoiceRecorderViewModel` (confirmación en secuencia, corte en el primer error y retiro de los ítems ya guardados) con `kotlinx-coroutines-test`, y `TokenAuthenticator` con `MockWebServer` de OkHttp. | Es el flujo en el que un error duplica o pierde registros del usuario. |
 | 9 | Medir cobertura con `pytest-cov`, la cobertura de Vitest (`@vitest/coverage-v8`) y Kover en Android. | Reemplaza la descripción cualitativa de la sección 14.1 por datos y permite fijar metas. |
-| 10 | Adoptar un verificador de tipos para Python (mypy o pyright) de forma gradual, empezando por `services/`. | Aprovecha las anotaciones existentes y detecta errores como el `await` faltante de `8a8bd6b`. |
+| 10 | Adoptar un verificador de tipos para Python (mypy o pyright) de forma gradual, empezando por `services/`. | Aprovecha las anotaciones existentes y detecta errores como el `await` faltante de `6ee8381`. |
 | 11 | Construir un conjunto de regresión del asistente: frases reales con las llamadas a herramientas esperadas. La parte determinista se ejecuta con `FakeClient` en cada cambio; la evaluación contra el modelo real se ejecuta a mano antes de cambiar el prompt o el modelo. | Los prompts y los modelos cambian con frecuencia y hoy no hay forma repetible de comparar el comportamiento antes y después. |
 
 ### 15.3 Prioridad baja
