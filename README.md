@@ -4,6 +4,20 @@ Sistema web para llevar la operación de una flota pequeña de buses (días trab
 
 **Estado:** desplegado y con arreglos salidos de su uso en producción. Aquí están la web y la API; la app Android que describe la documentación no forma parte de este repositorio.
 
+<p>
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-14525e?style=flat-square&logo=fastapi&logoColor=white">
+  <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL_16-14525e?style=flat-square&logo=postgresql&logoColor=white">
+  <img alt="SQLAlchemy 2.0" src="https://img.shields.io/badge/SQLAlchemy_2.0-14525e?style=flat-square&logo=sqlalchemy&logoColor=white">
+  <img alt="React 18" src="https://img.shields.io/badge/React_18-14525e?style=flat-square&logo=react&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-14525e?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-14525e?style=flat-square&logo=tailwindcss&logoColor=white">
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-14525e?style=flat-square&logo=docker&logoColor=white">
+</p>
+
+<p align="center">
+  <img src="documentacion/capturas/portada.jpg" alt="BovApp en escritorio y en celular: resumen de la flota y calendario de un bus">
+</p>
+
 ## Qué hace
 
 - **Calendario por bus.** Cada día se marca como trabajado o no, con su tarifa. Hay tarifas por rango de fechas, tarifa del mes y notas por día y por mes.
@@ -16,6 +30,28 @@ Sistema web para llevar la operación de una flota pequeña de buses (días trab
 - **Biblioteca de documentos.** Carpetas, fechas de vencimiento y lectura del contenido, también de PDF escaneados.
 - **Documentos y presentaciones.** Contratos, cotizaciones y cartas en Word o PDF, y presentaciones en PDF o PPTX que se pueden compartir con un enlace de solo lectura.
 - **Sia, el asistente.** Chat por texto o dictado, con respuesta hablada opcional. Tiene 25 herramientas para consultar y registrar sobre los mismos datos de la aplicación.
+
+## Capturas
+
+Tomadas en local con una base de datos de demostración: la empresa, los buses, los montos y los documentos son inventados.
+
+<table>
+  <tr>
+    <td width="50%"><img src="documentacion/capturas/calendario.jpg" alt="Calendario de un bus con el detalle de un día"><br><sub><b>Calendario por bus.</b> Días trabajados y no trabajados del mes, con el detalle de un día: tarifa, gastos e ingresos extra.</sub></td>
+    <td width="50%"><img src="documentacion/capturas/tendencia.jpg" alt="Gráficos del tablero"><br><sub><b>Tablero.</b> Gastos por categoría y tendencia mensual de ingresos, gastos y ganancia.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="documentacion/capturas/gastos.jpg" alt="Lista de gastos con filtros"><br><sub><b>Gastos.</b> Lista con filtros por alcance, bus, categoría, factura, fecha y monto.</sub></td>
+    <td width="50%"><img src="documentacion/capturas/preliminar.jpg" alt="Formulario de una preliminar de factura"><br><sub><b>Preliminar de factura.</b> Toma los días trabajados del calendario y calcula IGV, detracción y neto.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="documentacion/capturas/notificaciones.jpg" alt="Avisos de documentos por vencer"><br><sub><b>Avisos.</b> Documentos vencidos o por vencer, ordenados por urgencia.</sub></td>
+    <td width="50%"><img src="documentacion/capturas/asistente.jpg" alt="Pantalla de inicio del asistente Sia"><br><sub><b>Sia.</b> La pantalla de inicio del asistente, con sugerencias de consulta.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="documentacion/capturas/movil.jpg" alt="Cuatro pantallas de BovApp en un celular"><br><sub><b>En el celular.</b> Resumen, calendario, asistente y avisos.</sub></td>
+  </tr>
+</table>
 
 ## Tecnologías
 
@@ -158,3 +194,4 @@ Diseño y desarrollo: [Fabricio Obando](https://github.com/Federjj).
 - Data is separated per account and there are integration tests dedicated to that isolation; one known case is still open, marked in them as an expected failure.
 - Run it with `docker compose up -d --build` plus `npm install && npm run dev` in `Frontend`, after filling in `Backend/.env`, where `POSTGRES_PASSWORD` must be changed to the one used by the database in `docker-compose.yml`.
 - 1,852 backend tests (pytest): 1,786 pass, 5 are skipped (3 need a real PostgreSQL, 2 the Android app code) and 61 are expected failures that document known bugs. All 243 web tests (Vitest) pass. Neither suite needs API keys or network.
+- The screenshots were taken locally on a demo database: the company, buses, amounts and documents are made up.
